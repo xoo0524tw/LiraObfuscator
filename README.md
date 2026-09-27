@@ -1,79 +1,58 @@
-# Open ZelixKlassMaster™ 27
+# Facet
 
-<p align="center">
-  <img src="./img/zkmrip.png" alt="2" width="100%">
-</p>
-<p align="center">
-  <img src="./img/follow.jpg" alt="2" width="20%" />
-  <img src="./img/deobf3.jpg" alt="3" width="20%" />
-  <img src="./img/heavy.jpg" alt="4" width="20%" />
-</p>
+Facet 是一套 Java 位元組碼混淆器,原始碼重建自 ZKM (Zelix KlassMaster) 2.7,現為 AllenPixel 的客製化混淆工具,主要用於混淆自有專案(例如 Tenacity)。
 
-### Join Discord：https://discord.gg/TPjtZt75Vs
-### fork and download or backup this repository as soon as possible, as it may be subject to a DMCA takedown shortly
+> ⚠️ 本專案源自商業軟體的反編譯產物,僅供內部研究與自用,**不可公開散布或商用**。
 
-youtube：【ZelixKlassMaster27 fully deobf+idea ready】 https://youtu.be/GhLJreiEuCU
+## 功能總覽
 
-bilibili：【最新最热 zkm 27 原始码泄露视频 开源去验证可直接构建】 https://www.bilibili.com/video/BV1Eyhd6zE1Y/
+| 類別 | 說明 |
+|------|------|
+| 改名 | 類別/方法/欄位依序重新命名,支援自訂字元集、套件攤平、overload 同名合併 |
+| 流程混淆 | 5 級強度(none/light/normal/aggressive/extraAggressive),不透明述詞 + 假分支 + 區塊切分 |
+| 字串加密 | 多種技術:位元運算解密陣列、helper 方法、DES、invokedynamic |
+| 常數加密 | 整數/長整數常數加密(含 switch 索引) |
+| 例外混淆 | 合併 catch 型別、靜態 helper rethrow(none/light/heavy) |
+| 參考混淆 | 把引用藏進自動生成的查表類別 |
+| 參數混淆 | 改寫方法簽名、塞入加密假參數 |
+| 修剪 | 沿引用關係移除未使用的類別/方法/欄位 |
+| 對照表 | 輸出 changelog,附 stack trace 翻譯器與 ProGuard mapping 互轉 |
 
-## requirements
+## 快速開始
 
-- JDK 8 or newer
-- highiq
+```bash
+# 建置(需要 JDK 17+,編譯目標 Java 8)
+./gradlew jar          # 產出 build/libs/facet.jar
 
-## modify
+# 圖形介面
+java -jar build/libs/facet.jar
 
-full offline, deobf, rename, fix, patch auth, and more....
+# 命令列執行腳本
+java -jar build/libs/facet.jar myscript.facet
 
-## build
-
-```
-./gradlew jar
-```
-
-output: `build/libs/zkm27.jar`
-
-## runnnnnnnnnn
-
-GUI mode:
-
-```
-./gradlew run
+# 只解析腳本不執行
+java -jar build/libs/facet.jar -p myscript.facet
 ```
 
-or directly:
+腳本範例(完整語法見 `docs/dev-guide.md`):
 
 ```
-java -jar build/libs/zkm27.jar
+open        "input.jar";
+trim        deleteSourceFileAttributes=true;
+obfuscate   obfuscateFlow=light
+            encryptStringLiterals=normal
+            lineNumbers=delete
+            changeLogFileOut="ChangeLog.txt";
+saveAll     archiveCompression=all "output.jar";
 ```
 
-Script mode:
+## 開發文件
 
-```
-java -jar build/libs/zkm27.jar script.zkm
-```
+- [docs/architecture.md](docs/architecture.md) — 架構地圖、執行流程、隱藏機制
+- [docs/dev-guide.md](docs/dev-guide.md) — 建置/執行/除錯、煙霧測試 SOP、已知問題
+- [docs/passes.md](docs/passes.md) — 各混淆 pass 詳解與插入點
+- [docs/roadmap.md](docs/roadmap.md) — 待辦與新功能計畫(JNIC 式 native 化、VM 虛擬化)
 
-## IntelliJ IDEA
+## 專案狀態
 
-1. open the project folder, wait for the gradle sync.
-2. set the project SDK to JDK 8+.
-3. select the **start** run configuration in `.idea/runConfigurations/` and hit run.
-
-## join us
-
-> this source code was generated via decompilation and may contain minor behavioral discrepancies or bugs. Although we have worked hard to fix them, 100% accuracy cannot be guaranteed.
->
-> Contributions and bug reports are welcome—please feel free to open an **Issue** or submit a **PR**!
-
-## thx
-
-- **original obfuscated software:** Zelix KlassMaster 27.0.0
-- **some deobfuscation, symbol recovery, rename, mapping:** completed by Claude™ and Codex™ under human supervision
-- **flowdeobf, indydeobf, deobf tools:** NoHackClient™
-- **Java Deobfuscator**
-- **Recaf**
-
-## legal & disclaimers
-
-- **Affiliation:** This project is an independent community development and is **NOT AN OFFICIAL ZELIX PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH ZELIX PTY LTD.**
-- **Assets & Code:** No proprietary assets or un-obfuscated original source code are distributed directly within this repository. (All third-party assets and code belong to their respective owners).
+- 2026-09:完成全面更名(com.zelix → net.allenpixel、klassmaster → core、KlassMaster → Engine、Zkm*/ZKM* → Facet*),編譯通過,demo 煙霧測試 none/light 級通過。
