@@ -16,6 +16,8 @@
 
 ## 新保護功能(下一階段)
 
+> **JNIC 式 native 化的詳細實作計畫已完成**:見 [docs/jnic-plan.md](jnic-plan.md)(2026-09-28,基於 OpenPhantomShield 與 kboxObfuscator 原始碼研究;結論:採「序列化位元組碼 + 共用 C 直譯器」路線,分 4 階段)。以下為原草案摘要。
+
 ### JNIC 式 native 化(方法體 → native)
 - 形態:**獨立後處理工具**(吃 facet 輸出的 jar),與主混淆器解耦。
 - 流程:選方法(排除反射/序列化/JNI 觸點)→ 抽方法體 → 轉譯 C/C++ → 原方法改 `native` 宣告 → 注入動態庫載入器與註冊邏輯 → 打包 so/dll。

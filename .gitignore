@@ -26,3 +26,11 @@ replay_pid*.log
 
 # Local evaluation/demo binaries
 !demo/ZKM27-eval.jar
+# facet-native test app build artifacts
+facet-native/testapp/classes/
+facet-native/testapp/*.jar
+facet-native/testapp/native-work*/
+facet-native/testapp/*.log
+facet-native/testapp/obf-change.log
+facet-native/testapp/actual*.txt
+err*.txt

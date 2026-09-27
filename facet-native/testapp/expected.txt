@@ -1,0 +1,21 @@
+CHECK mix -9130787064885643008
+CHECK safeDiv 3 -1
+CHECK clamp 100.0 -100.0 0.0
+CHECK sw 1050900
+CHECK lk 123
+CHECK fib 610
+CHECK fops 0.85294116
+CHECK circle Base:5 12.56636 1
+CHECK iface circle2.0 true
+CHECK iota 036912 sum 5
+CHECK grid 6
+CHECK flags true total 1099511627771
+CHECK upper HELLO
+CHECK pick y
+CHECK npe caught
+CHECK aioobe caught
+CHECK throw boom
+CHECK inst true false
+CHECK sb ABC
+CHECK lock ok
+CHECK fin 60001
