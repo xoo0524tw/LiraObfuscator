@@ -61,6 +61,21 @@ java -jar build/libs/facet.jar -l build/smoke/run.log -tl build/smoke/trim.log b
 - `HiddenOptionFlags`(`core/config/HiddenOptionFlags.java`)有多個隱藏開關:`PARSE_ONLY`、`DEBUG_REDIRECT_OUT`(把 stdout 導到檔案)、`DETERMINISTIC_OUTPUT`(輸出順序確定化,利於 diff)、`SHOW_EXPIRY_ERROR_CODES`。
 - GUI 也內建 stack trace 翻譯器與 ProGuard mapping 轉換工具(`net.allenpixel.FacetStackTraceTranslate`、`FacetProGuardTranslate` 是獨立可執行主類別)。
 
+## facet-native(JNIC 式原生轉換)使用方式
+
+`facet-native` 是 Gradle 子專案,吃 Facet 的輸出 jar,把選定方法轉成 native:
+
+```bash
+./gradlew :facet-native:jar    # 產出 facet-native/build/libs/facet-native.jar
+java -cp facet-native/build/libs/facet-native.jar net.allenpixel.nativetool.Main \
+     --in input.jar --out output.jar [--cc auto|zig|gcc|clang|<path>] [--exclude pkgPrefix]...
+```
+
+- 編譯器:auto 偵測順序 zig → gcc → clang;zig 位於 `~/.facet/tools/zig-*/zig.exe`(單檔、可交叉編譯,日後 Linux/macOS 免改)。
+- 流程:方法體原樣序列化 + 每類 CP 重映射 → 加密(keystream)進 DLL → clinit 重建為「載入+註冊+呼叫 native 代理」→ 注入 NativeLoader 與加密 DLL 資源。
+- 限制(v1):invokedynamic/JSR/RET 方法留 Java;介面類別、`<init>` 不轉;maxStack/maxLocals > 254 拒絕;lambda 方法留 Java(參考 kbox 的 JVM crash 教訓)。
+- 測試:`facet-native/testapp/`(22 條輸出比對);完整管線 = Facet `obf.facet` → facet-native,兩段都通過。
+
 ## 更名/品牌修改注意事項
 
 1. **public class 檔名必須與類別名一致**——批次改名時用 `git mv` 同步。

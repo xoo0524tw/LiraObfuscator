@@ -1,0 +1,111 @@
+package net.allenpixel.nativeloader;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.zip.Inflater;
+
+/**
+ * Runtime loader injected into protected jars. First touch (from a transformed class's
+ * clinit calling registerNatives0) unpacks, decrypts and loads the native library, then
+ * the JNI export registers that class's natives. Compiled with --release 8.
+ */
+public final class NativeLoader {
+    private static boolean loaded;
+
+    static {
+        load0();
+    }
+
+    private NativeLoader() {}
+
+    public static native void registerNatives0(Class c);
+
+    private static synchronized void load0() {
+        if (loaded) return;
+        try {
+            String os = System.getProperty("os.name", "").toLowerCase();
+            String arch = System.getProperty("os.arch", "").toLowerCase();
+            String res;
+            if (os.contains("win")) res = "native_x64_windows.bin";
+            else if (os.contains("mac") || os.contains("darwin"))
+                res = (arch.contains("aarch64") || arch.contains("arm64")) ? "native_arm64_macos.bin" : "native_x64_macos.bin";
+            else if (arch.contains("aarch64") || arch.contains("arm64")) res = "native_arm64_linux.bin";
+            else res = "native_x64_linux.bin";
+
+            byte[] enc = read("/net/allenpixel/nativeloader/" + res);
+            byte[] lib = unpack(enc);
+
+            String ext = os.contains("win") ? ".dll" : (os.contains("mac") || os.contains("darwin") ? ".dylib" : ".so");
+            final File f = File.createTempFile("fnj", ext);
+            f.deleteOnExit();
+            FileOutputStream fo = new FileOutputStream(f);
+            fo.write(lib);
+            fo.close();
+            System.load(f.getAbsolutePath());
+            if (!f.delete()) {
+                // best effort; kept for forensics otherwise
+            }
+            loaded = true;
+        } catch (Throwable t) {
+            throw new UnsatisfiedLinkError("facet-native: " + t);
+        }
+    }
+
+    private static byte[] read(String path) throws Exception {
+        InputStream in = NativeLoader.class.getResourceAsStream(path);
+        if (in == null) throw new IllegalStateException("resource missing: " + path);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 16);
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        return out.toByteArray();
+    }
+
+    /** Header: magic[4]='FNJL' | mask u32 | maskedKey[32] | payloadLen u32 | payload. */
+    private static byte[] unpack(byte[] b) throws Exception {
+        if (b.length < 44 || b[0] != 'F' || b[1] != 'N' || b[2] != 'J' || b[3] != 'L')
+            throw new IllegalStateException("bad blob");
+        int mask = u32(b, 4);
+        byte[] key = new byte[32];
+        for (int i = 0; i < 32; i++) key[i] = (byte) (b[8 + i] ^ (mask >> ((i % 4) * 8)));
+        int len = u32(b, 40);
+        if (len < 0 || 44 + (long) len > b.length) throw new IllegalStateException("bad blob length");
+        byte[] payload = new byte[len];
+        System.arraycopy(b, 44, payload, 0, len);
+        Keystream.crypt(payload, 0, len, key);
+        Inflater inf = new Inflater(true);
+        inf.setInput(payload);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(len * 2);
+        byte[] buf = new byte[8192];
+        while (!inf.finished()) {
+            int n = inf.inflate(buf);
+            if (n == 0 && inf.needsInput()) throw new IllegalStateException("truncated blob");
+            out.write(buf, 0, n);
+        }
+        inf.end();
+        return out.toByteArray();
+    }
+
+    private static int u32(byte[] b, int p) {
+        return ((b[p] & 0xFF) << 24) | ((b[p + 1] & 0xFF) << 16) | ((b[p + 2] & 0xFF) << 8) | (b[p + 3] & 0xFF);
+    }
+
+    /** Bit-identical mirror of the keystream in jnic_interp.c and the tool. */
+    private static final class Keystream {
+        static void crypt(byte[] data, int off, int len, byte[] key) {
+            int h = 0x811c9dc5;
+            for (byte x : key) { h ^= (x & 0xff); h *= 0x01000193; }
+            for (int i = 0; i < len; i++) {
+                int t = h ^ (i * 0x9e3779b9);
+                t *= 0x01000193;
+                t ^= t >>> 15;
+                t *= 0x85ebca6b;
+                t ^= t >>> 13;
+                data[off + i] ^= (byte) (t >>> 24);
+            }
+        }
+    }
+}

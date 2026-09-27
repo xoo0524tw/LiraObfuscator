@@ -1,0 +1,40 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+// facet-native: JNIC-style native post-processor for Facet output jars.
+// The tool itself runs on a modern JDK; the injected loader is compiled for Java 8.
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+// NativeLoader + runtime helpers must run on the TARGET JVM (Java 8+), so they are
+// compiled with --release 8 and packed as class-file resources of the tool jar.
+def loaderOut = layout.buildDirectory.dir('loader-classes')
+tasks.register('compileLoader', JavaCompile) {
+    source = fileTree(dir: 'src/main/loaderjava')
+    classpath = files()
+    destinationDirectory = loaderOut
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('processResources') {
+    dependsOn 'compileLoader'
+    from(loaderOut) { into 'nativetool/loader-classes' }
+}
+
+jar {
+    manifest { attributes 'Main-Class': 'net.allenpixel.nativetool.Main' }
+}
+
+application {
+    mainClass = 'net.allenpixel.nativetool.Main'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
