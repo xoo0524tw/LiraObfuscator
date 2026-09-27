@@ -34,3 +34,4 @@ facet-native/testapp/*.log
 facet-native/testapp/obf-change.log
 facet-native/testapp/actual*.txt
 err*.txt
+*.BACKUP
