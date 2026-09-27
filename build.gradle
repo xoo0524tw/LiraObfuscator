@@ -3,7 +3,7 @@ plugins {
     id 'application'
 }
 
-group = 'com.zelix'
+group = 'net.allenpixel'
 version = ''
 
 java {
@@ -17,9 +17,9 @@ dependencies {
     
     implementation files('lib/ant-1.10.11.jar', 'lib/stubs-wtk.jar')
     
-    if (file('lib/zkm-runtime.jar').exists()) implementation files('lib/zkm-runtime.jar')
+    if (file('lib/facet-runtime.jar').exists()) implementation files('lib/facet-runtime.jar')
     
-    if (file('lib/zkm-residue.jar').exists()) implementation files('lib/zkm-residue.jar')
+    if (file('lib/facet-residue.jar').exists()) implementation files('lib/facet-residue.jar')
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -34,14 +34,14 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 application {
-    mainClass = 'com.zelix.ZKM'
+    mainClass = 'net.allenpixel.Facet'
 }
 
 jar {
-    manifest { attributes 'Main-Class': 'com.zelix.ZKM' }
+    manifest { attributes 'Main-Class': 'net.allenpixel.Facet' }
     
-    if (file('lib/zkm-runtime.jar').exists()) from(zipTree('lib/zkm-runtime.jar')) { exclude 'META-INF/**' }
-    if (file('lib/zkm-residue.jar').exists()) from(zipTree('lib/zkm-residue.jar')) { exclude 'META-INF/**' }
+    if (file('lib/facet-runtime.jar').exists()) from(zipTree('lib/facet-runtime.jar')) { exclude 'META-INF/**' }
+    if (file('lib/facet-residue.jar').exists()) from(zipTree('lib/facet-residue.jar')) { exclude 'META-INF/**' }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
