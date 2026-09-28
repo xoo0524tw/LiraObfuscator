@@ -24,6 +24,7 @@
 - 注意:與 flow/exception 混淆的相容性(先 facet 混淆、後 native 化,或反之,需測試疊加順序)。
 
 ### VMProtect 式虛擬化(自訂 VM 直譯器)
+- **詳細實作計畫已完成**:見 [docs/vmplan.md](vmplan.md)(2026-09-28,基於 BytecodeVM 與 kbox VMP 原始碼研究;結論:獨立後處理套件 facet-vm,自訂棧式 ISA + 加密 int 流 + JIT 友善解譯核心,分 4 階段)。以下為原草案摘要。
 - 形態:做成 Facet 的 pass(優勢:可直接操作 `classfile/insn` 指令物件模型與現成的資料流分析)。
 - 流程:選方法 → 把方法體編譯成自訂指令集(編碼+加密)→ 注入直譯器類別(每專案隨機指令編碼)→ 原方法體替換為分派呼叫。
 - 插入點:`ObfuscationEngine` 序列尾端、`computeStackMapFrames` 之前;需自帶排除清單與強度參數(比照 `obfuscateFlow` 的 Exclude 語句)。
