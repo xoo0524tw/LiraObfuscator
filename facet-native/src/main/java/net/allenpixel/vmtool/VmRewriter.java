@@ -47,6 +47,7 @@ public final class VmRewriter {
     private final boolean suggestOnly;
     private final long seed;
     private final boolean nativeizeRuntime;
+    private final Set<String> matched = new LinkedHashSet<>();
     private String poolName;
 
     public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed) {
@@ -98,6 +99,7 @@ public final class VmRewriter {
                             String identity = cf.className() + "#" + m.name(cf) + "#" + m.desc(cf);
                             boolean mVeto = hasAnnotation(cf, m.attributes, vetoDesc);
                             boolean byList = selected.contains(identity);
+                            if (byList) matched.add(identity);
                             boolean byAnno = !classVeto && !mVeto
                                     && selfAnnoDesc != null
                                     && (classAnno || hasAnnotation(cf, m.attributes, selfAnnoDesc));
@@ -129,6 +131,25 @@ public final class VmRewriter {
             }
         }
         if (suggestOnly) return result;
+        // whitelist entries that matched no method must fail loudly — a silent skip hides
+        // typos and wrong inner-class names (binary names use $, e.g. Foo$Bar)
+        Set<String> unmatched = new LinkedHashSet<>(selected);
+        unmatched.removeAll(matched);
+        if (!unmatched.isEmpty())
+            throw new IllegalArgumentException("Unmatched vm selections (inner classes use $ in binary names): " + unmatched);
+        if (all.isEmpty()) {
+            // nothing selected: write the input through unchanged — no CodePool, no VM
+            // runtime, no dead-weight fingerprint classes in the output
+            System.out.println("[facet-vm] nothing virtualized; output is the input, unchanged");
+            try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(outJar))) {
+                for (Map.Entry<String, byte[]> e : outEntries.entrySet()) {
+                    jos.putNextEntry(new JarEntry(e.getKey()));
+                    jos.write(e.getValue());
+                    jos.closeEntry();
+                }
+            }
+            return result;
+        }
 
         for (int i = 0; i < all.size(); i++) {
             all.get(i).codeId = i;

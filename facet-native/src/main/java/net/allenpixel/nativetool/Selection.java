@@ -15,8 +15,9 @@ public final class Selection {
         for (String line : Files.readAllLines(list, StandardCharsets.UTF_8)) {
             line = line.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            if (line.split("#", -1).length != 3 || requested.contains(line))
-                throw new IllegalArgumentException("Invalid/duplicate selection: " + line);
+            if (line.split("#", -1).length != 3)
+                throw new IllegalArgumentException("Invalid selection (expected Class#name#desc): " + line);
+            if (requested.contains(line)) continue;   // exact duplicates are harmless — dedupe
             requested.add(line);
         }
         if (requested.isEmpty()) throw new IllegalArgumentException("Empty native selection");
