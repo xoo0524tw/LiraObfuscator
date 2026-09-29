@@ -1,0 +1,3 @@
+testapp/Calc#safeDiv#(II)I
+testapp/Calc#clamp#(D)D
+testapp/Calc#sw#(I)I

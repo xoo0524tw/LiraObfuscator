@@ -1,0 +1,65 @@
+package net.allenpixel.vmtool;
+
+import net.allenpixel.nativetool.classfile.ClassFile;
+import net.allenpixel.nativetool.classfile.ClassReader;
+import net.allenpixel.nativetool.classfile.ClassWriter;
+import net.allenpixel.nativetool.classfile.Cp;
+
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Random;
+
+/** Randomizes the runtime classes' package and class names per build, keeping every
+ *  internal reference consistent. Utf8 payloads are rewritten through a byte-exact
+ *  latin-1 roundtrip so non-class content is untouched. */
+public final class Renamer {
+    private final Map<String, String> map = new LinkedHashMap<>();
+    public final String pkg;
+
+    public Renamer(Random rnd) {
+        StringBuilder p = new StringBuilder();
+        for (int i = 0; i < 2; i++) {
+            if (i > 0) p.append('/');
+            p.append(randIdent(rnd, 2, 6, true));
+        }
+        pkg = p.toString();
+        for (String cls : new String[]{"Isa", "Pool", "Frame", "VM"}) {
+            map.put("net/allenpixel/vmrt/" + cls, pkg + "/" + randIdent(rnd, 3, 8, false));
+        }
+    }
+
+    public String name(String internal) {
+        String n = map.get(internal);
+        return n != null ? n : internal;
+    }
+
+    public byte[] rename(byte[] clsBytes) {
+        ClassFile cf = ClassReader.parse(clsBytes);
+        for (Cp e : cf.cp) {
+            if (e != null && e.tag == Cp.UTF8) e.utf = rewrite(e.utf);
+        }
+        return ClassWriter.write(cf);
+    }
+
+    private byte[] rewrite(byte[] utf) {
+        String s = new String(utf, StandardCharsets.ISO_8859_1);
+        boolean changed = false;
+        for (Map.Entry<String, String> e : map.entrySet()) {
+            if (s.contains(e.getKey())) { s = s.replace(e.getKey(), e.getValue()); changed = true; }
+        }
+        return changed ? s.getBytes(StandardCharsets.ISO_8859_1) : utf;
+    }
+
+    private static String randIdent(Random rnd, int min, int max, boolean lowerFirst) {
+        int len = min + rnd.nextInt(max - min + 1);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < len; i++) {
+            int c = rnd.nextInt(62);
+            char ch = c < 26 ? (char) ('a' + c) : c < 52 ? (char) ('A' + c - 26) : (char) ('0' + c - 52);
+            if (i == 0 && (lowerFirst || ch >= '0' && ch <= '9')) ch = (char) ('a' + rnd.nextInt(26));
+            b.append(ch);
+        }
+        return b.toString();
+    }
+}

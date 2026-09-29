@@ -27,12 +27,13 @@ public final class NativeLoader {
         try {
             String os = System.getProperty("os.name", "").toLowerCase();
             String arch = System.getProperty("os.arch", "").toLowerCase();
+            if (!arch.equals("amd64") && !arch.equals("x86_64"))
+                throw new IllegalStateException("Unsupported architecture: " + arch + "; native trial requires x64 JVM");
             String res;
             if (os.contains("win")) res = "native_x64_windows.bin";
-            else if (os.contains("mac") || os.contains("darwin"))
-                res = (arch.contains("aarch64") || arch.contains("arm64")) ? "native_arm64_macos.bin" : "native_x64_macos.bin";
-            else if (arch.contains("aarch64") || arch.contains("arm64")) res = "native_arm64_linux.bin";
-            else res = "native_x64_linux.bin";
+            else if (os.contains("mac") || os.contains("darwin")) res = "native_x64_macos.bin";
+            else if (os.contains("linux")) res = "native_x64_linux.bin";
+            else throw new IllegalStateException("Unsupported operating system: " + os);
 
             byte[] enc = read("/net/allenpixel/nativeloader/" + res);
             byte[] lib = unpack(enc);
@@ -49,7 +50,9 @@ public final class NativeLoader {
             }
             loaded = true;
         } catch (Throwable t) {
-            throw new UnsatisfiedLinkError("facet-native: " + t);
+            UnsatisfiedLinkError error = new UnsatisfiedLinkError("facet-native: " + t);
+            error.initCause(t);
+            throw error;
         }
     }
 

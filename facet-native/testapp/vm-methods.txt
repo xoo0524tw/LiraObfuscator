@@ -1,0 +1,10 @@
+testapp/Calc#mix#(JJ)J
+testapp/Calc#safeDiv#(II)I
+testapp/Calc#clamp#(D)D
+testapp/Calc#sw#(I)I
+testapp/Calc#lk#(Ljava/lang/String;)I
+testapp/Calc#fib#(J)J
+testapp/Calc#fops#(FF)F
+testapp/Calc#syncSum#(I)I
+testapp/Calc#garble#(Ljava/lang/String;I)Ljava/lang/String;
+testapp/Calc#benchMix#(IJ)J

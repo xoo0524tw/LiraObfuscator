@@ -1,0 +1,12 @@
+package net.allenpixel.vmrt;
+
+/** Program data source implemented by the generated CodePool class. All arrays are
+ *  materialized (decrypted) at class-init; accessors are straight field reads. */
+public interface Pool {
+    int[] code(int codeId);
+    Object[] consts(int codeId);    // mutable, lazily resolved entries
+    int[] handlers(int codeId);     // flat {origStart, origEnd, handlerVpc, catchCp} — may be empty
+    int[] pcMap(int codeId);        // vpc -> original bytecode pc
+    int excReg(int codeId);         // r-register receiving the exception at handler entry
+    int key(int codeId);            // per-method stream key (string decrypt salt base)
+}

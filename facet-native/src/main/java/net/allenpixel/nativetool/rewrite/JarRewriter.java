@@ -38,9 +38,17 @@ public final class JarRewriter {
     private final Conversion conv = new Conversion();
     private final List<CEmitter.ClassRec> classRecs = new ArrayList<>();
     private final Stats stats = new Stats();
-    private final List<String> excludes;
+    private final java.util.Set<String> selected;
+    private final java.util.Set<String> skipClasses;   // e.g. facet-vm injected classes
+    private final java.util.Set<String> converted = new java.util.LinkedHashSet<>();
 
-    public JarRewriter(List<String> excludes) { this.excludes = excludes; }
+    public JarRewriter(java.util.Collection<String> selected) { this(selected, java.util.Collections.emptySet()); }
+
+    public JarRewriter(java.util.Collection<String> selected, java.util.Set<String> skipClasses) {
+        this.selected = new java.util.LinkedHashSet<>(selected);
+        this.skipClasses = new java.util.LinkedHashSet<>(skipClasses);
+    }
+    public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
 
     public Stats stats() { return stats; }
     public Conversion conversion() { return conv; }
@@ -68,6 +76,7 @@ public final class JarRewriter {
                 out.put(n, data);
             }
         }
+        if (!converted.equals(selected)) { java.util.Set<String> missing = new java.util.LinkedHashSet<>(selected); missing.removeAll(converted); throw new IllegalArgumentException("Unconverted selections: " + missing); }
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(outJar))) {
             for (Map.Entry<String, byte[]> e : out.entrySet()) {
                 jos.putNextEntry(new JarEntry(e.getKey()));
@@ -97,81 +106,40 @@ public final class JarRewriter {
         }
     }
 
-    private CEmitter.ClassRec process(ClassFile cf) {
+    private CEmitter.ClassRec process(ClassFile cf) throws Exception {
         String name = cf.className();
-        if (cf.isInterface() || name.startsWith(LOADER_PKG)) return null;
-        for (String ex : excludes) if (name.startsWith(ex)) return null;
-
+        if (skipClasses.contains(name)) return null;
+        if (selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
+        if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new IllegalArgumentException("Unsupported native owner: " + name);
         Serializer ser = new Serializer(conv, cf.cp.size());
-        List<Object[]> accepted = new ArrayList<>();   // {Member, nameStr, descStr, defIdx}
-
-        for (ClassFile.Member m : cf.methods) {
-            String mn = m.name(cf);
-            if (mn.equals("<clinit>") || !eligible(cf, m)) continue;
-            int defIdx = ser.nextDefIndex();
-            String r = ser.scan(cf, m, m.code);
-            if (r != null) { stats.skipReasons.add(name + "." + mn + ": " + r); continue; }
-            Integer[] d = conv.methodDefs.get(defIdx);
-            accepted.add(new Object[]{m, d[1], d[2], defIdx});
-        }
-
-        ClassFile.Member clinit = findClinit(cf);
-        int proxyDef = -1;
-        if (clinit != null && clinit.code != null) {
-            proxyDef = ser.nextDefIndex();
-            String r = ser.scan(cf, clinit, clinit.code);
-            if (r != null) {
-                stats.skipReasons.add(name + ": class dropped, clinit unsupported: " + r);
-                return null;
-            }
-        }
-        if (accepted.isEmpty() && proxyDef < 0) return null;
-
-        int remapBase = conv.remaps.size();
-        for (int v : ser.remap) conv.remaps.add(v);
-
         CEmitter.ClassRec rec = new CEmitter.ClassRec();
         rec.nameStr = conv.str.add(cf.utfOfClass(cf.thisClass));
-        rec.remapBase = remapBase;
-
-        // transform accepted regular methods
-        for (Object[] a : accepted) {
-            ClassFile.Member m = (ClassFile.Member) a[0];
-            m.access |= ClassFile.ACC_NATIVE;
+        for (ClassFile.Member m : cf.methods) {
+            String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
+            if (!selected.contains(identity)) continue;
+            if (!eligible(cf, m)) throw new IllegalArgumentException("Ineligible selection: " + identity);
+            int def = ser.nextDefIndex();
+            String reason = ser.scan(cf, m, m.code);
+            if (reason != null) throw new IllegalArgumentException(identity + ": " + reason);
+            Integer[] d = conv.methodDefs.get(def);
+            rec.natives.add(new Integer[]{d[1], d[2], def});
             stripCode(m);
-            rec.natives.add(new Integer[]{(Integer) a[1], (Integer) a[2], (Integer) a[3]});
+            if (!converted.add(identity)) throw new IllegalArgumentException("Duplicate selected method: " + identity);
             stats.methodsConverted++;
         }
-
-        // rebuild clinit with a native proxy for its old body
-        if (proxyDef >= 0) {
-            String pn = PROXY_NAME;
-            while (cf.findMethod(pn, "()V") != null) pn += "_";
-            int proxyNameUtf = cf.addUtf8(pn);
-            int proxyDescUtf = cf.addUtf8("()V");
-            ClassFile.Member proxy = new ClassFile.Member();
-            proxy.access = ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_NATIVE;
-            proxy.nameIdx = proxyNameUtf;
-            proxy.descIdx = proxyDescUtf;
-            cf.methods.add(proxy);
-            int proxyRef = cf.addMemberRef(Cp.METHODREF, cf.thisClass, proxyNameUtf, proxyDescUtf);
-            rec.natives.add(new Integer[]{conv.str.add(cf.cp.get(proxyNameUtf).utf),
-                    conv.str.add(cf.cp.get(proxyDescUtf).utf), proxyDef});
-            stats.methodsConverted++;
-            rebuildClinit(cf, clinit, registerLoaderRef(cf), proxyRef);
-        } else if (clinit != null) {
-            // clinit exists without a native proxy body — just add the registration call
+        if (rec.natives.isEmpty()) return null;
+        rec.remapBase = conv.remaps.size();
+        conv.remaps.addAll(ser.remap);
+        ClassFile.Member clinit = findClinit(cf);
+        if (clinit == null) {
+            clinit = new ClassFile.Member(); clinit.access = ClassFile.ACC_STATIC;
+            clinit.nameIdx = cf.addUtf8("<clinit>"); clinit.descIdx = cf.addUtf8("()V");
+            cf.methods.add(clinit);
             rebuildClinit(cf, clinit, registerLoaderRef(cf), -1);
         } else {
-            // no clinit in the original class — create one so registration happens before first use
-            ClassFile.Member c = new ClassFile.Member();
-            c.access = ClassFile.ACC_STATIC;
-            c.nameIdx = cf.addUtf8("<clinit>");
-            c.descIdx = cf.addUtf8("()V");
-            cf.methods.add(c);
-            rebuildClinit(cf, c, registerLoaderRef(cf), -1);
+            if (clinit.code == null) throw new IllegalArgumentException("clinit missing Code: " + name);
+            ClinitPrefix.insert(clinit.code, cf.thisClass, registerLoaderRef(cf));
         }
-
         classRecs.add(rec);
         return rec;
     }

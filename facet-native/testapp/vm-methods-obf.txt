@@ -1,0 +1,3 @@
+testapp/Calc#mix#(JJ)J
+testapp/Calc#fib#(J)J
+testapp/Calc#garble#(Ljava/lang/String;I)Ljava/lang/String;

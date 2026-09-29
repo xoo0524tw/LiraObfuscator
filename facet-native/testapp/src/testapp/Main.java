@@ -31,6 +31,16 @@ public class Main {
         System.out.println("CHECK sb " + sb.toString().toUpperCase());
         synchronized (Main.class) { System.out.println("CHECK lock ok"); }
         System.out.println("CHECK fin " + wide(1));
+        System.out.println("CHECK sync " + Calc.syncSum(10));
+        System.out.println("CHECK garble " + Calc.garble(Calc.garble("facet-vm", 7), 7));
+        long vmAcc = Calc.benchMix(200000, 42), plainAcc = Calc.benchPlain(200000, 42);
+        long t0 = System.nanoTime();
+        for (int i = 0; i < 5; i++) Calc.benchMix(200000, 42);
+        long t1 = System.nanoTime();
+        for (int i = 0; i < 5; i++) Calc.benchPlain(200000, 42);
+        long t2 = System.nanoTime();
+        System.out.println("CHECK bench " + (vmAcc == plainAcc));
+        System.err.println("PERF vm=" + (t1 - t0) / 5 / 200000 + "ns plain=" + (t2 - t1) / 5 / 200000 + "ns per-call");
     }
     static int wide(int x) { for (int i = 0; i < 300; i++) x += 200; return x; }
 }
