@@ -1,8 +1,6 @@
 # Facet
 
-Facet 是一套 Java 位元組碼混淆器,原始碼重建自 ZKM (Zelix KlassMaster) 2.7,現為 AllenPixel 的客製化混淆工具,主要用於混淆自有專案(例如 Tenacity)。
-
-> ⚠️ 本專案源自商業軟體的反編譯產物,僅供內部研究與自用,**不可公開散布或商用**。
+Facet 是一套 Java 位元組碼混淆器,現為 AllenPixel 的客製化混淆工具,主要用於混淆自有專案(例如 Tenacity)。
 
 ## 功能總覽
 

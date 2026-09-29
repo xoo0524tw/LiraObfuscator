@@ -87,6 +87,9 @@ java -cp facet-native/build/libs/facet-native.jar net.allenpixel.nativetool.Main
 - **選取**:`--vm-select` 檔案格式 `Class#name#desc`(原名,經 mapping 解析);`--vm-annotation`
   掃 `@net.allenpixel.annotation.Virtualize`(類級=全方法)與方法級 `@DoNotVirtualize` 否決;
   自動啟發式只產生建議清單,不自動套用。
+- **Phase 3 效能與防護開關**:`--vm-no-shuffle`(關基本塊重排)、`--vm-no-fold`(關立即值折疊)、
+  `--vm-nativeize-runtime`(VM 執行期類別自身進 DLL——隱藏解譯器 bytecode 的保護選項,預設關)。
+  完整性抽檢與每方法暫存器編號隨機化恆開(成本近零)。回傳路徑零裝箱(primitive 走原始位元槽)。
 - **facet-vm 原理**:JVM 棧式 bytecode → 自訂暫存器 ISA(每 build 隨機 opcode 重排);程式流
   keystream 加密 + char-pair 打包存進 CodePool 類別;執行期純 Java 8(零裝箱、大 switch 分派);
   每指令明文消失、跳轉全用虛擬 pc;建構子經 Unsafe.allocateInstance + 真建構子;super 呼叫經

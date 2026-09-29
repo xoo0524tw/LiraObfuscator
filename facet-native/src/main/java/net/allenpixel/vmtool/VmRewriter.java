@@ -46,14 +46,23 @@ public final class VmRewriter {
     private final String vetoDesc;
     private final boolean suggestOnly;
     private final long seed;
+    private final boolean nativeizeRuntime;
     private String poolName;
 
     public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed) {
+        this(selected, annotationFqcn, suggestOnly, seed, true, true, false);
+    }
+
+    public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed,
+                      boolean shuffleBlocks, boolean foldImmediates, boolean nativeizeRuntime) {
         this.selected = new LinkedHashSet<>(selected);
         this.selfAnnoDesc = annotationFqcn != null ? descOf(annotationFqcn) : null;
         this.vetoDesc = descOf(SELF_VETO);
         this.suggestOnly = suggestOnly;
         this.seed = seed;
+        Lifter.SHUFFLE_BLOCKS = shuffleBlocks;
+        Lifter.FOLD_IMMEDIATES = foldImmediates;
+        this.nativeizeRuntime = nativeizeRuntime;
     }
 
     private static String descOf(String fqcn) { return "L" + fqcn.replace('.', '/') + ";"; }
@@ -234,39 +243,37 @@ public final class VmRewriter {
         a.aload(frameSlot);
         a.invokestatic(a.cpMethodRef(vmt, "run", "(IL" + frame + ";)V"));
         char ret = vm.desc.charAt(vm.desc.indexOf(')') + 1);
-        int retField = a.cpFieldRef(frame, "ret", "Ljava/lang/Object;");
+        // Typed return paths: primitive returns read the raw-bits slot directly — no
+        // boxed value is ever allocated for the hand-off.
+        int retW = a.cpFieldRef(frame, "retW", "J");
         switch (ret) {
             case 'V':
                 a.op(Asm.VRETURN);
                 break;
             case 'J':
-                a.aload(frameSlot); a.getfield(retField);
-                a.checkcast(a.cpClass("java/lang/Long"));
-                a.invokevirtual(a.cpMethodRef("java/lang/Long", "longValue", "()J"));
+                a.aload(frameSlot); a.getfield(retW);
                 a.op(Asm.LRETURN);
                 break;
             case 'F':
-                a.aload(frameSlot); a.getfield(retField);
-                a.checkcast(a.cpClass("java/lang/Float"));
-                a.invokevirtual(a.cpMethodRef("java/lang/Float", "floatValue", "()F"));
+                a.aload(frameSlot); a.getfield(retW);
+                a.op(0x88);   // l2i
+                a.invokestatic(a.cpMethodRef("java/lang/Float", "intBitsToFloat", "(I)F"));
                 a.op(Asm.FRETURN);
                 break;
             case 'D':
-                a.aload(frameSlot); a.getfield(retField);
-                a.checkcast(a.cpClass("java/lang/Double"));
-                a.invokevirtual(a.cpMethodRef("java/lang/Double", "doubleValue", "()D"));
+                a.aload(frameSlot); a.getfield(retW);
+                a.invokestatic(a.cpMethodRef("java/lang/Double", "longBitsToDouble", "(J)D"));
                 a.op(Asm.DRETURN);
                 break;
             case 'L': case '[':
                 String rd = vm.desc.substring(vm.desc.indexOf(')') + 1);
                 if (rd.startsWith("L") && rd.endsWith(";")) rd = rd.substring(1, rd.length() - 1);
-                a.aload(frameSlot); a.getfield(retField);
+                a.aload(frameSlot); a.getfield(a.cpFieldRef(frame, "ret", "Ljava/lang/Object;"));
                 a.checkcast(a.cpClass(rd)); a.op(Asm.ARETURN);
                 break;
             default:
-                a.aload(frameSlot); a.getfield(retField);
-                a.checkcast(a.cpClass("java/lang/Integer"));
-                a.invokevirtual(a.cpMethodRef("java/lang/Integer", "intValue", "()I"));
+                a.aload(frameSlot); a.getfield(retW);
+                a.op(0x88);   // l2i
                 a.op(Asm.IRETURN);
         }
         ClassFile.CodeAttr code = new ClassFile.CodeAttr();

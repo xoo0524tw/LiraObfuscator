@@ -152,11 +152,26 @@ public final class Isa {
     public static final int RET_V = 139;
     public static final int INEG = 140;      // d, a
     public static final int LNEG = 141;      // d, a
-    public static final int COUNT = 142;
-
-    /** Permutation table width (program opcodes are masked to this range). */
-    public static final int MAP = 256;
-    public static final int MASK = MAP - 1;
+    // Immediate-fold variants (superinstructions): the register holding the constant is
+    // folded away, saving one dispatch + one temp round-trip per fused pair.
+    public static final int IADD_I = 142;    // d, a, imm
+    public static final int ISUB_I = 143;
+    public static final int IMUL_I = 144;
+    public static final int IAND_I = 145;
+    public static final int IOR_I = 146;
+    public static final int IXOR_I = 147;
+    public static final int ISHL_I = 148;
+    public static final int ISHR_I = 149;
+    public static final int IUSHR_I = 150;
+    public static final int LADD_I = 151;    // d, a, lo, hi
+    public static final int LSUB_I = 152;
+    public static final int IF_IMM_EQ = 153; // a, imm, target
+    public static final int IF_IMM_NE = 154;
+    public static final int IF_IMM_LT = 155;
+    public static final int IF_IMM_GE = 156;
+    public static final int IF_IMM_GT = 157;
+    public static final int IF_IMM_LE = 158;
+    public static final int COUNT = 159;
 
     /** Invoke kinds (spec[0] before resolution). */
     public static final int CALL_STATIC = 0, CALL_VIRTUAL = 1, CALL_ITF = 2,
@@ -172,6 +187,17 @@ public final class Isa {
         t *= 0x85ebca6b;
         t ^= t >>> 13;
         return t;
+    }
+
+    /** Order-sensitive stream checksum shared with the tool-side encoder. */
+    public static int streamSum(int[] a) {
+        int h = 0x811c9dc5;
+        for (int i = 0; i < a.length; i++) {
+            h ^= a[i];
+            h *= 0x01000193;
+            h ^= h >>> 13;
+        }
+        return h;
     }
 
     /** Descriptor kind codes: 0=V 1=Z 2=B 3=C 4=S 5=I 6=J 7=F 8=D, 9=reference. */

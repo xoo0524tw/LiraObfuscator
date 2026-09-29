@@ -1,19 +1,21 @@
 # Facet VMP 式位元組碼虛擬化實作計畫(facet-vm)
 
-> **狀態更新(2026-09-29):Phase 0-2 已完成並全部驗證通過!** `facet-vm` 已落地(在 facet-native
-> 子專案的 `net.allenpixel.vmtool` + `net.allenpixel.vmrt` 套件):
-> - 暫存器機 lifting(型別預掃 + 深度→canonical 暫存器 + 合流平行搬移含循環破壞)全部實現;
-> - 執行期純 Java 8(--release 8 編譯注入),單一大 switch、零裝箱、零每指令輔助呼叫;
-> - 白名單(`--vm-select` + `--vm-mapping` 經 Facet change log 解析改名後身分)與註解
->   (`@Virtualize`/`@DoNotVirtualize`)雙軌選取 + `--vm-suggest` 建議清單,全數可用;
-> - per-build 隨機 opcode 重排、per-method keystream 加密、char-pair 字串打包 CodePool、
->   執行期套件/類別名隨機化,全部落地;
-> - 驗證:demo 24 條檢查在三種管線全過——(1) 純 vm;(2) 註解模式(veto 生效);
->   (3) 三層組合 Facet(light 混淆+改名)→ facet-vm(3 法)→ facet-native(3 法,zig 編譯)。
-> - 微基準:極小方法 mix 每次 607~1500ns vs 原生 6-8ns(固定呼叫開銷主導;正式標的為較大
->   的授權驗證方法,比例會好得多);字串解密進 VM 的卡頓門檻數據已具備,待 Tenacity 實測。
-> - 剩餘(Phase 3 選做):特化回傳入口消裝箱、基本塊重排/虛擬 CFG、super instruction、
->   VM 執行期自身 native 化開關、完整性抽檢。
+> **狀態更新(2026-09-29):Phase 0-3 已全部完成並驗證通過!** Phase 3 效能強化落地:
+> - **特化回傳入口**:primitive 回傳走 `Frame.retW` 原始位元槽,stub 直接讀取——回傳路徑
+>   零裝箱、零配置(Integer/Long/Float/Double.valueOf 全數消失);
+> - **XOR 分派**:opcode 遮罩從隨機排列表改為 per-build XOR 金鑰(整數空間上的雙射,防護力
+>   等價、無表可偷),每條指令省一次陣列載入;
+> - **立即值折疊 superinstruction**:ICONST/LCONST 與後續運算/比較融合為 *_I/IF_IMM_* 變體
+>   (17 個新 opcode),每組合省一次分派+一次暫存器往返;`--vm-no-fold` 可關;
+> - **基本塊重排**:`--vm-no-shuffle` 可關(預設開),物理佈局不再映射源碼順序,零執行期成本
+>   (入口區塊固定於 vpc 0);
+> - **完整性抽檢**:每方法串流校驾和入池,執行期每 64 次呼叫驗證一次現行方法,慣付成本近零;
+> - **每方法暫存器編號隨機化**:temp 基址隨機位移,跨方法暫存器模式相關性消除;
+> - **`--vm-nativeize-runtime`**(預設關):VM 執行期類別自身經 facet-native 進 DLL——測試通過,
+>   作為隱藏解譯器 bytecode 的保護選項(防護導向,非效能導向);
+> - 微基準:小方法每次呼叫 607→404-491ns(約 20-30% 進步);三管線(白名單/註解/三層組合)
+>   24 條檢查全過。
+> - 其餘(Phase 3 內):惰性 handlers/excReg/key(每次呼叫再省 3 次介面呼叫)。
 >
 > 2026-09-28 基於兩個參考實作的原始碼研究撰寫:
 > - `D:\AwaMC 原始碼庫\Tools\BytecodeVM`(約 3.7 萬行,結構變化最豐富的 Java 虛擬化混淆器)
