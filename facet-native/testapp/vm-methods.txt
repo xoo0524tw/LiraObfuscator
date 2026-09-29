@@ -8,3 +8,6 @@ testapp/Calc#fops#(FF)F
 testapp/Calc#syncSum#(I)I
 testapp/Calc#garble#(Ljava/lang/String;I)Ljava/lang/String;
 testapp/Calc#benchMix#(IJ)J
+testapp/Calc#boolPick#(Z)I
+testapp/Calc#ternary#(Ljava/lang/String;Z)Ljava/lang/String;
+testapp/Calc#repeatUse#(Ljava/lang/String;)Ljava/lang/String;

@@ -11,6 +11,9 @@ public class Calc {
     public static long fib(long n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
     public static float fops(float a, float b) { return (a * b + a / b - a % b) / (a - b + 7.0f); }
     public static int syncSum(int n) { synchronized (Calc.class) { int s = 0; for (int i = 0; i < n; i++) s += i * 3; return s; } }
+    public static int boolPick(boolean b) { return b ? 1 : 2; }
+    public static String ternary(String rel, boolean pub) { return "V" + (pub ? " (" + rel + ")" : ""); }
+    public static String repeatUse(String s) { return "A" + s + "B" + s + "C" + s; }
     public static String garble(String s, int k) {
         char[] c = s.toCharArray();
         for (int i = 0; i < c.length; i++) c[i] = (char) (c[i] ^ (k + i * 31));
