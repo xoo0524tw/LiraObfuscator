@@ -19,10 +19,12 @@ public final class Main {
   for(int i=0;i<args.length;i++) {
    if(args[i].equals("--help")){System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
            + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]");return;}
-   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")){opts.put(args[i].substring(2),"1");continue;}
+   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")){opts.put(args[i].substring(2),"1");continue;}
    if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
    String key=args[i].substring(2);if(opts.put(key,args[++i])!=null)throw new IllegalArgumentException("Duplicate argument: "+key);
   }
+  if(opts.containsKey("vm-suggest")&&(opts.containsKey("vm-select")||opts.containsKey("vm-mapping")))
+   throw new IllegalArgumentException("--vm-suggest only takes --vm-annotation; --vm-select/--vm-mapping are protect-mode flags and were ignored silently before — remove them or drop --vm-suggest");
   boolean vmMode=opts.containsKey("vm-select")||opts.containsKey("vm-annotation")||opts.containsKey("vm-suggest");
   if(!vmMode&&!opts.containsKey("select"))throw new IllegalArgumentException("Missing --select or --vm-*");
   Path input=Paths.get(opts.get("in")).toAbsolutePath().normalize(), output=Paths.get(opts.get("out")).toAbsolutePath().normalize();
