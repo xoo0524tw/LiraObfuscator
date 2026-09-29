@@ -1,5 +1,20 @@
 # Facet VMP 式位元組碼虛擬化實作計畫(facet-vm)
 
+> **狀態更新(2026-09-29):Phase 0-2 已完成並全部驗證通過!** `facet-vm` 已落地(在 facet-native
+> 子專案的 `net.allenpixel.vmtool` + `net.allenpixel.vmrt` 套件):
+> - 暫存器機 lifting(型別預掃 + 深度→canonical 暫存器 + 合流平行搬移含循環破壞)全部實現;
+> - 執行期純 Java 8(--release 8 編譯注入),單一大 switch、零裝箱、零每指令輔助呼叫;
+> - 白名單(`--vm-select` + `--vm-mapping` 經 Facet change log 解析改名後身分)與註解
+>   (`@Virtualize`/`@DoNotVirtualize`)雙軌選取 + `--vm-suggest` 建議清單,全數可用;
+> - per-build 隨機 opcode 重排、per-method keystream 加密、char-pair 字串打包 CodePool、
+>   執行期套件/類別名隨機化,全部落地;
+> - 驗證:demo 24 條檢查在三種管線全過——(1) 純 vm;(2) 註解模式(veto 生效);
+>   (3) 三層組合 Facet(light 混淆+改名)→ facet-vm(3 法)→ facet-native(3 法,zig 編譯)。
+> - 微基準:極小方法 mix 每次 607~1500ns vs 原生 6-8ns(固定呼叫開銷主導;正式標的為較大
+>   的授權驗證方法,比例會好得多);字串解密進 VM 的卡頓門檻數據已具備,待 Tenacity 實測。
+> - 剩餘(Phase 3 選做):特化回傳入口消裝箱、基本塊重排/虛擬 CFG、super instruction、
+>   VM 執行期自身 native 化開關、完整性抽檢。
+>
 > 2026-09-28 基於兩個參考實作的原始碼研究撰寫:
 > - `D:\AwaMC 原始碼庫\Tools\BytecodeVM`(約 3.7 萬行,結構變化最豐富的 Java 虛擬化混淆器)
 > - `D:\AwaMC 原始碼庫\Tools\kboxObfuscator` 的 VMP(約 2000 行執行期,自訂 ISA + 逐方法加密路線)

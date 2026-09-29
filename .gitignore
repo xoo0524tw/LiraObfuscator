@@ -35,3 +35,12 @@ facet-native/testapp/obf-change.log
 facet-native/testapp/actual*.txt
 err*.txt
 *.BACKUP
+# facet-vm / facet run artifacts
+facet-native/testapp/vm-work/
+facet-native/testapp/ann-work/
+facet-native/testapp/combined-work/
+facet-native/testapp/native-work2/
+Facet_*.txt
+Facet_*.ser
+Facet_LoadLog.txt
+Facet_WarningLog.txt

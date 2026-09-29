@@ -11,9 +11,14 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
-// NativeLoader + runtime helpers must run on the TARGET JVM (Java 8+), so they are
-// compiled with --release 8 and packed as class-file resources of the tool jar.
+// The tool consumes the release-8 runtime classes (Isa/ks etc.) from compileLoader's
+// output: compiled for Java 8, linked into both the tool and the injected resources.
 def loaderOut = layout.buildDirectory.dir('loader-classes')
+
+dependencies {
+    implementation files(loaderOut)
+}
+tasks.named('compileJava') { dependsOn 'compileLoader' }
 tasks.register('compileLoader', JavaCompile) {
     source = fileTree(dir: 'src/main/loaderjava')
     classpath = files()
@@ -24,11 +29,13 @@ tasks.register('compileLoader', JavaCompile) {
 
 tasks.named('processResources') {
     dependsOn 'compileLoader'
-    from(loaderOut) { into 'nativetool/loader-classes' }
+    from(loaderOut) { include 'net/allenpixel/nativeloader/**'; into 'nativetool/loader-classes' }
+    from(loaderOut) { include 'net/allenpixel/vmrt/**'; into 'vmrt/loader-classes' }
 }
 
 jar {
     manifest { attributes 'Main-Class': 'net.allenpixel.nativetool.Main' }
+    from(loaderOut)   // release-8 runtime classes at the jar root for the tool's own use
 }
 
 application {

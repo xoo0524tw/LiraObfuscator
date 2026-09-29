@@ -1,0 +1,432 @@
+package net.allenpixel.vmtool;
+
+import net.allenpixel.nativetool.classfile.ClassFile;
+import net.allenpixel.nativetool.classfile.ClassReader;
+import net.allenpixel.nativetool.classfile.ClassWriter;
+import net.allenpixel.nativetool.classfile.Cp;
+import net.allenpixel.nativetool.serialize.Descriptor;
+import net.allenpixel.vmrt.Isa;
+
+import java.io.ByteArrayOutputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.jar.JarOutputStream;
+
+/**
+ * Virtualization pass: selects methods (exact whitelist and/or annotations), lifts them to
+ * the register machine, generates the per-build CodePool class, replaces method bodies with
+ * boxing-free stubs, adds super-call bridges, renames and injects the Java 8 runtime.
+ */
+public final class VmRewriter {
+    public static final String RUNTIME_PREFIX = "net/allenpixel/vmrt/";
+    public static final String SELF_ANNOTATION = "net.allenpixel.annotation.Virtualize";
+    public static final String SELF_VETO = "net.allenpixel.annotation.DoNotVirtualize";
+    private static final int ACC_SYNTHETIC = 0x1000;
+
+    public static final class Result {
+        public final Set<String> injectedClasses = new LinkedHashSet<>();
+        public int methodsVm;
+        public final List<String> skipped = new ArrayList<>();
+        public final List<String> candidates = new ArrayList<>();
+        public String poolClass;
+    }
+
+    private final Set<String> selected;
+    private final String selfAnnoDesc;   // "Lnet/.../Virtualize;" or null
+    private final String vetoDesc;
+    private final boolean suggestOnly;
+    private final long seed;
+    private String poolName;
+
+    public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed) {
+        this.selected = new LinkedHashSet<>(selected);
+        this.selfAnnoDesc = annotationFqcn != null ? descOf(annotationFqcn) : null;
+        this.vetoDesc = descOf(SELF_VETO);
+        this.suggestOnly = suggestOnly;
+        this.seed = seed;
+    }
+
+    private static String descOf(String fqcn) { return "L" + fqcn.replace('.', '/') + ";"; }
+
+    public Result run(String inJar, String outJar) throws Exception {
+        Random rnd = new Random(seed);
+        Renamer ren = new Renamer(rnd);
+        poolName = ren.pkg + "/" + randIdent(rnd, 4, 10);
+        Result result = new Result();
+        result.poolClass = poolName;
+        Map<String, byte[]> outEntries = new LinkedHashMap<>();
+        Map<String, ClassFile> owners = new LinkedHashMap<>();
+        Map<String, List<VmMethod>> perOwner = new LinkedHashMap<>();
+        List<VmMethod> all = new ArrayList<>();
+
+        try (JarFile jf = new JarFile(inJar)) {
+            Enumeration<JarEntry> en = jf.entries();
+            while (en.hasMoreElements()) {
+                JarEntry je = en.nextElement();
+                if (je.isDirectory()) { outEntries.put(je.getName(), new byte[0]); continue; }
+                byte[] data = readAll(jf.getInputStream(je));
+                String n = je.getName();
+                if (n.startsWith("META-INF/") && (n.endsWith(".SF") || n.endsWith(".RSA") || n.endsWith(".DSA"))) continue;
+                if (n.endsWith(".class")) {
+                    ClassFile cf = ClassReader.parse(data);
+                    if (suggestOnly) {
+                        suggest(cf, result.candidates);
+                    } else {
+                        List<VmMethod> vms = new ArrayList<>();
+                        boolean classAnno = selfAnnoDesc != null && hasAnnotation(cf, cf.attributes, selfAnnoDesc);
+                        boolean classVeto = hasAnnotation(cf, cf.attributes, vetoDesc);
+                        for (ClassFile.Member m : cf.methods) {
+                            String identity = cf.className() + "#" + m.name(cf) + "#" + m.desc(cf);
+                            boolean mVeto = hasAnnotation(cf, m.attributes, vetoDesc);
+                            boolean byList = selected.contains(identity);
+                            boolean byAnno = !classVeto && !mVeto
+                                    && selfAnnoDesc != null
+                                    && (classAnno || hasAnnotation(cf, m.attributes, selfAnnoDesc));
+                            if (Boolean.getBoolean("fvm.debug"))
+                                System.err.println("  select " + identity + " byList=" + byList + " byAnno=" + byAnno
+                                        + " mVeto=" + mVeto + " classAnno=" + classAnno);
+                            if (!byList && !byAnno) continue;
+                            String why = eligible(cf, m);
+                            if (why != null) { result.skipped.add(identity + ": " + why); continue; }
+                            try {
+                                VmMethod vm = Lifter.lift(cf, m);
+                                vms.add(vm);
+                                all.add(vm);
+                            } catch (Lifter.LiftFail e) {
+                                result.skipped.add(identity + ": " + e.getMessage());
+                            } catch (RuntimeException e) {
+                                System.out.println("[facet-vm] internal error on " + identity);
+                                e.printStackTrace();
+                                result.skipped.add(identity + ": internal " + e);
+                            }
+                        }
+                        if (!vms.isEmpty()) {
+                            owners.put(cf.className(), cf);
+                            perOwner.put(cf.className(), vms);
+                        }
+                    }
+                }
+                outEntries.put(n, data);
+            }
+        }
+        if (suggestOnly) return result;
+
+        for (int i = 0; i < all.size(); i++) {
+            all.get(i).codeId = i;
+            all.get(i).key = rnd.nextInt();
+        }
+
+        for (Map.Entry<String, ClassFile> e : owners.entrySet()) {
+            ClassFile cf = e.getValue();
+            for (VmMethod vm : perOwner.get(e.getKey())) {
+                ClassFile.Member target = findMethod(cf, vm);
+                replaceWithStub(cf, target, vm, ren);
+                result.methodsVm++;
+            }
+            addBridges(cf, perOwner.get(e.getKey()));
+            outEntries.put(e.getKey() + ".class", ClassWriter.write(cf));
+        }
+
+        VmEncoder enc = new VmEncoder(rnd);
+        outEntries.put(poolName + ".class", CodePoolGen.generate(poolName, all, ren, enc, rnd));
+
+        Map<String, byte[]> runtime = runtimeClasses();
+        for (Map.Entry<String, byte[]> e : runtime.entrySet()) {
+            String internal = e.getKey().substring(0, e.getKey().length() - ".class".length());
+            String newName = ren.name(internal);
+            outEntries.put(newName + ".class", ren.rename(e.getValue()));
+            result.injectedClasses.add(newName);
+        }
+        result.injectedClasses.add(poolName);
+
+        try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(outJar))) {
+            for (Map.Entry<String, byte[]> e : outEntries.entrySet()) {
+                jos.putNextEntry(new JarEntry(e.getKey()));
+                jos.write(e.getValue());
+                jos.closeEntry();
+            }
+        }
+        return result;
+    }
+
+    private static ClassFile.Member findMethod(ClassFile cf, VmMethod vm) {
+        ClassFile.Member m = cf.findMethod(vm.name, vm.desc);
+        if (m == null) throw new IllegalStateException("method vanished: " + vm.owner + "#" + vm.name);
+        return m;
+    }
+
+    // ---------------------------------------------------------------- selection
+
+    private void suggest(ClassFile cf, List<String> candidates) {
+        boolean classAnno = selfAnnoDesc != null && hasAnnotation(cf, cf.attributes, selfAnnoDesc);
+        if (selfAnnoDesc != null && !classAnno) {
+            boolean any = false;
+            for (ClassFile.Member m : cf.methods) if (hasAnnotation(cf, m.attributes, selfAnnoDesc)) any = true;
+            if (!any) return;
+        }
+        for (ClassFile.Member m : cf.methods) {
+            if (eligible(cf, m) != null) continue;
+            if (selfAnnoDesc != null && !classAnno && !hasAnnotation(cf, m.attributes, selfAnnoDesc)) continue;
+            candidates.add(cf.className() + "#" + m.name(cf) + "#" + m.desc(cf)
+                    + " (" + m.code.code.length + " code bytes)");
+        }
+    }
+
+    private static String eligible(ClassFile cf, ClassFile.Member m) {
+        if (m.code == null) return "no body";
+        String n = m.name(cf);
+        if (n.equals("<init>") || n.equals("<clinit>")) return "initializer";
+        int a = m.access;
+        if ((a & (ClassFile.ACC_NATIVE | ClassFile.ACC_ABSTRACT | ClassFile.ACC_BRIDGE)) != 0) return "native/abstract/bridge";
+        if (m.code.maxStack > 200 || m.code.maxLocals > 200) return "too large";
+        if (m.code.code.length > 12000) return "too many instructions";
+        return null;
+    }
+
+    // ---------------------------------------------------------------- stubs & bridges
+
+    private void replaceWithStub(ClassFile cf, ClassFile.Member m, VmMethod vm, Renamer ren) {
+        String frame = ren.name(RUNTIME_PREFIX + "Frame");
+        String vmt = ren.name(RUNTIME_PREFIX + "VM");
+        Asm a = new Asm(cf);
+        int[] pk = Descriptor.paramKinds(vm.desc);
+        int paramSlots = 0;
+        for (int k : pk) paramSlots += (k == 6 || k == 8) ? 2 : 1;
+        int frameSlot = paramSlots + (vm.isStatic ? 0 : 1);
+
+        a.invokestatic(a.cpMethodRef(poolName, "install$", "()V"));
+        a.newObject(a.cpClass(frame));
+        a.op(Asm.DUP);
+        a.pushInt(vm.wCount);
+        a.pushInt(vm.rCount);
+        a.invokespecial(a.cpMethodRef(frame, "<init>", "(II)V"));
+        a.astore(frameSlot);
+        for (int[] p : vm.paramMap) {
+            int jvmSlot = p[0], kind = p[1], reg = p[2];
+            if (kind == K_A) {
+                a.aload(frameSlot);
+                a.getfield(a.cpFieldRef(frame, "r", "[Ljava/lang/Object;"));
+                a.pushInt(reg);
+                a.aload(jvmSlot);
+                a.op(Asm.AASTORE);
+            } else {
+                a.aload(frameSlot);
+                a.getfield(a.cpFieldRef(frame, "w", "[J"));
+                a.pushInt(reg);
+                if (kind == 6) a.lload(jvmSlot);
+                else if (kind == 7) { a.fload(jvmSlot); a.invokestatic(a.cpMethodRef("java/lang/Float", "floatToRawIntBits", "(F)I")); a.op(Asm.I2L); }
+                else if (kind == 8) { a.dload(jvmSlot); a.invokestatic(a.cpMethodRef("java/lang/Double", "doubleToRawLongBits", "(D)J")); }
+                else { a.iload(jvmSlot); a.op(Asm.I2L); }
+                a.op(Asm.LASTORE);
+            }
+        }
+        a.pushInt(vm.codeId);
+        a.aload(frameSlot);
+        a.invokestatic(a.cpMethodRef(vmt, "run", "(IL" + frame + ";)V"));
+        char ret = vm.desc.charAt(vm.desc.indexOf(')') + 1);
+        int retField = a.cpFieldRef(frame, "ret", "Ljava/lang/Object;");
+        switch (ret) {
+            case 'V':
+                a.op(Asm.VRETURN);
+                break;
+            case 'J':
+                a.aload(frameSlot); a.getfield(retField);
+                a.checkcast(a.cpClass("java/lang/Long"));
+                a.invokevirtual(a.cpMethodRef("java/lang/Long", "longValue", "()J"));
+                a.op(Asm.LRETURN);
+                break;
+            case 'F':
+                a.aload(frameSlot); a.getfield(retField);
+                a.checkcast(a.cpClass("java/lang/Float"));
+                a.invokevirtual(a.cpMethodRef("java/lang/Float", "floatValue", "()F"));
+                a.op(Asm.FRETURN);
+                break;
+            case 'D':
+                a.aload(frameSlot); a.getfield(retField);
+                a.checkcast(a.cpClass("java/lang/Double"));
+                a.invokevirtual(a.cpMethodRef("java/lang/Double", "doubleValue", "()D"));
+                a.op(Asm.DRETURN);
+                break;
+            case 'L': case '[':
+                String rd = vm.desc.substring(vm.desc.indexOf(')') + 1);
+                if (rd.startsWith("L") && rd.endsWith(";")) rd = rd.substring(1, rd.length() - 1);
+                a.aload(frameSlot); a.getfield(retField);
+                a.checkcast(a.cpClass(rd)); a.op(Asm.ARETURN);
+                break;
+            default:
+                a.aload(frameSlot); a.getfield(retField);
+                a.checkcast(a.cpClass("java/lang/Integer"));
+                a.invokevirtual(a.cpMethodRef("java/lang/Integer", "intValue", "()I"));
+                a.op(Asm.IRETURN);
+        }
+        ClassFile.CodeAttr code = new ClassFile.CodeAttr();
+        code.maxStack = 8;
+        code.maxLocals = frameSlot + 1;
+        code.code = a.toByteArray();
+        m.code = code;
+        // keep only the (re-serialized) Code attribute on the method
+        boolean hasCodeAttr = false;
+        for (ClassFile.Attr at : m.attributes) if ("Code".equals(at.name)) hasCodeAttr = true;
+        if (!hasCodeAttr) m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
+    }
+
+    private void addBridges(ClassFile cf, List<VmMethod> vms) {
+        Set<String> installed = new LinkedHashSet<>();
+        for (VmMethod vm : vms) {
+            for (String[] b : vm.superBridges) {
+                String key = b[3] + "#" + b[2];
+                if (!installed.add(key)) continue;
+                int[] pk = Descriptor.paramKinds(b[2]);
+                Asm a = new Asm(cf);
+                int slot = 1;
+                a.aload(0);
+                for (int k : pk) {
+                    if (k == K_A) a.aload(slot);
+                    else if (k == 6) a.lload(slot);
+                    else if (k == 7) a.fload(slot);
+                    else if (k == 8) a.dload(slot);
+                    else a.iload(slot);
+                    slot += (k == 6 || k == 8) ? 2 : 1;
+                }
+                a.invokespecial(a.cpMethodRef(b[0], b[1], b[2]));
+                char ret = b[2].charAt(b[2].indexOf(')') + 1);
+                switch (ret) {
+                    case 'V': a.op(Asm.VRETURN); break;
+                    case 'J': a.op(Asm.LRETURN); break;
+                    case 'F': a.op(Asm.FRETURN); break;
+                    case 'D': a.op(Asm.DRETURN); break;
+                    case 'L': case '[': a.op(Asm.ARETURN); break;
+                    default: a.op(Asm.IRETURN);
+                }
+                ClassFile.Member m = new ClassFile.Member();
+                m.access = ClassFile.ACC_PRIVATE | ACC_SYNTHETIC;
+                m.nameIdx = cf.addUtf8(b[3]);
+                m.descIdx = cf.addUtf8(b[2]);
+                ClassFile.CodeAttr code = new ClassFile.CodeAttr();
+                code.maxStack = slot + 2;
+                code.maxLocals = slot;
+                code.code = a.toByteArray();
+                m.code = code;
+                m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
+                cf.methods.add(m);
+            }
+        }
+    }
+
+    private static final int K_A = 9;
+
+    // ---------------------------------------------------------------- annotations
+
+    static boolean hasAnnotation(ClassFile cf, List<ClassFile.Attr> attrs, String desc) {
+        for (ClassFile.Attr a : attrs) {
+            if (!"RuntimeVisibleAnnotations".equals(a.name) && !"RuntimeInvisibleAnnotations".equals(a.name)) continue;
+            if (annotationsContain(cf, a.data, desc)) return true;
+        }
+        return false;
+    }
+
+    private static boolean annotationsContain(ClassFile cf, byte[] d, String desc) {
+        try {
+            int p = 0;
+            int count = g2(d, p); p += 2;
+            for (int i = 0; i < count; i++) {
+                int typeIdx = g2(d, p); p += 2;
+                Cp t = cf.cp.get(typeIdx);
+                // type_index is a CONSTANT_Class entry
+                String type = (t.tag == Cp.CLASS ? cf.cp.get(t.i1) : t).utf8Text();
+                int pairs = g2(d, p); p += 2;
+                for (int k = 0; k < pairs; k++) {
+                    p += 2;
+                    p = skipElementValue(d, p);
+                    if (p < 0) return false;
+                }
+                if (type.equals(desc)) return true;
+            }
+        } catch (RuntimeException ignored) { }
+        return false;
+    }
+
+    private static int skipElementValue(byte[] d, int p) {
+        if (p >= d.length) return -1;
+        char tag = (char) (d[p] & 0xFF);
+        p++;
+        switch (tag) {
+            case 'B': case 'C': case 'D': case 'F': case 'I': case 'J': case 'S': case 'Z': case 's': case 'c':
+                return p + 2;
+            case 'e': return p + 4;
+            case '@': return skipAnnotation(d, p);
+            case '[': {
+                int n = g2(d, p); p += 2;
+                for (int i = 0; i < n; i++) { p = skipElementValue(d, p); if (p < 0) return -1; }
+                return p;
+            }
+            default: return -1;
+        }
+    }
+
+    private static int skipAnnotation(byte[] d, int p) {
+        p += 2;
+        int pairs = g2(d, p); p += 2;
+        for (int i = 0; i < pairs; i++) {
+            p += 2;
+            p = skipElementValue(d, p);
+            if (p < 0) return -1;
+        }
+        return p;
+    }
+
+    private static int g2(byte[] d, int p) { return ((d[p] & 0xFF) << 8) | (d[p + 1] & 0xFF); }
+
+    // ---------------------------------------------------------------- resources
+
+    static Map<String, byte[]> runtimeClasses() throws Exception {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        java.io.File self = new java.io.File(VmRewriter.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        try (JarFile jar = new JarFile(self)) {
+            Enumeration<JarEntry> en = jar.entries();
+            String prefix = "vmrt/loader-classes/";
+            while (en.hasMoreElements()) {
+                JarEntry e = en.nextElement();
+                if (e.getName().startsWith(prefix) && e.getName().endsWith(".class")) {
+                    try (InputStream in = jar.getInputStream(e)) {
+                        out.put(e.getName().substring(prefix.length()), readAll(in));
+                    }
+                }
+            }
+        }
+        for (String need : new String[]{"net/allenpixel/vmrt/VM.class", "net/allenpixel/vmrt/Frame.class",
+                "net/allenpixel/vmrt/Pool.class", "net/allenpixel/vmrt/Isa.class"}) {
+            if (!out.containsKey(need)) throw new IllegalStateException("missing runtime resource: " + need);
+        }
+        return out;
+    }
+
+    static byte[] readAll(InputStream in) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 14);
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        in.close();
+        return out.toByteArray();
+    }
+
+    private static String randIdent(Random rnd, int min, int max) {
+        int len = min + rnd.nextInt(max - min + 1);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < len; i++) {
+            int c = rnd.nextInt(26);
+            b.append((char) ('a' + c));
+        }
+        return b.toString();
+    }
+}

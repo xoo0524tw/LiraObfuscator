@@ -29,6 +29,7 @@ public final class Toolchain {
             Path inPath = findInPath(preference);
             if (inPath != null) return new Toolchain(inPath.toString(), preference.startsWith("zig"), null);
         }
+        if (preference != null && !preference.equals("auto")) throw new IllegalArgumentException("Compiler not found: " + preference);
         Path zig = findInPath("zig");
         if (zig == null) zig = findZigInHome();
         if (zig != null) return new Toolchain(zig.toString(), true, null);
@@ -71,50 +72,48 @@ public final class Toolchain {
         }
     }
 
-    /** Compiles the generated C sources plus the static interpreter into a shared library. */
-    public byte[] compile(Path workDir, String generatedC, byte[] interpC, byte[] interpH, String outName) throws Exception {
-        Files.createDirectories(workDir);
-        Files.write(workDir.resolve("jnic_data.c"), generatedC.getBytes(StandardCharsets.UTF_8));
-        Files.write(workDir.resolve("jnic_interp.c"), interpC);
-        Files.write(workDir.resolve("jnic_interp.h"), interpH);
-
-        String jdk = System.getProperty("java.home");
-        List<String> cmd = new ArrayList<>();
-        cmd.add(ccPath);
-        if (isZig) cmd.add("cc");
-        cmd.add("-shared");
-        cmd.add("-O1");
-        cmd.add("-std=c11");
-        cmd.add("-fvisibility=hidden");
-        cmd.add("-I" + jdk + File.separator + "include");
-        String os = System.getProperty("os.name", "").toLowerCase();
-        if (os.contains("win")) cmd.add("-I" + jdk + File.separator + "include" + File.separator + "win32");
-        else if (os.contains("mac")) cmd.add("-I" + jdk + File.separator + "include" + File.separator + "darwin");
-        else cmd.add("-I" + jdk + File.separator + "include" + File.separator + "linux");
-        if (isZig && target != null) { cmd.add("-target"); cmd.add(target); }
-        cmd.add("jnic_data.c");
-        cmd.add("jnic_interp.c");
-        cmd.add("-o");
-        cmd.add(outName);
-
-        ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.directory(workDir.toFile());
-        pb.redirectErrorStream(true);
-        Process proc = pb.start();
-        byte[] out = readAll(proc.getInputStream());
-        int rc = proc.waitFor();
-        if (rc != 0) throw new IllegalStateException("compiler failed (" + rc + "):\n" + new String(out, StandardCharsets.UTF_8));
-        return Files.readAllBytes(workDir.resolve(outName));
+    public static void validateTarget(String target) {
+        if (!java.util.Arrays.asList("windows-x64", "linux-x64", "macos-x64").contains(target))
+            throw new IllegalArgumentException("Unsupported target: " + target);
     }
-
-    /** Resource-relative platform artifact name used inside the output jar. */
-    public static String resourceForCurrentPlatform() {
-        String os = System.getProperty("os.name", "").toLowerCase();
-        String arch = System.getProperty("os.arch", "").toLowerCase();
-        String a = (arch.contains("aarch64") || arch.contains("arm64")) ? "arm64" : "x64";
-        if (os.contains("win")) return "native_" + a + "_windows.bin";
-        if (os.contains("mac") || os.contains("darwin")) return "native_" + a + "_macos.bin";
-        return "native_" + a + "_linux.bin";
+    public static String resourceFor(String target) {
+        validateTarget(target);
+        return "native_x64_" + target.substring(0,target.indexOf('-')) + ".bin";
+    }
+    public byte[] compileTarget(Path workDir, String generated, byte[] interpC, byte[] interpH, String platform) throws Exception {
+        validateTarget(platform);
+        boolean windows=platform.startsWith("windows"), mac=platform.startsWith("macos");
+        String host=System.getProperty("os.name").toLowerCase();
+        boolean hostMatches=windows?host.contains("win"):mac?host.contains("mac"):host.contains("linux");
+        String arch=System.getProperty("os.arch");
+        if (!isZig && (!hostMatches || !(arch.equals("amd64") || arch.equals("x86_64"))))
+            throw new IllegalArgumentException("Cross compilation requires zig");
+        Files.createDirectories(workDir);
+        Files.write(workDir.resolve("jnic_data.c"),generated.getBytes(StandardCharsets.UTF_8));
+        Files.write(workDir.resolve("jnic_interp.c"),interpC);
+        Files.write(workDir.resolve("jnic_interp.h"),interpH);
+        // Use the build JDK's platform-independent JNI function table with explicit x64 ABI types.
+        // All three supported ABIs have 32-bit jint, 64-bit jlong and 8-bit jbyte.
+        String md="#ifndef FACET_JNI_MD_H\n#define FACET_JNI_MD_H\n" +
+            (windows?"#define JNIEXPORT __declspec(dllexport)\n#define JNIIMPORT __declspec(dllimport)\n":
+             "#define JNIEXPORT __attribute__((visibility(\"default\")))\n#define JNIIMPORT JNIEXPORT\n")+
+            "#define JNICALL\ntypedef int jint;\ntypedef long long jlong;\ntypedef signed char jbyte;\n#endif\n";
+        Files.write(workDir.resolve("jni_md.h"),md.getBytes(StandardCharsets.UTF_8));
+        String output=windows?"native.dll":mac?"native.dylib":"native.so";
+        List<String> cmd=new ArrayList<>();cmd.add(ccPath);if(isZig)cmd.add("cc");
+        if(isZig){cmd.add("-target");cmd.add(windows?"x86_64-windows-gnu":mac?"x86_64-macos":"x86_64-linux-gnu.2.17");}
+        cmd.add(mac?"-dynamiclib":"-shared");cmd.add("-O1");cmd.add("-std=c11");cmd.add("-fvisibility=hidden");
+        if(!windows)cmd.add("-fPIC");
+        cmd.add("-I.");cmd.add("-I"+Paths.get(System.getProperty("java.home"),"include"));
+        cmd.add("jnic_data.c");cmd.add("jnic_interp.c");cmd.add("-o");cmd.add(output);
+        if(!windows)cmd.add("-lm");
+        ProcessBuilder pb=new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
+        // Isolate compiler caches in the requested build directory.
+        pb.environment().put("ZIG_GLOBAL_CACHE_DIR",workDir.resolve("zig-cache").toAbsolutePath().toString());
+        Process proc=pb.start();byte[] log=readAll(proc.getInputStream());int rc=proc.waitFor();
+        Files.write(workDir.resolve("compiler.log"),log);
+        if(rc!=0)throw new IllegalStateException("Compiler failed for "+platform+": "+new String(log,StandardCharsets.UTF_8));
+        return Files.readAllBytes(workDir.resolve(output));
     }
 
     private static byte[] readAll(InputStream in) throws Exception {

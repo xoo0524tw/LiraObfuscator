@@ -19,3 +19,6 @@ CHECK inst true false
 CHECK sb ABC
 CHECK lock ok
 CHECK fin 60001
+CHECK sync 135
+CHECK garble facet-vm
+CHECK bench true

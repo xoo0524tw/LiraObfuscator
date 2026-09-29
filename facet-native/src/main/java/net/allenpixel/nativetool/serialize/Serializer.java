@@ -78,7 +78,8 @@ public final class Serializer {
                 case 0x84: i += 3; break;
                 case 0x99: case 0x9A: case 0x9B: case 0x9C: case 0x9D: case 0x9E:
                 case 0x9F: case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0xA4:
-                case 0xA5: case 0xA6: case 0xA7: case 0xC6: case 0xC7: case 0xC8: i += 3; break;
+                case 0xA5: case 0xA6: case 0xA7: case 0xC6: case 0xC7: i += 3; break;
+                case 0xC8: i += 5; break;
                 case 0xA8: return "jsr";
                 case 0xA9: return "ret";
                 case 0xC9: return "jsr_w";

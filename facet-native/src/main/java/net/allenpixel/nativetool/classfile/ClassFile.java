@@ -53,6 +53,8 @@ public final class ClassFile {
 
     // ---- constant pool editing (append-only, deduplicated) ----
 
+    private void ensureRoot() { if (cp.isEmpty()) cp.add(null); }   // reserve index 0 for fresh models
+
     private int find(Cp probe) {
         for (int i = 1; i < cp.size(); i++) { Cp e = cp.get(i); if (e != null && probe.sameContentAs(e)) return i; }
         return -1;
@@ -61,6 +63,7 @@ public final class ClassFile {
     public int addUtf8(String s) { return addUtf8Raw(Cp.stringToModifiedUtf8(s)); }
 
     public int addUtf8Raw(byte[] raw) {
+        ensureRoot();
         Cp probe = Cp.utf8(raw);
         int at = find(probe);
         if (at > 0) return at;
@@ -69,6 +72,7 @@ public final class ClassFile {
     }
 
     public int addConstant(int tag, long bits) {
+        ensureRoot();
         Cp probe = Cp.num(tag, bits);
         int at = find(probe);
         if (at > 0) return at;
@@ -78,6 +82,7 @@ public final class ClassFile {
     }
 
     public int addClassRef(int nameUtf8Idx) {
+        ensureRoot();
         int at = find(Cp.ref(Cp.CLASS, nameUtf8Idx, 0));
         if (at > 0) return at;
         cp.add(Cp.ref(Cp.CLASS, nameUtf8Idx, 0));
@@ -85,6 +90,7 @@ public final class ClassFile {
     }
 
     public int addNameAndType(int nameUtf8Idx, int descUtf8Idx) {
+        ensureRoot();
         int at = find(Cp.ref(Cp.NAMEANDTYPE, nameUtf8Idx, descUtf8Idx));
         if (at > 0) return at;
         cp.add(Cp.ref(Cp.NAMEANDTYPE, nameUtf8Idx, descUtf8Idx));
@@ -92,6 +98,7 @@ public final class ClassFile {
     }
 
     public int addMemberRef(int tag, int classIdx, int nameUtf8Idx, int descUtf8Idx) {
+        ensureRoot();
         int nt = addNameAndType(nameUtf8Idx, descUtf8Idx);
         int at = find(Cp.ref(tag, classIdx, nt));
         if (at > 0) return at;

@@ -1,114 +1,103 @@
 package net.allenpixel.nativetool;
-
 import net.allenpixel.nativetool.compile.Toolchain;
 import net.allenpixel.nativetool.gen.CEmitter;
 import net.allenpixel.nativetool.pack.BlobPacker;
 import net.allenpixel.nativetool.rewrite.JarRewriter;
-
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.security.SecureRandom;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-
-/** facet-native CLI: converts methods of an input jar into ACC_NATIVE implementations
- *  executed by a compiled C interpreter, packed into an encrypted library the injected
- *  loader unpacks at runtime.
- *
- *  Usage: java -jar facet-native.jar --in input.jar --out output.jar [--cc auto|zig|gcc|clang|path]
- *                                     [--exclude prefix]... [--work dir] */
+import net.allenpixel.vmtool.VmRewriter;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.util.*;
+import java.util.jar.*;
+import java.io.*;
+/** Exact-selection compiler. VM pass runs first, then the native pass on its output. */
 public final class Main {
-    public static void main(String[] args) throws Exception {
-        String in = null, out = null, cc = "auto", work = null;
-        List<String> excludes = new ArrayList<>();
-        for (int i = 0; i < args.length; i++) {
-            switch (args[i]) {
-                case "--in": in = args[++i]; break;
-                case "--out": out = args[++i]; break;
-                case "--cc": cc = args[++i]; break;
-                case "--exclude": excludes.add(args[++i]); break;
-                case "--work": work = args[++i]; break;
-                case "--help": case "-h":
-                    System.out.println("usage: --in <jar> --out <jar> [--cc auto|zig|gcc|clang|<path>] [--exclude <pkg prefix>]... [--work <dir>]");
-                    return;
-                default:
-                    System.err.println("unknown arg: " + args[i]);
-                    System.exit(2);
-            }
-        }
-        if (in == null || out == null) { System.err.println("--in and --out are required"); System.exit(2); }
-
-        long t0 = System.currentTimeMillis();
-        JarRewriter rw = new JarRewriter(excludes);
-        rw.run(in, out);
-        System.out.println("[facet-native] classes scanned: " + rw.stats().classesScanned
-                + ", converted: " + rw.stats().classesConverted
-                + ", methods converted: " + rw.stats().methodsConverted
-                + ", skips: " + rw.stats().skipReasons.size());
-        for (String r : rw.stats().skipReasons) System.out.println("[facet-native]   skip: " + r);
-
-        Toolchain tc = Toolchain.find(cc);
-        if (tc == null) throw new IllegalStateException("no C compiler found (install zig, gcc or clang; or pass --cc <path>)");
-        System.out.println("[facet-native] compiler: " + tc.ccPath);
-
-        byte[] interpC = resource("/nativetool/jnic_interp.c");
-        byte[] interpH = resource("/nativetool/jnic_interp.h");
-
-        // assemble encrypted bytecode blob: "FNJC" + concatenated code streams
-        int total = 4;
-        for (byte[] cb : rw.conversion().codeBlobs) total += cb.length;
-        byte[] stream = new byte[total];
-        stream[0] = 'F'; stream[1] = 'N'; stream[2] = 'J'; stream[3] = 'C';
-        int at = 4;
-        for (byte[] cb : rw.conversion().codeBlobs) { System.arraycopy(cb, 0, stream, at, cb.length); at += cb.length; }
-        byte[] key2 = new byte[32];
-        new SecureRandom().nextBytes(key2);
-        byte[] blob = BlobPacker.packBytecode(stream, key2);
-
-        String generated = new CEmitter(rw.conversion(), rw.classRecs(), blob, key2).emit();
-        Path workDir = work != null ? Paths.get(work) : Paths.get(out + "-work");
-        String libFile = System.getProperty("os.name", "").toLowerCase().contains("win") ? "native.dll" : "native.so";
-        long t1 = System.currentTimeMillis();
-        byte[] lib = tc.compile(workDir, generated, interpC, interpH, libFile);
-        long t2 = System.currentTimeMillis();
-        System.out.println("[facet-native] generated C: " + (generated.length() / 1024) + " KB, compile: " + (t2 - t1) + " ms, lib: " + (lib.length / 1024) + " KB");
-
-        byte[] packed = BlobPacker.pack(lib);
-        Map<String, byte[]> extra = new LinkedHashMap<>();
-        // inject ALL loader runtime classes (main class + nested helpers)
-        java.net.URL codeSrc = Main.class.getProtectionDomain().getCodeSource().getLocation();
-        try (java.util.jar.JarFile tool = new java.util.jar.JarFile(new java.io.File(codeSrc.toURI()))) {
-            java.util.Enumeration<java.util.jar.JarEntry> en = tool.entries();
-            String prefix = "nativetool/loader-classes/";
-            while (en.hasMoreElements()) {
-                java.util.jar.JarEntry je = en.nextElement();
-                String n = je.getName();
-                if (!je.isDirectory() && n.startsWith(prefix) && n.endsWith(".class")) {
-                    extra.put(n.substring(prefix.length()), readAll(tool.getInputStream(je)));
-                }
-            }
-        }
-        extra.put("net/allenpixel/nativeloader/" + Toolchain.resourceForCurrentPlatform(), packed);
-        JarRewriter.addToJar(out, extra);
-
-        System.out.println("[facet-native] done in " + (t2 - t0) + " ms -> " + out);
+ public static void main(String[] args) throws Exception {
+  Map<String,String> opts=new LinkedHashMap<>();
+  Set<String> valid=new HashSet<>(Arrays.asList("in","out","select","mapping","targets","cc","work","merge",
+          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed"));
+  for(int i=0;i<args.length;i++) {
+   if(args[i].equals("--help")){System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
+           + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest]");return;}
+   if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
+   String key=args[i].substring(2);if(opts.put(key,args[++i])!=null)throw new IllegalArgumentException("Duplicate argument: "+key);
+  }
+  boolean vmMode=opts.containsKey("vm-select")||opts.containsKey("vm-annotation")||opts.containsKey("vm-suggest");
+  if(!vmMode&&!opts.containsKey("select"))throw new IllegalArgumentException("Missing --select or --vm-*");
+  Path input=Paths.get(opts.get("in")).toAbsolutePath().normalize(), output=Paths.get(opts.get("out")).toAbsolutePath().normalize();
+  if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
+  Files.deleteIfExists(output);
+  Path work=Paths.get(opts.getOrDefault("work",output+"-work")).toAbsolutePath();
+  Files.createDirectories(work);Files.createDirectories(output.getParent());
+  if(opts.containsKey("vm-suggest")) {
+   VmRewriter.Result r=new VmRewriter(Collections.emptySet(),opts.get("vm-annotation"),true,0L).run(input.toString(),output.toString());
+   for(String c:r.candidates)System.out.println("[facet-vm] candidate "+c);
+   System.out.println("[facet-vm] "+r.candidates.size()+" candidates");
+   return;
+  }
+  Path current=input;
+  Set<String> vmInjected=Collections.emptySet();
+  if(vmMode) {
+   Selection vmSel=opts.containsKey("vm-select")?Selection.read(Paths.get(opts.get("vm-select")),opts.containsKey("vm-mapping")?Paths.get(opts.get("vm-mapping")):null):new Selection();
+   long seed=opts.containsKey("vm-seed")?Long.parseLong(opts.get("vm-seed")):new SecureRandom().nextLong();
+   Path vmOut=work.resolve("vm-stage.jar");
+   Files.deleteIfExists(vmOut);
+   VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed).run(current.toString(),vmOut.toString());
+   for(String s:r.skipped)System.out.println("[facet-vm] skipped "+s);
+   System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+") -> "+vmOut);
+   current=vmOut;vmInjected=r.injectedClasses;
+  }
+  if(!opts.containsKey("select")) {
+   Files.move(current,output,StandardCopyOption.REPLACE_EXISTING);
+   return;
+  }
+  Selection selection=Selection.read(Paths.get(opts.get("select")),opts.containsKey("mapping")?Paths.get(opts.get("mapping")):null);
+  List<String> targets=Arrays.asList(opts.getOrDefault("targets","windows-x64,linux-x64,macos-x64").split(","));
+  if(new HashSet<>(targets).size()!=targets.size())throw new IllegalArgumentException("Duplicate targets");
+  for(String t:targets)Toolchain.validateTarget(t);
+  StringBuilder report=new StringBuilder();
+  for(Map.Entry<String,String> e:selection.resolved.entrySet())report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
+  String toolHash=hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Paths.get(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()))));
+  String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(Files.readAllBytes(current),report.toString().getBytes(StandardCharsets.UTF_8))));
+  Path candidate=Files.createTempFile(output.getParent(),"facet-native-",".tmp");
+  try {
+   JarRewriter rw=new JarRewriter(selection.resolved.values(),vmInjected);rw.run(current.toString(),candidate.toString());
+   Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
+   if(!opts.containsKey("merge")) {
+    compiler=Toolchain.find(opts.getOrDefault("cc","auto"));if(compiler==null)throw new IllegalStateException("No C compiler found");
+    int size=4;for(byte[] b:rw.conversion().codeBlobs)size+=b.length;
+    byte[] stream=new byte[size];stream[0]='F';stream[1]='N';stream[2]='J';stream[3]='C';
+    int pos=4;for(byte[] b:rw.conversion().codeBlobs){System.arraycopy(b,0,stream,pos,b.length);pos+=b.length;}
+    byte[] key=new byte[32];new SecureRandom().nextBytes(key);
+    generated=new CEmitter(rw.conversion(),rw.classRecs(),BlobPacker.packBytecode(stream,key),key).emit();
+   }
+   for(String target:targets) {
+    Path dir=opts.containsKey("merge")?Paths.get(opts.get("merge")).resolve(target):work.resolve(target);byte[] packed;
+    if(opts.containsKey("merge")) {
+     String expected=Files.readString(dir.resolve("identity.txt"),StandardCharsets.UTF_8).trim();packed=Files.readAllBytes(dir.resolve("native.bin"));
+     String hash=hex(MessageDigest.getInstance("SHA-256").digest(packed));
+     if(!expected.equals(identity+"\n"+target+"\n"+hash))throw new IllegalArgumentException("Mismatched artifact: "+target);
+    } else {
+     byte[] lib=compiler.compileTarget(dir,generated,resource("jnic_interp.c"),resource("jnic_interp.h"),target);packed=BlobPacker.pack(lib);
+     Files.write(dir.resolve("native.bin"),packed);Files.writeString(dir.resolve("identity.txt"),identity+"\n"+target+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(packed)),StandardCharsets.UTF_8);
     }
-
-    private static byte[] resource(String path) throws Exception {
-        byte[] r = Main.class.getResourceAsStream(path) == null ? null : readAll(Main.class.getResourceAsStream(path));
-        if (r == null) throw new IllegalStateException("missing tool resource: " + path);
-        return r;
-    }
-
-    private static byte[] readAll(java.io.InputStream in) throws Exception {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        in.close();
-        return out.toByteArray();
-    }
+    extras.put("net/allenpixel/nativeloader/"+Toolchain.resourceFor(target),packed);System.out.println("[facet-native] packaged "+target);
+   }
+   JarRewriter.addToJar(candidate.toString(),extras);
+   try(JarFile jar=new JarFile(candidate.toFile())){for(String key:extras.keySet())if(jar.getEntry(key)==null)throw new IllegalStateException("Missing resource: "+key);}
+   Files.writeString(work.resolve("conversion-report.txt"),"input-sha256="+hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(current)))+"\n"+report,StandardCharsets.UTF_8);
+   Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+   System.out.println("[facet-native] converted "+rw.stats().methodsConverted+" methods -> "+output);
+  } finally {Files.deleteIfExists(candidate);}
+ }
+ private static Map<String,byte[]> loaderClasses()throws Exception {
+  Map<String,byte[]> out=new LinkedHashMap<>();File self=new File(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+  try(JarFile jar=new JarFile(self)){Enumeration<JarEntry> en=jar.entries();String prefix="nativetool/loader-classes/";
+   while(en.hasMoreElements()){JarEntry e=en.nextElement();if(e.getName().startsWith(prefix)&&e.getName().endsWith(".class"))try(InputStream in=jar.getInputStream(e)){out.put(e.getName().substring(prefix.length()),in.readAllBytes());}}
+  }
+  if(!out.containsKey("net/allenpixel/nativeloader/NativeLoader.class")||!out.containsKey("net/allenpixel/nativeloader/NativeLoader$Keystream.class"))throw new IllegalStateException("Incomplete loader resources");return out;
+ }
+ private static byte[] resource(String n)throws IOException{try(InputStream in=Main.class.getResourceAsStream("/nativetool/"+n)){if(in==null)throw new IOException("Missing resource: "+n);return in.readAllBytes();}}
+ private static byte[] concat(byte[] a,byte[] b){byte[] c=Arrays.copyOf(a,a.length+b.length);System.arraycopy(b,0,c,a.length,b.length);return c;}
+ private static String hex(byte[] data){StringBuilder b=new StringBuilder();for(byte x:data)b.append(String.format("%02x",x&255));return b.toString();}
 }

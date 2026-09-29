@@ -61,20 +61,43 @@ java -jar build/libs/facet.jar -l build/smoke/run.log -tl build/smoke/trim.log b
 - `HiddenOptionFlags`(`core/config/HiddenOptionFlags.java`)有多個隱藏開關:`PARSE_ONLY`、`DEBUG_REDIRECT_OUT`(把 stdout 導到檔案)、`DETERMINISTIC_OUTPUT`(輸出順序確定化,利於 diff)、`SHOW_EXPIRY_ERROR_CODES`。
 - GUI 也內建 stack trace 翻譯器與 ProGuard mapping 轉換工具(`net.allenpixel.FacetStackTraceTranslate`、`FacetProGuardTranslate` 是獨立可執行主類別)。
 
-## facet-native(JNIC 式原生轉換)使用方式
+## facet-native(JNIC 式原生轉換)與 facet-vm(VMP 式虛擬化)使用方式
 
-`facet-native` 是 Gradle 子專案,吃 Facet 的輸出 jar,把選定方法轉成 native:
+`facet-native` 是 Gradle 子專案,吃 Facet 的輸出 jar,提供兩條強保護後處理:**native 化**(JNIC 式)
+與**虛擬化**(VMP 式暫存器機)。單一入口 `net.allenpixel.nativetool.Main`,可在同一次呼叫依序跑
+vm → native 兩個 pass:
 
 ```bash
 ./gradlew :facet-native:jar    # 產出 facet-native/build/libs/facet-native.jar
+
+# 純虛擬化(白名單;改名過的 jar 用 --vm-mapping 餵 Facet change log 解析原名)
 java -cp facet-native/build/libs/facet-native.jar net.allenpixel.nativetool.Main \
-     --in input.jar --out output.jar [--cc auto|zig|gcc|clang|<path>] [--exclude pkgPrefix]...
+     --in in.jar --out out.jar \
+     --vm-select methods.txt [--vm-mapping change.log] [--vm-annotation net.allenpixel.annotation.Virtualize]
+
+# 三層組合:Facet 混淆 → vm(3 法)→ native(3 法),一次完成
+java -cp facet-native/build/libs/facet-native.jar net.allenpixel.nativetool.Main \
+     --in obf.jar --out out.jar \
+     --vm-select vm.txt --vm-mapping change.log \
+     --select nat.txt --mapping change.log --targets windows-x64 --cc <zig.exe 路徑>
+
+# 建議清單(不輸出 jar):--vm-suggest [--vm-annotation ...]
 ```
 
-- 編譯器:auto 偵測順序 zig → gcc → clang;zig 位於 `~/.facet/tools/zig-*/zig.exe`(單檔、可交叉編譯,日後 Linux/macOS 免改)。
-- 流程:方法體原樣序列化 + 每類 CP 重映射 → 加密(keystream)進 DLL → clinit 重建為「載入+註冊+呼叫 native 代理」→ 注入 NativeLoader 與加密 DLL 資源。
-- 限制(v1):invokedynamic/JSR/RET 方法留 Java;介面類別、`<init>` 不轉;maxStack/maxLocals > 254 拒絕;lambda 方法留 Java(參考 kbox 的 JVM crash 教訓)。
-- 測試:`facet-native/testapp/`(22 條輸出比對);完整管線 = Facet `obf.facet` → facet-native,兩段都通過。
+- **選取**:`--vm-select` 檔案格式 `Class#name#desc`(原名,經 mapping 解析);`--vm-annotation`
+  掃 `@net.allenpixel.annotation.Virtualize`(類級=全方法)與方法級 `@DoNotVirtualize` 否決;
+  自動啟發式只產生建議清單,不自動套用。
+- **facet-vm 原理**:JVM 棧式 bytecode → 自訂暫存器 ISA(每 build 隨機 opcode 重排);程式流
+  keystream 加密 + char-pair 打包存進 CodePool 類別;執行期純 Java 8(零裝箱、大 switch 分派);
+  每指令明文消失、跳轉全用虛擬 pc;建構子經 Unsafe.allocateInstance + 真建構子;super 呼叫經
+  自動產生的橋接方法;執行期類別套件/名稱每 build 隨機化。
+- **限制(v1)**:invokedynamic/JSR/RET 方法留 Java(自動降級,永不失敗);`<init>`/`<clinit>` 不轉;
+  ldc MethodHandle/MethodType 留 Java;巨串常數(>60KB)留 Java。虛擬化方法慢 10~百倍,**勿用於熱迴圈**,
+  主標的為授權驗證類小方法。
+- **facet-native 原理**(JNIC):方法體序列化 + CP 重映射 → keystream 加密 → zig/cl.exe 編譯共用 C
+  直譯器為 DLL → KBNL blob 打包 → clinit 重建 + NativeLoader 注入;改名後註冊,故必須在 Facet 之後跑。
+- **測試**:`facet-native/testapp/`(24 條輸出比對);三種管線全過——純 vm、註解模式、
+  Facet→vm→native 三層。微基準輸出在 stderr(`PERF vm=...ns plain=...ns`)。
 
 ## 更名/品牌修改注意事項
 
