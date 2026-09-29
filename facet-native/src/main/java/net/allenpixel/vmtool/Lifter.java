@@ -60,6 +60,9 @@ public final class Lifter {
     private int curPc;
     private int[] vpcTable;
 
+    public static boolean SHUFFLE_BLOCKS = true;   // set by VmRewriter from the CLI flags
+    public static boolean FOLD_IMMEDIATES = true;  // set by VmRewriter from the CLI flags
+
     public static VmMethod lift(ClassFile cf, ClassFile.Member m) {
         return new Lifter(cf, m).run();
     }
@@ -87,9 +90,12 @@ public final class Lifter {
         for (ClassFile.ExcEntry e : code.exceptions) handlerStartsCached.add(pcToIdx(e.handlerPc));
         assignLocals();
         shapePass();
-        wTempBase = nPrimLocals;
-        rTempBase = nRefLocals;
-        excReg = nRefLocals + maxDepth;
+        // Per-method register-number mutation: shifting the temp bases changes every
+        // register index the program references, breaking cross-method pattern correlation.
+        java.util.Random rnd = new java.util.Random();
+        wTempBase = nPrimLocals + rnd.nextInt(8);
+        rTempBase = nRefLocals + rnd.nextInt(8);
+        excReg = rTempBase + maxDepth;
         vpcTable = new int[bc.insns.size()];
         Arrays.fill(vpcTable, -1);
         regPass();
@@ -460,18 +466,29 @@ public final class Lifter {
         switch (in.op) {
             case 0x00: return false;
             case 0x01: emit(Isa.ACONST, T(depth, K_A), -1); pushNew(K_A); return false;
-            case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: case 0x07: case 0x08:
-                emit(Isa.ICONST, T(depth, 5), in.op - 0x03); pushNew(5); return false;
+            case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: case 0x07: case 0x08: {
+                int imm = in.op - 0x03;
+                emit(Isa.ICONST, T(depth, 5), imm); pushNew(5);
+                markFold(sregs[depth - 1], imm, 0, 5);
+                return false;
+            }
             case 0x10: case 0x11:
-                emit(Isa.ICONST, T(depth, 5), in.a); pushNew(5); return false;
-            case 0x09: case 0x0A: emit(Isa.LCONST, T(depth, 6), in.op == 0x0A ? 1 : 0, 0); pushNew(6); return false;
+                emit(Isa.ICONST, T(depth, 5), in.a); pushNew(5);
+                markFold(sregs[depth - 1], in.a, 0, 5);
+                return false;
+            case 0x09: case 0x0A: {
+                int lo = in.op == 0x0A ? 1 : 0;
+                emit(Isa.LCONST, T(depth, 6), lo, 0); pushNew(6);
+                markFold(sregs[depth - 1], lo, 0, 6);
+                return false;
+            }
             case 0x0B: case 0x0C: case 0x0D:
                 emit(Isa.FCONST, T(depth, 7), Float.floatToRawIntBits(in.op - 0x0B)); pushNew(7); return false;
             case 0x0E: case 0x0F:
                 emit(Isa.DCONST, T(depth, 8), in.op == 0x0F ? 1 : 0, 0); pushNew(8); return false;
             case 0x12: case 0x13: {
                 int kind = ldcKind(in.a);
-                if (kind == 5) emit(Isa.ICONST, T(depth, 5), cpBits32(in.a));
+                if (kind == 5) { emit(Isa.ICONST, T(depth, 5), cpBits32(in.a)); markFold(sregs[depth], cpBits32(in.a), 0, 5); }
                 else if (kind == 7) emit(Isa.FCONST, T(depth, 7), cpBits32(in.a));
                 else emit(Isa.ACONST, T(depth, K_A), ldcConst(in.a));
                 pushNew(kind);
@@ -482,6 +499,7 @@ public final class Lifter {
                 long bits = cf.cp.get(in.a).bits;
                 emit(kind == 6 ? Isa.LCONST : Isa.DCONST, T(depth, kind), (int) bits, (int) (bits >>> 32));
                 pushNew(kind);
+                if (kind == 6) markFold(sregs[depth - 1], (int) bits, (int) (bits >>> 32), 6);
                 return false;
             }
             case 0x15: pushLocal(5, in.a); return false;
@@ -763,11 +781,66 @@ public final class Lifter {
         int b = takeTop(shiftInt ? 5 : kind);
         int a = takeTop(kind);
         int dst = T(depth, kind);
+        int immOp = FOLD_IMMEDIATES ? foldImmBinOp(jvmOp, kind) : -1;
+        if (immOp >= 0 && foldWord >= 0 && foldKind == kind) {
+            if (b == foldDst && a != foldDst) {
+                truncateFold();
+                if (kind == 6) emit(immOp, dst, a, foldLo, foldHi);
+                else emit(immOp, dst, a, foldLo);
+                sregs[depth] = dst;
+                skinds[depth] = kind;
+                depth++;
+                return false;
+            }
+            if (a == foldDst && b != foldDst && commutativeImm(jvmOp)) {
+                truncateFold();
+                if (kind == 6) emit(immOp, dst, b, foldLo, foldHi);
+                else emit(immOp, dst, b, foldLo);
+                sregs[depth] = dst;
+                skinds[depth] = kind;
+                depth++;
+                return false;
+            }
+        }
         emit(arithOp(jvmOp, kind), dst, a, b);
         sregs[depth] = dst;
         skinds[depth] = kind;
         depth++;
         return false;
+    }
+
+    private static int foldImmBinOp(int jvmOp, int kind) {
+        if (kind == 5) {
+            switch (jvmOp) {
+                case 0x60: return Isa.IADD_I;
+                case 0x64: return Isa.ISUB_I;
+                case 0x68: return Isa.IMUL_I;
+                case 0x7E: return Isa.IAND_I;
+                case 0x80: return Isa.IOR_I;
+                case 0x82: return Isa.IXOR_I;
+                case 0x78: return Isa.ISHL_I;
+                case 0x7A: return Isa.ISHR_I;
+                case 0x7C: return Isa.IUSHR_I;
+                default: return -1;
+            }
+        }
+        if (kind == 6) {
+            switch (jvmOp) {
+                case 0x61: return Isa.LADD_I;
+                case 0x65: return Isa.LSUB_I;
+                default: return -1;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean commutativeImm(int jvmOp) {
+        switch (jvmOp) {
+            case 0x60: case 0x68: case 0x7E: case 0x80: case 0x82:   // iadd imul iand ior ixor
+            case 0x61:                                               // ladd
+                return true;
+            default: return false;
+        }
     }
 
     private static int arithOp(int jvmOp, int kind) {
@@ -855,11 +928,36 @@ public final class Lifter {
         int b = takeTop(kind);
         int a = takeTop(kind);
         int target = pcToIdx(in.pc + in.a);
+        if (kind == 5 && FOLD_IMMEDIATES && foldWord >= 0 && foldKind == 5) {
+            int immOp = -1, areg = 0;
+            if (b == foldDst && a != foldDst) { immOp = ifImm(vmOp, false); areg = a; }
+            else if (a == foldDst && b != foldDst) { immOp = ifImm(vmOp, true); areg = b; }
+            if (immOp >= 0) {
+                truncateFold();
+                emitJoinMoves(target);          // harmless on the fallthrough path
+                emit(immOp, areg, foldLo, target);
+                branchFixups.add(new int[]{outWords.size() - 1, target});
+                schedule(target);
+                return false;
+            }
+        }
         emitJoinMoves(target);          // harmless on the fallthrough path
         emit(vmOp, a, b, target);
         branchFixups.add(new int[]{outWords.size() - 1, target});
         schedule(target);
         return false;
+    }
+
+    private static int ifImm(int vmOp, boolean swapped) {
+        switch (vmOp) {
+            case Isa.IF_ICMP_EQ: return Isa.IF_IMM_EQ;
+            case Isa.IF_ICMP_NE: return Isa.IF_IMM_NE;
+            case Isa.IF_ICMP_LT: return swapped ? Isa.IF_IMM_GT : Isa.IF_IMM_LT;
+            case Isa.IF_ICMP_GE: return swapped ? Isa.IF_IMM_LE : Isa.IF_IMM_GE;
+            case Isa.IF_ICMP_GT: return swapped ? Isa.IF_IMM_LT : Isa.IF_IMM_GT;
+            case Isa.IF_ICMP_LE: return swapped ? Isa.IF_IMM_GE : Isa.IF_IMM_LE;
+            default: return -1;
+        }
     }
 
     private void aloadReg(int vmOp, int kind) {
@@ -1020,6 +1118,59 @@ public final class Lifter {
         schedule(target);
     }
 
+    private void shuffleRanges(java.util.Random rnd) {
+        // Blocks are contiguous word ranges and every block end carries explicit control
+        // flow, so physical order is free to permute — zero runtime cost, layout no longer
+        // mirrors source order. The method's entry block stays at word 0 (the interpreter
+        // always enters at vpc 0); everything else is Fisher-Yates shuffled.
+        java.util.TreeSet<Integer> starts = new java.util.TreeSet<>(blockVpc.values());
+        int m = starts.size();
+        int[] s = new int[m];
+        int si = 0;
+        for (int v : starts) s[si++] = v;
+        int n = outWords.size();
+        Integer[] order = new Integer[m];
+        for (int i = 0; i < m; i++) order[i] = i;
+        // s[0] == 0 is the entry block: pin it, shuffle the rest
+        java.util.Collections.shuffle(Arrays.asList(order).subList(1, m), rnd);
+        int[] wordRemap = new int[n];
+        HashMap<Integer, Integer> vpcRemap = new HashMap<>();
+        List<Integer> newWords = new ArrayList<>(n), newWordPc = new ArrayList<>(n), newOpc = new ArrayList<>(opcodeAt.size());
+        int pos = 0;
+        for (int k = 0; k < m; k++) {
+            int bi = order[k];
+            int from = s[bi], to = bi + 1 < m ? s[bi + 1] : n;
+            vpcRemap.put(s[bi], pos);
+            for (int w = from; w < to; w++) {
+                wordRemap[w] = pos;
+                newWords.add(outWords.get(w));
+                newWordPc.add(wordPc.get(w));
+                pos++;
+            }
+        }
+        for (int w : opcodeAt) newOpc.add(wordRemap[w]);
+        opcodeAt.clear();
+        opcodeAt.addAll(newOpc);
+        outWords.clear();
+        outWords.addAll(newWords);
+        wordPc.clear();
+        wordPc.addAll(newWordPc);
+        for (int[] f : branchFixups) {
+            f[0] = wordRemap[f[0]];
+            Integer nv = vpcRemap.get(outWords.get(f[0]));
+            if (nv == null) throw new LiftFail("shuffle lost branch target");
+            outWords.set(f[0], nv);
+        }
+        for (Object[] p : switchPatches) {
+            int[] spec = (int[]) p[0];
+            int slot = (Integer) p[1];
+            Integer nv = vpcRemap.get(spec[slot]);
+            if (nv == null) throw new LiftFail("shuffle lost switch target");
+            spec[slot] = nv;
+        }
+        for (Map.Entry<Integer, Integer> e : blockVpc.entrySet()) e.setValue(vpcRemap.get(e.getValue()));
+    }
+
     private void patch() {
         // branch targets and handlers are always block starts; their entry word was
         // recorded when the block was emitted (a block whose first insn emits nothing
@@ -1038,6 +1189,7 @@ public final class Lifter {
             if (target == null) throw new LiftFail("switch target is not a block start");
             spec[slot] = target;
         }
+        if (SHUFFLE_BLOCKS && blockVpc.size() > 1) shuffleRanges(new java.util.Random());
         int[] program = new int[outWords.size()];
         for (int i = 0; i < program.length; i++) program[i] = outWords.get(i);
         out.program = program;
@@ -1046,8 +1198,8 @@ public final class Lifter {
         out.opcodeWords = opw;
         out.pcMap = new int[program.length];
         for (int i = 0; i < program.length; i++) out.pcMap[i] = wordPc.get(i);
-        out.wCount = nPrimLocals + maxDepth + 1;   // +1: join-move scratch
-        out.rCount = nRefLocals + maxDepth + 2;   // excReg + join-move scratch
+        out.wCount = wTempBase + maxDepth + 1;   // +1: join-move scratch
+        out.rCount = rTempBase + maxDepth + 2;   // excReg + join-move scratch
         out.excReg = excReg;
         if (DEBUG) {
             System.err.println("LIFT " + out.owner + "#" + out.name + " w=" + out.wCount + " r=" + out.rCount
@@ -1074,6 +1226,7 @@ public final class Lifter {
     // ---------------------------------------------------------------- emit
 
     private void emit(int op, int... ops) {
+        foldWord = -1;   // any emit invalidates the constant-folding window
         opcodeAt.add(outWords.size());   // every emit() writes exactly one opcode word first
         outWords.add(op);
         wordPc.add(curPc);
@@ -1081,6 +1234,29 @@ public final class Lifter {
     }
 
     private final List<Integer> opcodeAt = new ArrayList<>();
+
+    // constant-folding window: the last emitted instruction was a constant load whose
+    // destination temp is still unconsumed — a following binop/compare fuses with it
+    private int foldWord = -1, foldDst, foldLo, foldHi, foldKind;
+
+    private void markFold(int dst, int lo, int hi, int kind) {
+        foldWord = opcodeAt.get(opcodeAt.size() - 1);
+        foldDst = dst;
+        foldLo = lo;
+        foldHi = hi;
+        foldKind = kind;
+    }
+
+    /** Removes the folded constant instruction (its words are the stream tail). */
+    private void truncateFold() {
+        int words = foldKind == 6 ? 4 : 3;
+        for (int i = 0; i < words; i++) {
+            outWords.remove(outWords.size() - 1);
+            wordPc.remove(wordPc.size() - 1);
+        }
+        opcodeAt.remove(opcodeAt.size() - 1);
+        foldWord = -1;
+    }
 
     // ---------------------------------------------------------------- cp lookups
 

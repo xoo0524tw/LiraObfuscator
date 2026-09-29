@@ -6,40 +6,43 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
-/** Opcode permutation, stream encryption and char-pair packing. Mirrors the runtime's
- *  {@code Isa.ks}/{@code Isa.unpack} and string decrypt — bit-identical by construction. */
+/** Opcode masking, stream encryption and char-pair packing. Mirrors the runtime's
+ *  {@code Isa.ks}/{@code Isa.unpack} and string decrypt — bit-identical by construction.
+ *  Opcode words are XOR-masked per build (a bijection over the whole int space — no
+ *  permutation table for a reverse engineer to lift, and one XOR instead of an array
+ *  load per instruction at runtime). */
 public final class VmEncoder {
     private static final int CHUNK = 4096;
 
-    private final int[] rawOf = new int[Isa.COUNT];   // canonical -> raw stream value
+    private final int xorKey;
 
     public VmEncoder(Random rnd) {
-        List<Integer> raws = new ArrayList<>();
-        for (int i = 0; i < Isa.MAP; i++) raws.add(i);
-        java.util.Collections.shuffle(raws, rnd);
-        for (int canon = 0; canon < Isa.COUNT; canon++) rawOf[canon] = raws.get(canon);
+        int k;
+        do { k = rnd.nextInt(); } while (k == 0);
+        xorKey = k;
     }
 
-    /** The permutation table the runtime installs (raw -> canonical). */
-    public int[] rmap() {
-        int[] map = new int[Isa.MAP];
-        java.util.Arrays.fill(map, Isa.TRAP);
-        for (int canon = 0; canon < Isa.COUNT; canon++) map[rawOf[canon]] = canon;
-        return map;
-    }
+    public int xorKey() { return xorKey; }
 
-    /** Rewrites a plaintext program into its encrypted, permuted word stream.
-     *  {@code opcodeWords} lists the word positions holding opcodes (permuted); all other
-     *  words are operands and stay numeric. */
-    public int[] encode(int[] program, int[] opcodeWords, int key) {
-        int[] e = program.clone();
+    /** Applies only the opcode masking (no keystream) — used for the integrity checksum. */
+    public int[] permute(int[] program, int[] opcodeWords) {
+        int[] p = program.clone();
         java.util.Arrays.sort(opcodeWords);
         int oi = 0;
-        for (int i = 0; i < e.length; i++) {
-            int v = e[i];
-            if (oi < opcodeWords.length && opcodeWords[oi] == i) { v = rawOf[v]; oi++; }
-            e[i] = v ^ Isa.ks(key, i);
+        for (int i = 0; i < p.length; i++) {
+            int v = p[i];
+            if (oi < opcodeWords.length && opcodeWords[oi] == i) { v ^= xorKey; oi++; }
+            p[i] = v;
         }
+        return p;
+    }
+
+    /** Rewrites a plaintext program into its encrypted, masked word stream.
+     *  {@code opcodeWords} lists the word positions holding opcodes; all other words are
+     *  operands and stay numeric. */
+    public int[] encode(int[] program, int[] opcodeWords, int key) {
+        int[] e = permute(program, opcodeWords);
+        for (int i = 0; i < e.length; i++) e[i] ^= Isa.ks(key, i);
         return e;
     }
 
@@ -58,8 +61,6 @@ public final class VmEncoder {
         }
         return out;
     }
-
-    public static int packedLen(int[] values) { return values.length; }
 
     /** Encrypts a plaintext into the ciphertext the runtime's VM.decrypt expects. */
     public static String encryptString(String plain, int key, int salt) {

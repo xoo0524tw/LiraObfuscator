@@ -6,6 +6,9 @@ public final class Frame {
     public final long[] w;
     public final Object[] r;
     public Object ret;
+    /** Raw-bits return slot for primitive returns — the stub reads it directly with zero
+     *  unboxing, so primitive-returning methods never allocate a boxed value. */
+    public long retW;
     boolean returned;
     Object[] mons;
     int monCount;

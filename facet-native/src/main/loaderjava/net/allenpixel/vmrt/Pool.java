@@ -9,4 +9,5 @@ public interface Pool {
     int[] pcMap(int codeId);        // vpc -> original bytecode pc
     int excReg(int codeId);         // r-register receiving the exception at handler entry
     int key(int codeId);            // per-method stream key (string decrypt salt base)
+    int checksum(int codeId);       // order-sensitive sum of the decrypted program stream
 }

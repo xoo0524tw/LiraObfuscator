@@ -40,13 +40,22 @@ public final class JarRewriter {
     private final Stats stats = new Stats();
     private final java.util.Set<String> selected;
     private final java.util.Set<String> skipClasses;   // e.g. facet-vm injected classes
+    private final java.util.Set<String> autoAllClasses; // nativize every eligible method of these classes
+    private final java.util.Set<String> forceClinitPrefix; // classes needing loader init despite no natives
     private final java.util.Set<String> converted = new java.util.LinkedHashSet<>();
 
     public JarRewriter(java.util.Collection<String> selected) { this(selected, java.util.Collections.emptySet()); }
 
     public JarRewriter(java.util.Collection<String> selected, java.util.Set<String> skipClasses) {
+        this(selected, skipClasses, java.util.Collections.emptySet(), java.util.Collections.emptySet());
+    }
+
+    public JarRewriter(java.util.Collection<String> selected, java.util.Set<String> skipClasses,
+                       java.util.Set<String> autoAllClasses, java.util.Set<String> forceClinitPrefix) {
         this.selected = new java.util.LinkedHashSet<>(selected);
         this.skipClasses = new java.util.LinkedHashSet<>(skipClasses);
+        this.autoAllClasses = new java.util.LinkedHashSet<>(autoAllClasses);
+        this.forceClinitPrefix = new java.util.LinkedHashSet<>(forceClinitPrefix);
     }
     public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
 
@@ -76,7 +85,7 @@ public final class JarRewriter {
                 out.put(n, data);
             }
         }
-        if (!converted.equals(selected)) { java.util.Set<String> missing = new java.util.LinkedHashSet<>(selected); missing.removeAll(converted); throw new IllegalArgumentException("Unconverted selections: " + missing); }
+        if (!autoAllClasses.isEmpty()) { java.util.Set<String> missing = new java.util.LinkedHashSet<>(selected); missing.removeAll(converted); if (!missing.isEmpty()) throw new IllegalArgumentException("Unconverted selections: " + missing); } else if (!converted.equals(selected)) { java.util.Set<String> missing = new java.util.LinkedHashSet<>(selected); missing.removeAll(converted); throw new IllegalArgumentException("Unconverted selections: " + missing); }
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(outJar))) {
             for (Map.Entry<String, byte[]> e : out.entrySet()) {
                 jos.putNextEntry(new JarEntry(e.getKey()));
@@ -108,26 +117,42 @@ public final class JarRewriter {
 
     private CEmitter.ClassRec process(ClassFile cf) throws Exception {
         String name = cf.className();
-        if (skipClasses.contains(name)) return null;
-        if (selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
+        if (skipClasses.contains(name) && !autoAllClasses.contains(name)) return null;
+        boolean auto = autoAllClasses.contains(name);
+        if (!auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
         if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new IllegalArgumentException("Unsupported native owner: " + name);
         Serializer ser = new Serializer(conv, cf.cp.size());
         CEmitter.ClassRec rec = new CEmitter.ClassRec();
         rec.nameStr = conv.str.add(cf.utfOfClass(cf.thisClass));
         for (ClassFile.Member m : cf.methods) {
             String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
-            if (!selected.contains(identity)) continue;
-            if (!eligible(cf, m)) throw new IllegalArgumentException("Ineligible selection: " + identity);
+            if (!auto && !selected.contains(identity)) continue;
+            if (!eligible(cf, m)) {
+                if (!auto) throw new IllegalArgumentException("Ineligible selection: " + identity);
+                continue;
+            }
             int def = ser.nextDefIndex();
             String reason = ser.scan(cf, m, m.code);
-            if (reason != null) throw new IllegalArgumentException(identity + ": " + reason);
+            if (reason != null) {
+                if (!auto) throw new IllegalArgumentException(identity + ": " + reason);
+                continue;
+            }
             Integer[] d = conv.methodDefs.get(def);
             rec.natives.add(new Integer[]{d[1], d[2], def});
             stripCode(m);
             if (!converted.add(identity)) throw new IllegalArgumentException("Duplicate selected method: " + identity);
             stats.methodsConverted++;
         }
-        if (rec.natives.isEmpty()) return null;
+        if (rec.natives.isEmpty()) {
+            if (forceClinitPrefix.contains(name)) {
+                // no natives of its own, but its clinit calls native VM runtime methods —
+                // the loader must initialize first
+                ClassFile.Member clinit = findClinit(cf);
+                if (clinit == null) throw new IllegalArgumentException("force-clinit target missing: " + name);
+                ClinitPrefix.insert(clinit.code, cf.thisClass, registerLoaderRef(cf));
+            }
+            return null;
+        }
         rec.remapBase = conv.remaps.size();
         conv.remaps.addAll(ser.remap);
         ClassFile.Member clinit = findClinit(cf);

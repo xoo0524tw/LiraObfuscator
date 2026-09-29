@@ -21,7 +21,8 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public final class VM {
     private static Pool pool;
-    private static int[] rmap;
+    private static int xkey;          // opcode word XOR key (per build)
+    private static int tick;          // integrity probe counter
     private static final Map<String, Class<?>> CLASSES =
             Collections.synchronizedMap(new HashMap<String, Class<?>>());
     private static final Map<Object, ReentrantLock> MONITORS =
@@ -30,30 +31,30 @@ public final class VM {
 
     private VM() {}
 
-    public static void install(Pool p, int[] map) {
+    public static void install(Pool p, int key) {
         pool = p;
-        rmap = map;
+        xkey = key;
     }
 
     public static void run(int codeId, Frame f) {
         Pool p = pool;
-        if (p == null || rmap == null) throw new IllegalStateException("facet-vm not installed");
+        if (p == null) throw new IllegalStateException("facet-vm not installed");
         int[] code = p.code(codeId);
         Object[] cp = p.consts(codeId);
         int[] pcs = p.pcMap(codeId);
-        int[] handlers = p.handlers(codeId);
-        int excReg = p.excReg(codeId);
+        if ((tick++ & 0x3F) == 0 && Isa.streamSum(code) != p.checksum(codeId))
+            throw new IllegalStateException("vm integrity check failed");
         boolean debug = Boolean.getBoolean("fvm.debug");
         long[] w = f.w;
         Object[] r = f.r;
+        int xk = xkey;
         int vpc = 0;
         int cur = 0;
         while (!f.returned) {
             cur = vpc;
-            if (debug) System.err.println("  exec codeId=" + codeId + " vpc=" + vpc + " raw=" + code[vpc]
-                    + " canon=" + rmap[code[vpc]] + " wlen=" + w.length);
+            if (debug) System.err.println("  exec codeId=" + codeId + " vpc=" + vpc + " canon=" + (code[vpc] ^ xk));
             try {
-                int op = rmap[code[vpc]];
+                int op = code[vpc] ^ xk;
                 switch (op) {
                     case Isa.TRAP: throw new IllegalStateException("corrupt vm program");
                     case Isa.NOP: vpc += 1; break;
@@ -146,6 +147,24 @@ public final class VM {
                     case Isa.I2C: w[code[vpc + 1]] = (long) (char) (int) w[code[vpc + 2]]; vpc += 3; break;
                     case Isa.I2S: w[code[vpc + 1]] = (long) (short) (int) w[code[vpc + 2]]; vpc += 3; break;
                     case Isa.IINC: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 1]] + code[vpc + 2]); vpc += 3; break;
+                    // immediate-fold variants: one dispatch replaces constant + operation
+                    case Isa.IADD_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] + code[vpc + 3]); vpc += 4; break;
+                    case Isa.ISUB_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] - code[vpc + 3]); vpc += 4; break;
+                    case Isa.IMUL_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] * code[vpc + 3]); vpc += 4; break;
+                    case Isa.IAND_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] & code[vpc + 3]); vpc += 4; break;
+                    case Isa.IOR_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] | code[vpc + 3]); vpc += 4; break;
+                    case Isa.IXOR_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] ^ code[vpc + 3]); vpc += 4; break;
+                    case Isa.ISHL_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] << (code[vpc + 3] & 31)); vpc += 4; break;
+                    case Isa.ISHR_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] >> (code[vpc + 3] & 31)); vpc += 4; break;
+                    case Isa.IUSHR_I: w[code[vpc + 1]] = (long) ((int) w[code[vpc + 2]] >>> (code[vpc + 3] & 31)); vpc += 4; break;
+                    case Isa.LADD_I: w[code[vpc + 1]] = w[code[vpc + 2]] + (((long) code[vpc + 4] << 32) | (code[vpc + 3] & 0xffffffffL)); vpc += 5; break;
+                    case Isa.LSUB_I: w[code[vpc + 1]] = w[code[vpc + 2]] - (((long) code[vpc + 4] << 32) | (code[vpc + 3] & 0xffffffffL)); vpc += 5; break;
+                    case Isa.IF_IMM_EQ: { int a = code[vpc + 1], t = code[vpc + 3]; vpc = (int) w[a] == code[vpc + 2] ? t : vpc + 4; break; }
+                    case Isa.IF_IMM_NE: { int a = code[vpc + 1], t = code[vpc + 3]; vpc = (int) w[a] != code[vpc + 2] ? t : vpc + 4; break; }
+                    case Isa.IF_IMM_LT: { int a = code[vpc + 1], t = code[vpc + 3]; vpc = (int) w[a] < code[vpc + 2] ? t : vpc + 4; break; }
+                    case Isa.IF_IMM_GE: { int a = code[vpc + 1], t = code[vpc + 3]; vpc = (int) w[a] >= code[vpc + 2] ? t : vpc + 4; break; }
+                    case Isa.IF_IMM_GT: { int a = code[vpc + 1], t = code[vpc + 3]; vpc = (int) w[a] > code[vpc + 2] ? t : vpc + 4; break; }
+                    case Isa.IF_IMM_LE: { int a = code[vpc + 1], t = code[vpc + 3]; vpc = (int) w[a] <= code[vpc + 2] ? t : vpc + 4; break; }
                     case Isa.GOTO: vpc = code[vpc + 1]; break;
                     case Isa.IFZ_EQ: { int a = code[vpc + 1], t = code[vpc + 2]; vpc = (int) w[a] == 0 ? t : vpc + 3; break; }
                     case Isa.IFZ_NE: { int a = code[vpc + 1], t = code[vpc + 2]; vpc = (int) w[a] != 0 ? t : vpc + 3; break; }
@@ -302,21 +321,22 @@ public final class VM {
                         throw t;
                     }
                     case Isa.RET_I: case Isa.RET_J: case Isa.RET_F: case Isa.RET_D: {
-                        long v = w[code[vpc + 1]];
-                        f.ret = op == Isa.RET_I ? (Object) Integer.valueOf((int) v)
-                                : op == Isa.RET_J ? (Object) Long.valueOf(v)
-                                : op == Isa.RET_F ? (Object) Float.valueOf(Float.intBitsToFloat((int) v))
-                                : (Object) Double.valueOf(Double.longBitsToDouble(v));
+                        // raw bits into the wide return slot — the stub unboxes with zero
+                        // allocation (no Integer/Long/Float/Double.valueOf on the hot path)
+                        f.retW = w[code[vpc + 1]];
                         f.returned = true;
                         break;
                     }
                     case Isa.RET_A: f.ret = r[code[vpc + 1]]; f.returned = true; break;
-                    case Isa.RET_V: f.ret = null; f.returned = true; break;
+                    case Isa.RET_V: f.returned = true; break;
                     default: throw new IllegalStateException("unknown vm opcode " + op);
                 }
             } catch (Throwable t) {
-                int h = -1;
-                if (handlers.length > 0 && !f.returned) h = findHandler(handlers, pcs[cur], t, cp);
+                if (f.returned) break;
+                Pool pp = pool;
+                int[] handlers = pp.handlers(codeId);
+                int excReg = pp.excReg(codeId);
+                int h = handlers.length > 0 ? findHandler(handlers, pcs[cur], t, cp) : -1;
                 if (h < 0) { drain(f); rethrow(t); }
                 r[excReg] = t;
                 vpc = h;

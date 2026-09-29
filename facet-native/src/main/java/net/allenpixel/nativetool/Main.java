@@ -15,10 +15,11 @@ public final class Main {
  public static void main(String[] args) throws Exception {
   Map<String,String> opts=new LinkedHashMap<>();
   Set<String> valid=new HashSet<>(Arrays.asList("in","out","select","mapping","targets","cc","work","merge",
-          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed"));
+          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed","vm-no-shuffle","vm-no-fold","vm-nativeize-runtime"));
   for(int i=0;i<args.length;i++) {
    if(args[i].equals("--help")){System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
-           + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest]");return;}
+           + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]");return;}
+   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")){opts.put(args[i].substring(2),"1");continue;}
    if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
    String key=args[i].substring(2);if(opts.put(key,args[++i])!=null)throw new IllegalArgumentException("Duplicate argument: "+key);
   }
@@ -37,15 +38,17 @@ public final class Main {
   }
   Path current=input;
   Set<String> vmInjected=Collections.emptySet();
+  String vmInjectedPool=null;
   if(vmMode) {
    Selection vmSel=opts.containsKey("vm-select")?Selection.read(Paths.get(opts.get("vm-select")),opts.containsKey("vm-mapping")?Paths.get(opts.get("vm-mapping")):null):new Selection();
    long seed=opts.containsKey("vm-seed")?Long.parseLong(opts.get("vm-seed")):new SecureRandom().nextLong();
    Path vmOut=work.resolve("vm-stage.jar");
    Files.deleteIfExists(vmOut);
-   VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed).run(current.toString(),vmOut.toString());
+   VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed,
+           !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime")).run(current.toString(),vmOut.toString());
    for(String s:r.skipped)System.out.println("[facet-vm] skipped "+s);
    System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+") -> "+vmOut);
-   current=vmOut;vmInjected=r.injectedClasses;
+   current=vmOut;vmInjected=r.injectedClasses;vmInjectedPool=r.poolClass;
   }
   if(!opts.containsKey("select")) {
    Files.move(current,output,StandardCopyOption.REPLACE_EXISTING);
@@ -61,7 +64,12 @@ public final class Main {
   String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(Files.readAllBytes(current),report.toString().getBytes(StandardCharsets.UTF_8))));
   Path candidate=Files.createTempFile(output.getParent(),"facet-native-",".tmp");
   try {
-   JarRewriter rw=new JarRewriter(selection.resolved.values(),vmInjected);rw.run(current.toString(),candidate.toString());
+   boolean natRt=opts.containsKey("vm-nativeize-runtime");
+   JarRewriter rw=natRt
+    ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
+        java.util.Collections.singleton(vmInjectedPool))
+    :new JarRewriter(selection.resolved.values(),vmInjected);
+   rw.run(current.toString(),candidate.toString());
    Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
    if(!opts.containsKey("merge")) {
     compiler=Toolchain.find(opts.getOrDefault("cc","auto"));if(compiler==null)throw new IllegalStateException("No C compiler found");

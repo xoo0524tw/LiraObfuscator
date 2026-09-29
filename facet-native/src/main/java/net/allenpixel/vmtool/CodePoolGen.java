@@ -32,12 +32,13 @@ public final class CodePoolGen {
         addField(cf, "PCMAPS", "[[I");
         addField(cf, "KEYS", "[I");
         addField(cf, "EXCREG", "[I");
+        addField(cf, "CHECKSUMS", "[I");
 
         String vmName = ren.name("net/allenpixel/vmrt/VM");
         int unpack = cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8(ren.name("net/allenpixel/vmrt/Isa"))),
                 cf.addUtf8("unpack"), cf.addUtf8("([Ljava/lang/String;II)[I"));
         int install = cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8(vmName)),
-                cf.addUtf8("install"), cf.addUtf8("(L" + ren.name("net/allenpixel/vmrt/Pool") + ";[I)V"));
+                cf.addUtf8("install"), cf.addUtf8("(L" + ren.name("net/allenpixel/vmrt/Pool") + ";I)V"));
 
         int n = methods.size();
 
@@ -64,22 +65,17 @@ public final class CodePoolGen {
                 cf.addUtf8("INSTANCE"), cf.addUtf8(selfDesc)));
         emitIntArray(cl, cf, "KEYS", keyArray(methods));
         emitIntArray(cl, cf, "EXCREG", excArray(methods));
+        emitIntArray(cl, cf, "CHECKSUMS", checksumArray(methods, enc));
         emitOuterArrays(cl, cf, n);
         int k = 0;
         for (Integer[] b : batches) {
             cl.invokestatic(cf.addMemberRef(Cp.METHODREF, cf.thisClass,
                     cf.addUtf8("init" + k++), cf.addUtf8("()V")));
         }
-        int[] rmap = enc.rmap();
-        int rmapKey = rnd.nextInt();
-        String[] rmapChunks = VmEncoder.pack(VmEncoder.encryptIntArray(rmap, rmapKey));
-        emitStringArray(cl, cf, rmapChunks);
-        cl.pushInt(Isa.MAP);
-        cl.pushInt(rmapKey);
-        cl.invokestatic(unpack);                       // -> int[] rmap
+        cl.pushInt(enc.xorKey());
         cl.getstatic(cf.addMemberRef(Cp.FIELDREF, cf.thisClass,
                 cf.addUtf8("INSTANCE"), cf.addUtf8(selfDesc)));
-        cl.op(0x5F);                                   // swap: (instance, rmap)
+        cl.op(0x5F);                                   // swap: (instance, key)
         cl.invokestatic(install);
         cl.op(Asm.VRETURN);
         addMethod(cf, "<clinit>", "()V", ClassFile.ACC_STATIC, cl, 12, 3);
@@ -113,6 +109,7 @@ public final class CodePoolGen {
         addPoolMethod(cf, "pcMap", "(I)[I", "PCMAPS", "[[I", 0);
         addPoolMethod(cf, "excReg", "(I)I", "EXCREG", "[I", 1);
         addPoolMethod(cf, "key", "(I)I", "KEYS", "[I", 1);
+        addPoolMethod(cf, "checksum", "(I)I", "CHECKSUMS", "[I", 1);
 
         return ClassWriter.write(cf);
     }
@@ -126,6 +123,12 @@ public final class CodePoolGen {
     private static int[] excArray(List<VmMethod> methods) {
         int[] a = new int[methods.size()];
         for (int i = 0; i < a.length; i++) a[i] = methods.get(i).excReg;
+        return a;
+    }
+
+    private static int[] checksumArray(List<VmMethod> methods, VmEncoder enc) {
+        int[] a = new int[methods.size()];
+        for (int i = 0; i < a.length; i++) a[i] = Isa.streamSum(enc.permute(methods.get(i).program, methods.get(i).opcodeWords));
         return a;
     }
 
