@@ -94,9 +94,13 @@ java -cp facet-native/build/libs/facet-native.jar net.allenpixel.nativetool.Main
   keystream 加密 + char-pair 打包存進 CodePool 類別;執行期純 Java 8(零裝箱、大 switch 分派);
   每指令明文消失、跳轉全用虛擬 pc;建構子經 Unsafe.allocateInstance + 真建構子;super 呼叫經
   自動產生的橋接方法;執行期類別套件/名稱每 build 隨機化。
-- **限制(v1)**:invokedynamic/JSR/RET 方法留 Java(自動降級,永不失敗);`<init>`/`<clinit>` 不轉;
-  ldc MethodHandle/MethodType 留 Java;巨串常數(>60KB)留 Java。虛擬化方法慢 10~百倍,**勿用於熱迴圈**,
-  主標的為授權驗證類小方法。
+- **限制(v1)**:invokedynamic/JSR/RET 方法留 Java(自動降級,永不失敗;注意 Java 9+ 目標的
+  字串串接會編成 indy——release 8 目標走 StringBuilder 鏈,可正常虛擬化);`<init>`/`<clinit>`
+  不轉;ldc MethodHandle/MethodType 留 Java;巨串常數(>60KB)留 Java。虛擬化方法慢 10~百倍,
+  **勿用於熱迴圈**,主標的為授權驗證類小方法。
+- **synchronized 方法可虛擬化**:stub 保留 synchronized 旗標,monitor 由 JVM 進入 stub 時取得,
+  解譯全程在 monitor 內;方法「內部」的 synchronized 區塊由 VM 以 ReentrantLock 模擬(異常路徑
+  會排空未釋放的鎖)。白名單條目匹配不到任何方法時建置直接失敗(內部類用 `$` 二元名)。
 - **facet-native 原理**(JNIC):方法體序列化 + CP 重映射 → keystream 加密 → zig/cl.exe 編譯共用 C
   直譯器為 DLL → KBNL blob 打包 → clinit 重建 + NativeLoader 注入;改名後註冊,故必須在 Facet 之後跑。
 - **測試**:`facet-native/testapp/`(24 條輸出比對);三種管線全過——純 vm、註解模式、
