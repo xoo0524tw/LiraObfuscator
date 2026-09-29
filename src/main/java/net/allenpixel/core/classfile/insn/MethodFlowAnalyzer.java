@@ -1356,7 +1356,21 @@ public class MethodFlowAnalyzer {
             treeSet.add(INTEGER_CACHE.valueOf(bb));
         } else {
             BooleanFlag booleanFlag = new BooleanFlag();
-            StackFrameState stackFrameState1 = this.frameStates[bb].merge(this.superTypeResolver, stackFrameState, booleanFlag, string);
+            StackFrameState stackFrameState1;
+            try {
+                stackFrameState1 = this.frameStates[bb].merge(this.superTypeResolver, stackFrameState, booleanFlag, string);
+            } catch (StackAnalysisException failure) {
+                if (Boolean.getBoolean("facet.debug.frames") && string.contains("processCommand")) {
+                    System.err.println("Frame merge failed: " + ba + " -> " + bb + " in " + string);
+                    for (int debugIndex=0;debugIndex<this.instructions.size();debugIndex++) {
+                        Instruction debugInsn=(Instruction)this.instructions.get(debugIndex);
+                        StackFrameState debugFrame=this.frameStates[debugIndex];
+                        System.err.println(debugIndex + " opcode=" + debugInsn.getOpcode() + " " + debugInsn.toAssembly() + " stack=" + (debugFrame==null?"?":Arrays.toString(debugFrame.getStack())));
+                    }
+                    failure.printStackTrace();
+                }
+                throw failure;
+            }
             if (booleanFlag.getValue()) {
                 this.frameStates[bb] = stackFrameState1;
                 treeSet.add(INTEGER_CACHE.valueOf(bb));

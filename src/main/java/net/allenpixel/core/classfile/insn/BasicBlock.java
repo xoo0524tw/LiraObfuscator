@@ -190,7 +190,10 @@ public class BasicBlock extends EncodedKeyTable implements Comparable {
         }
 
         for (int i = this.endIndex - 1; i >= ba; i += -1) {
+            // Every new control-flow edge must satisfy the JVM verifier, regardless of
+            // optional diagnostic modes. Keep the existing checks below as well.
             if (stackFrameStates[i].isFullyInitialized()
+                    && stackFrameState.isCompatibleWith(commonSuperTypeResolver1, stackFrameStates[i], set1, bl, string)
                     && stackFrameState.isCompatibleWithOrUnchecked(
                     commonSuperTypeResolver1,
                     stackFrameStates[i],
