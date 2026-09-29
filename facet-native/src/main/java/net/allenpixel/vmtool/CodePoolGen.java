@@ -218,7 +218,11 @@ public final class CodePoolGen {
             case VmMethod.C_STRING: {
                 String cipher = VmEncoder.encryptString(c.s1, key, salt);
                 if (VmEncoder.utf8Len(cipher) > 60000) throw new IllegalArgumentException("string constant too large");
+                // ciphertext ships as char[]: the runtime distinguishes "encrypted" (char[])
+                // from "already resolved" (String) by type, so repeated uses never
+                // re-decrypt a plaintext
                 h.pushString(cipher);
+                h.invokevirtual(h.cpMethodRef("java/lang/String", "toCharArray", "()[C"));
                 break;
             }
             case VmMethod.C_CLASS: {

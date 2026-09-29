@@ -110,7 +110,9 @@ public final class Lifter {
         int[] pk = paramKinds(out.desc);
         for (int kind : pk) {
             if (slot >= maxLocals) throw new LiftFail("param slot overflow");
-            localKind[slot] = kind;
+            // boolean/byte/char/short params live in int slots: they are loaded with
+            // iload and stored raw — only invoke-argument boxing needs the exact kind
+            localKind[slot] = (kind >= 1 && kind <= 4) ? 5 : kind;
             slot += (kind == 6 || kind == 8) ? 2 : 1;
         }
         if (!isStatic) {
@@ -363,7 +365,10 @@ public final class Lifter {
         String desc = methodDesc(in.a);
         int[] pk = paramKinds(desc);
         for (int i = pk.length - 1; i >= 0; i--) kd = pop(sk, kd, pk[i]);
-        if (in.op != 0xB8 && !"<init>".equals(methodName(in.a))) kd = pop(sk, kd, K_A);
+        // JVM stack model: invokespecial <init> consumes the dup'd receiver like any
+        // instance call (the register pass models the net effect differently, but block
+        // starts agree in both models)
+        if (in.op != 0xB8) kd = pop(sk, kd, K_A);
         char ret = desc.charAt(desc.indexOf(')') + 1);
         if (ret != 'V') {
             sk[kd] = retKind(ret);
@@ -1042,20 +1047,19 @@ public final class Lifter {
             argKinds[k] = skinds[depth - 1];
             argRegs[k] = takeTopAny();
         }
-        boolean hasRecv = in.op != 0xB8 && !isInit;
+        // Every instance call (including <init>) consumes its receiver on the JVM stack;
+        // the register model nets out the same way as the shape pass.
+        boolean hasRecv = in.op != 0xB8;
         int recv = hasRecv ? takeTop(K_A) : -1;
-        int n = nParams + (hasRecv ? 1 : 0);
+        // The constructor MethodHandle takes only the parameters: it builds and returns
+        // its own instance, and the handler writes that back into the receiver register
+        // (the Unsafe-allocated shell's slot), so the receiver is not an MH argument.
+        int n = nParams + (hasRecv && kind != Isa.CALL_NEW ? 1 : 0);
 
         char retCh = desc.charAt(desc.indexOf(')') + 1);
         int retKind = retKind(retCh);
 
-        // A constructor MH builds and returns its own instance; the handler stores the
-        // result back into the register holding the Unsafe-allocated shell.
-        int ctorRecvReg = -1;
-        if (kind == Isa.CALL_NEW) {
-            ctorRecvReg = sregs[depth - 1];      // after popping args, the receiver is the new top
-            retKind = K_A;
-        }
+        if (kind == Isa.CALL_NEW) retKind = K_A;
 
         int cpIdx;
         if (kind == Isa.CALL_SUPER) {
@@ -1069,10 +1073,10 @@ public final class Lifter {
         List<Integer> ops = new ArrayList<>();
         if (retKind >= 1 && retKind <= 8) ops.add(retKind);   // ukind (W)
         ops.add(cpIdx);
-        int dst = retKind == 0 ? -1 : kind == Isa.CALL_NEW ? ctorRecvReg : T(depth, retKind);
+        int dst = retKind == 0 ? -1 : kind == Isa.CALL_NEW ? recv : T(depth, retKind);
         if (retKind != 0) ops.add(dst);
         ops.add(n);
-        if (hasRecv) ops.add(recv << 1);
+        if (hasRecv && kind != Isa.CALL_NEW) ops.add(recv << 1);
         for (int k = 0; k < nParams; k++) {
             ops.add(argKinds[k] == K_A ? (argRegs[k] << 1) : ((argRegs[k] << 1) | 1));
         }

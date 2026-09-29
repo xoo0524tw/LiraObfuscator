@@ -67,7 +67,7 @@ public final class VM {
                         vpc += 3;
                         if (i < 0) { r[d] = null; break; }
                         Object c = cp[i];
-                        if (c instanceof String) { c = decrypt((String) c, p.key(codeId), i); cp[i] = c; }
+                        if (c instanceof char[]) { c = decrypt(new String((char[]) c), p.key(codeId), i); cp[i] = c; }
                         else if (c instanceof String[]) { c = classFor(((String[]) c)[0]); cp[i] = c; }
                         r[d] = c;
                         break;
@@ -438,7 +438,17 @@ public final class VM {
                 m.setAccessible(true);
                 mh = MethodHandles.lookup().unreflect(m);
             }
-            spec[4] = paramKinds(desc);
+            int kind = ((Integer) spec[0]).intValue();
+            int[] pks = paramKinds(desc);
+            if (kind != Isa.CALL_NEW && kind != Isa.CALL_STATIC) {
+                // instance calls carry the receiver as args[0] — pad the kind table so
+                // pks[k] always describes args[k] (wide params box with the right type)
+                int[] with = new int[pks.length + 1];
+                with[0] = 9;
+                System.arraycopy(pks, 0, with, 1, pks.length);
+                pks = with;
+            }
+            spec[4] = pks;
             return mh.asSpreader(Object[].class, n).asType(MethodType.methodType(Object.class, Object[].class));
         } catch (Throwable t) {
             rethrow(t);
