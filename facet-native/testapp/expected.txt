@@ -23,5 +23,6 @@ CHECK sync 135
 CHECK bool 12
 CHECK tern V (alice)|V|V
 CHECK rep AxBxCx|AyByCy
+CHECK flip 50|36
 CHECK garble facet-vm
 CHECK bench true

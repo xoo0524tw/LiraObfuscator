@@ -11,3 +11,4 @@ testapp/Calc#benchMix#(IJ)J
 testapp/Calc#boolPick#(Z)I
 testapp/Calc#ternary#(Ljava/lang/String;Z)Ljava/lang/String;
 testapp/Calc#repeatUse#(Ljava/lang/String;)Ljava/lang/String;
+testapp/Calc#slotFlip#(I)I
