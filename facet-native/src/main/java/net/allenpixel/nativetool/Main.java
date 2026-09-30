@@ -19,25 +19,27 @@ public final class Main {
   for(int i=0;i<args.length;i++) {
    if(args[i].equals("--help")){System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
            + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]");return;}
-   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")){opts.put(args[i].substring(2),"1");continue;}
+   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")||args[i].equals("--vm-suggest")){opts.put(args[i].substring(2),"1");continue;}
    if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
    String key=args[i].substring(2);if(opts.put(key,args[++i])!=null)throw new IllegalArgumentException("Duplicate argument: "+key);
   }
   if(opts.containsKey("vm-suggest")&&(opts.containsKey("vm-select")||opts.containsKey("vm-mapping")))
    throw new IllegalArgumentException("--vm-suggest only takes --vm-annotation; --vm-select/--vm-mapping are protect-mode flags and were ignored silently before — remove them or drop --vm-suggest");
-  boolean vmMode=opts.containsKey("vm-select")||opts.containsKey("vm-annotation")||opts.containsKey("vm-suggest");
+  if(!opts.containsKey("in"))throw new IllegalArgumentException("Missing --in");
+  if(opts.containsKey("vm-suggest")) {
+   Path in=Paths.get(opts.get("in")).toAbsolutePath().normalize();
+   VmRewriter.Result r=new VmRewriter(Collections.emptySet(),opts.get("vm-annotation"),true,0L).run(in.toString(),in.resolveSibling("suggest-unused.jar").toString());
+   for(String c:r.candidates)System.out.println("[facet-vm] candidate "+c);
+   System.out.println("[facet-vm] "+r.candidates.size()+" candidates");
+   return;
+  }
+  boolean vmMode=opts.containsKey("vm-select")||opts.containsKey("vm-annotation");
   if(!vmMode&&!opts.containsKey("select"))throw new IllegalArgumentException("Missing --select or --vm-*");
   Path input=Paths.get(opts.get("in")).toAbsolutePath().normalize(), output=Paths.get(opts.get("out")).toAbsolutePath().normalize();
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
   Files.deleteIfExists(output);
   Path work=Paths.get(opts.getOrDefault("work",output+"-work")).toAbsolutePath();
   Files.createDirectories(work);Files.createDirectories(output.getParent());
-  if(opts.containsKey("vm-suggest")) {
-   VmRewriter.Result r=new VmRewriter(Collections.emptySet(),opts.get("vm-annotation"),true,0L).run(input.toString(),output.toString());
-   for(String c:r.candidates)System.out.println("[facet-vm] candidate "+c);
-   System.out.println("[facet-vm] "+r.candidates.size()+" candidates");
-   return;
-  }
   Path current=input;
   Set<String> vmInjected=Collections.emptySet();
   String vmInjectedPool=null;
