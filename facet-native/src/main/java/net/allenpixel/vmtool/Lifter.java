@@ -38,8 +38,8 @@ public final class Lifter {
     private final boolean isStatic;
     private final int maxLocals;
 
-    private final int[] localKind;      // per slot: kind or -1
-    private final int[] localReg;       // per slot: reg index in its array
+    private final int[] localWReg;      // per slot: primitive register (raw bits), -1 unused
+    private final int[] localRReg;      // per slot: reference register, -1 unused
     private int nPrimLocals, nRefLocals;
 
     private int maxDepth;
@@ -78,10 +78,10 @@ public final class Lifter {
         this.bc = Bytecode.decode(code.code);
         if (bc.unsupported != null) throw new LiftFail(bc.unsupported);
         this.maxLocals = code.maxLocals;
-        this.localKind = new int[maxLocals];
-        this.localReg = new int[maxLocals];
-        Arrays.fill(localKind, -1);
-        Arrays.fill(localReg, -1);
+        this.localWReg = new int[maxLocals];
+        this.localRReg = new int[maxLocals];
+        Arrays.fill(localWReg, -1);
+        Arrays.fill(localRReg, -1);
         this.shapeDepth = new int[bc.insns.size()];
         this.shapeKinds = new int[bc.insns.size()][];
     }
@@ -106,48 +106,45 @@ public final class Lifter {
     // ---------------------------------------------------------------- locals
 
     private void assignLocals() {
+        // A slot may serve different type families in disjoint lifetimes (javac reuses
+        // freed slots freely — an int loop variable at slot N, a reference at the same N
+        // later). The verifier guarantees no value ever flows across the kind switch, so
+        // each family gets its OWN register per slot and the two never interact.
+        boolean[] slotW = new boolean[maxLocals], slotR = new boolean[maxLocals];
         int slot = isStatic ? 0 : 1;
         int[] pk = paramKinds(out.desc);
         for (int kind : pk) {
             if (slot >= maxLocals) throw new LiftFail("param slot overflow");
-            // boolean/byte/char/short params live in int slots: they are loaded with
-            // iload and stored raw — only invoke-argument boxing needs the exact kind
-            localKind[slot] = (kind >= 1 && kind <= 4) ? 5 : kind;
+            if (kind == K_A) slotR[slot] = true;
+            else slotW[slot] = true;   // boolean/byte/char/short live in int slots too
             slot += (kind == 6 || kind == 8) ? 2 : 1;
         }
         if (!isStatic) {
             if (maxLocals < 1) throw new LiftFail("no receiver slot");
-            localKind[0] = K_A;
+            slotR[0] = true;
         }
         for (Bytecode.Insn in : bc.insns) {
-            int kind = storeKind(in.op);
-            if (kind > 0 && in.a < maxLocals && localKind[in.a] == -1) localKind[in.a] = kind;
+            switch (in.op) {
+                case 0x15: case 0x16: case 0x17: case 0x18:      // iload/lload/fload/dload
+                case 0x36: case 0x37: case 0x38: case 0x39:      // istore/lstore/fstore/dstore
+                case 0x84: slotW[in.a] = true; break;            // iinc
+                case 0x19: case 0x3A: slotR[in.a] = true; break; // aload/astore
+                default: break;
+            }
         }
         List<int[]> params = new ArrayList<>();
         if (!isStatic) params.add(new int[]{0, K_A, 0});
         slot = isStatic ? 0 : 1;
         for (int kind : pk) {
-            if (localKind[slot] == -1) throw new LiftFail("param slot never typed: " + slot);
             params.add(new int[]{slot, kind, -1});
             slot += (kind == 6 || kind == 8) ? 2 : 1;
         }
         for (int s = 0; s < maxLocals; s++) {
-            if (localKind[s] == -1) continue;
-            localReg[s] = localKind[s] == K_A ? nRefLocals++ : nPrimLocals++;
+            if (slotW[s]) localWReg[s] = nPrimLocals++;
+            if (slotR[s]) localRReg[s] = nRefLocals++;
         }
-        for (int[] p : params) p[2] = localReg[p[0]];
+        for (int[] p : params) p[2] = p[1] == K_A ? localRReg[p[0]] : localWReg[p[0]];
         out.paramMap = params.toArray(new int[0][]);
-    }
-
-    private static int storeKind(int op) {
-        switch (op) {
-            case 0x36: case 0x84: return 5;
-            case 0x37: return 6;
-            case 0x38: return 7;
-            case 0x39: return 8;
-            case 0x3A: return K_A;
-            default: return -1;
-        }
     }
 
     // ---------------------------------------------------------------- shape pass
@@ -517,7 +514,7 @@ public final class Lifter {
             case 0x38: storeLocal(7, in.a); return false;
             case 0x39: storeLocal(8, in.a); return false;
             case 0x3A: storeLocal(K_A, in.a); return false;
-            case 0x84: killAliases(localReg[in.a]); emit(Isa.IINC, localReg[in.a], in.b); return false;
+            case 0x84: killAliases(regForSlot(5, in.a)); emit(Isa.IINC, regForSlot(5, in.a), in.b); return false;
             case 0x2E: aloadReg(Isa.AGET_I, 5); return false;
             case 0x2F: aloadReg(Isa.AGET_J, 6); return false;
             case 0x30: aloadReg(Isa.AGET_F, 7); return false;
@@ -730,17 +727,26 @@ public final class Lifter {
         depth++;
     }
 
+    /** The register a slot's local lives in for the given kind family — int-family and
+     *  reference uses of one slot get independent registers (javac reuses freed slots
+     *  across type switches; the verifier forbids any cross-kind value flow). */
+    private int regForSlot(int kind, int slot) {
+        int reg = kind == K_A ? localRReg[slot] : localWReg[slot];
+        if (reg < 0) throw new LiftFail("local slot " + slot + " never assigned for kind " + kind);
+        return reg;
+    }
+
     private void pushLocal(int kind, int slot) {
-        if (localKind[slot] != kind) throw new LiftFail("local kind mismatch at slot " + slot);
-        sregs[depth] = localReg[slot];
+        sregs[depth] = regForSlot(kind, slot);
         skinds[depth] = kind;
         depth++;
     }
 
     private void storeLocal(int kind, int slot) {
         int v = takeTop(kind);
-        killAliases(localReg[slot]);
-        emitMove(kind, localReg[slot], v);
+        int reg = regForSlot(kind, slot);
+        killAliases(reg);
+        emitMove(kind, reg, v);
     }
 
     private int takeTop(int expect) {

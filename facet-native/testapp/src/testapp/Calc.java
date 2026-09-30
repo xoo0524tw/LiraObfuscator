@@ -14,6 +14,20 @@ public class Calc {
     public static int boolPick(boolean b) { return b ? 1 : 2; }
     public static String ternary(String rel, boolean pub) { return "V" + (pub ? " (" + rel + ")" : ""); }
     public static String repeatUse(String s) { return "A" + s + "B" + s + "C" + s; }
+    public static int slotFlip(int n) {
+        int t = 0;
+        {
+            int a = 1, b = 2, c = 3, d = 4, e = 5;
+            t = a + b + c + d + e + n;
+        }
+        {
+            Object a = t, b = n, c = t, d = n, e = t;
+            t += String.valueOf(a).length() + String.valueOf(b).length()
+                    + String.valueOf(c).length() + String.valueOf(d).length()
+                    + ((Integer) e).intValue();
+        }
+        return t;
+    }
     public static String garble(String s, int k) {
         char[] c = s.toCharArray();
         for (int i = 0; i < c.length; i++) c[i] = (char) (c[i] ^ (k + i * 31));

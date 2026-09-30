@@ -35,6 +35,7 @@ public class Main {
         System.out.println("CHECK bool " + Calc.boolPick(true) + Calc.boolPick(false));
         System.out.println("CHECK tern " + Calc.ternary("alice", true) + "|" + Calc.ternary("alice", false) + "|" + Calc.ternary("alice", false));
         System.out.println("CHECK rep " + Calc.repeatUse("x") + "|" + Calc.repeatUse("y"));
+        System.out.println("CHECK flip " + Calc.slotFlip(7) + "|" + Calc.slotFlip(0));
         System.out.println("CHECK garble " + Calc.garble(Calc.garble("facet-vm", 7), 7));
         long vmAcc = Calc.benchMix(200000, 42), plainAcc = Calc.benchPlain(200000, 42);
         long t0 = System.nanoTime();
