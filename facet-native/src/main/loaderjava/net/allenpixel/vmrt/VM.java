@@ -289,9 +289,10 @@ public final class VM {
                     }
                     case Isa.CHECKCAST: {
                         Object o = r[code[vpc + 1]];
+                        int cpi = code[vpc + 2];   // read the operand BEFORE advancing vpc
                         vpc += 3;
                         if (o != null) {
-                            Class<?> k = classAt(cp, code[vpc + 2]);
+                            Class<?> k = classAt(cp, cpi);
                             if (!k.isInstance(o)) throw new ClassCastException(o.getClass().getName());
                         }
                         break;
@@ -348,7 +349,8 @@ public final class VM {
         Object c = cp[i];
         if (c instanceof Class) return (Class<?>) c;
         if (c instanceof String[]) { Class<?> k = classFor(((String[]) c)[0]); cp[i] = k; return k; }
-        throw new IllegalStateException("bad class constant");
+        throw new IllegalStateException("bad class constant at cp[" + i + "]: "
+                + (c == null ? "null" : c.getClass().getName() + " " + c));
     }
 
     static Class<?> classFor(String desc) {
