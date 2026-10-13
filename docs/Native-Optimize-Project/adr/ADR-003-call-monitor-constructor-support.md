@@ -25,7 +25,7 @@
 | VM seed | `--vm-seed 20261012` |
 | 目標平台 | windows-x64 |
 
-覆蓋率斷言是本輪新增的。在此之前 harness 只比對執行輸出，而工具在被 lifter 拒絕時仍 exit 0 並只印一行 `[facet-vm] skipped ...`，所以一個 6 項選取中被跳過 2 項的 fixture 會回報 `match`。`clinit-order` 在 2026-10-14 的第一輪就以這個方式誤判通過。`scripts/build-benchmarks.ps1` 第 32～33 行早就有等價斷言，本 ADR 把它複製到差異 harness。
+覆蓋率斷言是本輪新增的。在此之前 harness 只比對執行輸出，而工具在被 lifter 拒絕時仍 exit 0 並只印一行 `[facet-vm] skipped ...`，所以選取被跳過幾項都不會影響判定。`clinit-order` 在 2026-10-14 的第一輪（`differential/build/smoke-vm/`）就以這個方式誤判通過，實際狀況是 5 項選取中 4 項被 S6 跳過、只 virtualize 1 項；`pop-reference` 同樣是 6 項中 2 項被跳過。`scripts/build-benchmarks.ps1` 第 32～33 行早就有等價斷言，本 ADR 把它複製到差異 harness。
 
 未納入本輪範圍：GC 與 classloader 互動、`Thread.holdsLock`、reflection 對轉換後方法的觀察、多執行緒競態的統計性驗證。`local-refs` 以 `-Xcheck:jni` 執行但未觸發 `PushLocalFrame(1024)` 的累積上限，該項記為 not-evaluated。
 
@@ -322,14 +322,16 @@ bridge 名稱變更會改變輸出的 class file 位元組。這不是 ABI 變�
 
 回滾點為本 ADR 撰寫時的 `codex/native-optimize-project` HEAD。[08-Roadmap-and-Tasks](../08-Roadmap-and-Tasks.md) P1 規定回滾單位是 capability gate、policy parser／CLI 與語意修正各自獨立，本輪不含 policy parser，所以分成四個 commit：
 
-| commit | 內容 | 檔案 |
-| --- | --- | --- |
-| 差異 harness 與 corpus | 測量裝置，不含產品程式碼 | `scripts/differential-check.py`、`scripts/gen-capacity-fixtures.py`、`differential/fixtures.json`、`differential/fixtures/**` |
-| 本 ADR | 門檻與判定，先於產品程式碼 | `docs/Native-Optimize-Project/adr/ADR-003-*.md` |
-| 語意修正 | S1、S2、S3、S4、S6、S7、D1、D2 | `VM.java`、`Lifter.java`、`jnic_interp.c`、`VmRewriter.java` 的 `addBridges`／`retargetSuperConsts` |
-| capability gate | S5、S9 與 strict 選取 | `SignaturePolymorphic.java`、`Serializer.java`、`VmRewriter.java` 的 `eligible`／`bodyReason`／`explicitRejected` |
+| commit | SHA | 內容 | 檔案 |
+| --- | --- | --- | --- |
+| 差異 harness 與 corpus | `d185a16` | 測量裝置，不含產品程式碼 | `scripts/differential-check.py`、`scripts/gen-capacity-fixtures.py`、`differential/fixtures.json`、`differential/fixtures/**` |
+| 本 ADR | `81cbee8` | 門檻與判定，先於產品程式碼 | `docs/Native-Optimize-Project/adr/ADR-003-*.md` |
+| 語意修正 | `9ea2ed6` | S1、S2、S3、S4、S6、S7、D1、D2 | `VM.java`、`Lifter.java`、`jnic_interp.c`、`VmRewriter.java` 的 `addBridges`／`retargetSuperConsts` |
+| capability gate | `f918b11` | S5、S9 與 strict 選取 | `SignaturePolymorphic.java`、`Serializer.java`、`VmRewriter.java` 的 `eligible`／`bodyReason`／`explicitRejected` |
 
-`VmRewriter.java` 同時含有語意修正與 gate，因此以 hunk 分離入兩個 commit：`addBridges` 與 `retargetSuperConsts` 屬語意修正，`eligible`、`bodyReason`、`explicitRejected` 與 `SignaturePolymorphic` 的 import 屬 gate。兩個 commit 各自可單獨編譯，revert gate 不會連帶 revert S7 的 bridge 修正。
+`VmRewriter.java` 同時含有語意修正與 gate，因此以 hunk 分離入兩個 commit：`addBridges` 與 `retargetSuperConsts` 屬語意修正，`eligible`、`bodyReason`、`explicitRejected` 與 `SignaturePolymorphic` 的 import 屬 gate。兩個 commit 各自可單獨編譯，revert gate 不會連帶 revert S7 的 bridge 修正。`9ea2ed6` 已以獨立 worktree 建置驗證過這一點。
+
+三個 tool jar hash 對 commit 的可重現性不同，引用測量結果時要分清楚。`2514e7a1283b` 是在 `f918b11` 的樹、工作區乾淨的狀態下建置的，也是封存當時磁碟上的 jar，最終矩陣與 `nativeRuntime = 37` 都以它為準。`dac4c1c6b7aa` 含有 S1～S7 與 S5 門檻但沒有 S9，那個組合是為了先量出 S5 的 reject 行為而暫時存在的，不對應任何單一 commit，checkout `9ea2ed6` 或 `f918b11` 都重建不出來；它支持的判定只有第二張表，而第二張表的結論已由第三張表在 `2514e7a1283b` 上重新量過。`0256986376b7` 是修正前的 jar，其 `facet-native/` 樹與 `d185a16`、`81cbee8` 完全相同（`git diff --stat d185a16 81cbee8 -- facet-native/` 為空），只用於第一張表。
 
 依 P1 的「新增測試通常保留；若 runtime revert，保留揭露缺陷的報告，不能刪測試掩蓋問題」，revert 語意修正或 gate 時 harness 與 fixture 一律保留，`differential/fixtures.json` 的 `expect` 改回反映 revert 後的實際行為，而不是刪除 fixture。
 
