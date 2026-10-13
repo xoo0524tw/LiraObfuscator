@@ -120,6 +120,10 @@ public final class JarRewriter {
         if (skipClasses.contains(name) && !autoAllClasses.contains(name)) return null;
         boolean auto = autoAllClasses.contains(name);
         if (!auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
+        // Runtime auto-selection also contains Pool, a Java interface. Interfaces
+        // have no eligible native bodies; preserve them while retaining explicit
+        // selection diagnostics instead of aborting the whole runtime conversion.
+        if (cf.isInterface() && auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
         if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new IllegalArgumentException("Unsupported native owner: " + name);
         Serializer ser = new Serializer(conv, cf.cp.size());
         CEmitter.ClassRec rec = new CEmitter.ClassRec();
