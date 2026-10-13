@@ -248,12 +248,14 @@ public final class Lifter {
                 kd = pop(sk, kd, 6); kd = pop(sk, kd, 5); return pop(sk, kd, K_A);
             case 0x53:
                 kd = pop(sk, kd, K_A); kd = pop(sk, kd, 5); return pop(sk, kd, K_A);
-            case 0x57: return pop(sk, kd, 5);
+            case 0x57: return popCat1(sk, kd);
             case 0x58: {
+                if (kd <= 0) return -1;
                 int t = sk[kd - 1];
                 if (t == 6 || t == 8) return kd - 1;
-                kd = pop(sk, kd, 5);
-                return pop(sk, kd, 5);
+                kd = popCat1(sk, kd);
+                if (kd < 0) return kd;
+                return popCat1(sk, kd);
             }
             case 0x59: return dupGeneric(sk, kd, 1, 0);
             case 0x5A: return dupGeneric(sk, kd, 1, 1);
@@ -392,6 +394,16 @@ public final class Lifter {
     private static int pop(int[] sk, int kd, int expect) {
         if (kd <= 0) return -1;
         if (!kindMatches(sk[kd - 1], expect)) return -1;
+        return kd - 1;
+    }
+
+    /** pop and the two-category-1 form of pop2 discard any category-1 value, which is the
+     *  int family, float, or a reference. Demanding kind 5 here rejected every method that
+     *  discards a reference- or float-returning call, and the tool only logged a skip. */
+    private static int popCat1(int[] sk, int kd) {
+        if (kd <= 0) return -1;
+        int t = sk[kd - 1];
+        if (!((t >= 1 && t <= 5) || t == 7 || t == K_A)) return -1;
         return kd - 1;
     }
 

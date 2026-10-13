@@ -278,7 +278,13 @@ public final class VM {
                         int d = code[vpc + 1], i = code[vpc + 2], nd = code[base];
                         int[] dims = new int[nd];
                         for (int k = 0; k < nd; k++) dims[k] = (int) w[code[base + 1 + k] >>> 1];
-                        r[d] = Array.newInstance(classAt(cp, i), dims);
+                        // The constant pool entry is the full array class, but newInstance wants
+                        // the component type. multianewarray allocates only the leading nd
+                        // dimensions, so nd can be less than the array's total dimensionality;
+                        // stripping exactly nd levels is correct in both cases.
+                        Class<?> comp = classAt(cp, i);
+                        for (int k = 0; k < nd; k++) comp = comp.getComponentType();
+                        r[d] = Array.newInstance(comp, dims);
                         vpc = base + 1 + nd;
                         break;
                     }
@@ -581,13 +587,23 @@ public final class VM {
         while (desc.charAt(i) != ')') {
             char c = desc.charAt(i);
             int end;
-            if (c == 'L') end = desc.indexOf(';', i);
-            else if (c == '[') {
+            String name;
+            if (c == 'L') {
+                // Class.forName wants "java/lang/String", not the descriptor form
+                // "Ljava/lang/String;". The surrounding L and ; are not part of the name.
+                end = desc.indexOf(';', i);
+                name = desc.substring(i + 1, end);
+            } else if (c == '[') {
                 end = i;
                 while (desc.charAt(end) == '[') end++;
                 if (desc.charAt(end) == 'L') end = desc.indexOf(';', end);
-            } else end = i;
-            out.add(classFor(desc.substring(i, end + 1)));
+                // "[C" and "[Ljava/lang/String;" are already valid Class.forName names
+                name = desc.substring(i, end + 1);
+            } else {
+                end = i;
+                name = desc.substring(i, end + 1);
+            }
+            out.add(classFor(name));
             i = end + 1;
         }
         return out.toArray(new Class<?>[0]);

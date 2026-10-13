@@ -309,46 +309,75 @@ public final class VmRewriter {
     }
 
     private void addBridges(ClassFile cf, List<VmMethod> vms) {
-        Set<String> installed = new LinkedHashSet<>();
+        // One bridge per distinct super target, named uniquely within the class. Lifter numbers
+        // bridges per VmMethod, so the first super call in every converted method is "v$0";
+        // keying the installed set on name+desc silently dropped the second bridge and left its
+        // program calling the first method's target. Keying on the target alone is not enough
+        // either, because two methods with the same name and descriptor are a ClassFormatError.
+        Set<String> taken = new LinkedHashSet<>();
+        for (ClassFile.Member m : cf.methods) taken.add(m.name(cf));
+        Map<String, String[]> bridgeByTarget = new LinkedHashMap<>();
+        int counter = 0;
         for (VmMethod vm : vms) {
             for (String[] b : vm.superBridges) {
-                String key = b[3] + "#" + b[2];
-                if (!installed.add(key)) continue;
-                int[] pk = Descriptor.paramKinds(b[2]);
-                Asm a = new Asm(cf);
-                int slot = 1;
-                a.aload(0);
-                for (int k : pk) {
-                    if (k == K_A) a.aload(slot);
-                    else if (k == 6) a.lload(slot);
-                    else if (k == 7) a.fload(slot);
-                    else if (k == 8) a.dload(slot);
-                    else a.iload(slot);
-                    slot += (k == 6 || k == 8) ? 2 : 1;
+                String target = b[0] + "#" + b[1] + "#" + b[2];
+                String previous = b[3];
+                String[] first = bridgeByTarget.get(target);
+                if (first == null) {
+                    String name;
+                    do { name = "v$" + counter++; } while (taken.contains(name));
+                    taken.add(name);
+                    b[3] = name;
+                    bridgeByTarget.put(target, b);
+                } else {
+                    b[3] = first[3];
                 }
-                a.invokespecial(a.cpMethodRef(b[0], b[1], b[2]));
-                char ret = b[2].charAt(b[2].indexOf(')') + 1);
-                switch (ret) {
-                    case 'V': a.op(Asm.VRETURN); break;
-                    case 'J': a.op(Asm.LRETURN); break;
-                    case 'F': a.op(Asm.FRETURN); break;
-                    case 'D': a.op(Asm.DRETURN); break;
-                    case 'L': case '[': a.op(Asm.ARETURN); break;
-                    default: a.op(Asm.IRETURN);
-                }
-                ClassFile.Member m = new ClassFile.Member();
-                m.access = ClassFile.ACC_PRIVATE | ACC_SYNTHETIC;
-                m.nameIdx = cf.addUtf8(b[3]);
-                m.descIdx = cf.addUtf8(b[2]);
-                ClassFile.CodeAttr code = new ClassFile.CodeAttr();
-                code.maxStack = slot + 2;
-                code.maxLocals = slot;
-                code.code = a.toByteArray();
-                m.code = code;
-                m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
-                cf.methods.add(m);
+                if (!previous.equals(b[3])) retargetSuperConsts(vm, previous, b[2], b[3]);
             }
         }
+        for (String[] b : bridgeByTarget.values()) {
+            int[] pk = Descriptor.paramKinds(b[2]);
+            Asm a = new Asm(cf);
+            int slot = 1;
+            a.aload(0);
+            for (int k : pk) {
+                if (k == K_A) a.aload(slot);
+                else if (k == 6) a.lload(slot);
+                else if (k == 7) a.fload(slot);
+                else if (k == 8) a.dload(slot);
+                else a.iload(slot);
+                slot += (k == 6 || k == 8) ? 2 : 1;
+            }
+            a.invokespecial(a.cpMethodRef(b[0], b[1], b[2]));
+            char ret = b[2].charAt(b[2].indexOf(')') + 1);
+            switch (ret) {
+                case 'V': a.op(Asm.VRETURN); break;
+                case 'J': a.op(Asm.LRETURN); break;
+                case 'F': a.op(Asm.FRETURN); break;
+                case 'D': a.op(Asm.DRETURN); break;
+                case 'L': case '[': a.op(Asm.ARETURN); break;
+                default: a.op(Asm.IRETURN);
+            }
+            ClassFile.Member m = new ClassFile.Member();
+            m.access = ClassFile.ACC_PRIVATE | ACC_SYNTHETIC;
+            m.nameIdx = cf.addUtf8(b[3]);
+            m.descIdx = cf.addUtf8(b[2]);
+            ClassFile.CodeAttr code = new ClassFile.CodeAttr();
+            code.maxStack = slot + 2;
+            code.maxLocals = slot;
+            code.code = a.toByteArray();
+            m.code = code;
+            m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
+            cf.methods.add(m);
+        }
+    }
+
+    /** Point every CALL_SUPER constant that named the old bridge at the renamed one. A method
+     *  may call the same super target more than once, so all matching constants are updated. */
+    private static void retargetSuperConsts(VmMethod vm, String oldName, String desc, String newName) {
+        for (VmMethod.Const c : vm.consts)
+            if (c.kind == VmMethod.C_METHOD && c.i1 == Isa.CALL_SUPER
+                    && oldName.equals(c.s2) && desc.equals(c.s3)) c.s2 = newName;
     }
 
     private static final int K_A = 9;
