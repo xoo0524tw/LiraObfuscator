@@ -110,7 +110,7 @@ public final class VmRewriter {
                             String why = eligible(cf, m);
                             if (why != null) { result.skipped.add(identity + ": " + why); continue; }
                             try {
-                                VmMethod vm = Lifter.lift(cf, m);
+                                VmMethod vm = Lifter.lift(cf, m, new Random(rnd.nextLong()));
                                 vms.add(vm);
                                 all.add(vm);
                             } catch (Lifter.LiftFail e) {
