@@ -1,8 +1,10 @@
 # Native／VM 效能與防護重構計劃
 
-建立日期：2026-10-13。狀態：設計與交接計劃，尚未開始本計劃的產品程式碼實作。
+建立日期：2026-10-13。狀態：設計與交接計劃；P0 的可交付項目已完成，本計劃的新產品程式碼實作尚未開始。
 
 2026-10-14 已完成 Astra 意見的逐項審查，採納五項契約補強與排程修正。接手時一併閱讀 [審查與修訂紀錄](REVIEW-2026-10-13.md)，以修訂後的來源／政策、呼叫、cache 與驗收規則為準。
+
+2026-10-14 起執行 P0。實作分支 `codex/native-optimize-project` 已建立，前置成果已分組提交，基線 tag 與 ADR-001 已交付；P1 尚未開始。實際狀態以 [PROGRESS.md](PROGRESS.md) 與 Git 證據判定。
 
 本目錄位於 LiraObfuscator 專案的 `docs/Native-Optimize-Project`。專案中的工具名稱為 Facet；本文的 Native 與 VM 指 `facet-native` 現有後處理器及自訂 VM，不表示已整合商用 VMProtect／Themida。
 
@@ -18,11 +20,11 @@
 
 1. 實作任何產品、測試框架或建置流程變更前，先閱讀本目錄全部文件與當時適用的 `AGENTS.md`。
 2. 必須先建立獨立分支，預設名稱為 `codex/native-optimize-project`；禁止在 `main` 上實作。若該分支已存在，先確認是否為本計劃的延續，再決定沿用或使用有意義的後綴。
-3. 工作區目前含上一輪未提交的 benchmark、環境設定與修正。先清點、保留並建立可重現基線，不能把目前 HEAD 當成已包含這些工作的基線。
+3. 工作區若含尚未提交的前置工作（benchmark、環境設定、修正），先清點、保留並建立可重現基線，不能把當時的 HEAD 當成已包含這些工作的基線。
 4. 每項變更以可驗證、可回滾的 commit 交付。每個里程碑保存 last-good SHA、正確性結果、效能證據及保護驗收結果。詳細流程見 [Git 與交付規範](01-Git-and-Delivery.md)。
 5. 新後端先以明確選項啟用。通過各項門檻後，才由獨立 commit 調整預設值；禁止直接刪除既有後端。
 
-本次工作只建立計劃文件，沒有切換分支、提交既有修改或啟動後端重構。上述分支要求由接手實作的模型在 P0 執行。
+上述第 2 與第 3 項已於 2026-10-14 的 P0 執行：分支 `codex/native-optimize-project` 已建立，上一輪的環境設定、修正、benchmark 與計劃文件已分組提交，前置狀態已封存到 git-ignored 的 `.evidence/`。第 5 項尚未適用，新後端還沒有實作。逐項證據見 [PROGRESS.md](PROGRESS.md) 的事件紀錄與 [ADR-001](adr/ADR-001-baseline-and-budgets.md)。
 
 ## 文件導覽
 
@@ -38,6 +40,7 @@
 | [07-Verification-and-Benchmarks.md](07-Verification-and-Benchmarks.md) | 語意、效能、防護、平台驗收及證據格式 |
 | [08-Roadmap-and-Tasks.md](08-Roadmap-and-Tasks.md) | P0～P10 任務、依賴、完成條件、回滾單位 |
 | [09-Handoff.md](09-Handoff.md) | 接手步驟、決策紀錄、交接與報告範本 |
+| [adr/ADR-001-baseline-and-budgets.md](adr/ADR-001-baseline-and-budgets.md) | 已固定的基線 SHA、代理產品清單、ns 與配置預算、防護測試預算與 blocked 缺口 |
 | [PROGRESS.md](PROGRESS.md) | 本計劃當前進度，持續更新的交接入口 |
 | [REVIEW-2026-10-13.md](REVIEW-2026-10-13.md) | Astra 意見的判斷、修訂範圍與新增驗收要求 |
 
