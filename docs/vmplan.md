@@ -1,5 +1,11 @@
 # Facet VMP 式位元組碼虛擬化實作計畫(facet-vm)
 
+> **驗證補充（2026-10-13）**：已建立 JMH 多工作負載、Java 8／17、三個獨立 JVM 的效能證據，
+> 見 [benchmark/README.md](../benchmark/README.md) 與 [本次報告](../benchmark/results/2026-10-13/report.md)。
+> 過去的 607→404–491 ns 為歷史小方法測試，不代表整體已達「≤20 倍」門檻。
+> `--vm-nativeize-runtime` 的 Pool 介面自動選取問題已修正；JNI 執行 `MethodHandle.invoke` 仍會拋出
+> `UnsupportedOperationException`，因此包含該路徑的方法尚不能視為已通過 Native VM 語意驗收。
+
 > **狀態更新(2026-09-29):Phase 0-3 已全部完成並驗證通過!** Phase 3 效能強化落地:
 > - **特化回傳入口**:primitive 回傳走 `Frame.retW` 原始位元槽,stub 直接讀取——回傳路徑
 >   零裝箱、零配置(Integer/Long/Float/Double.valueOf 全數消失);
@@ -36,7 +42,7 @@
 | 執行者 | 原生動態庫(需要 zig/cl.exe) | 純 Java(免編譯器、跨平台) |
 | 倒出後的形態 | 原樣 JVM bytecode,可被 decompile/lift | 自訂暫存器 ISA + 加密 + 重排,不可直接利用 |
 | 適合目標 | 大型、計算密集、可承受 native 依賴的方法 | 授權驗證、金鑰推導、協議核心等**小而關鍵**的方法 |
-| 效能 | 接近原生(實測可接受) | 慢 10~20 倍(暫存器機 + 零裝箱),絕不可用於熱迴圈 |
+| 效能 | 共用 C 直譯器，仍有分派與 JNI 成本；依工作負載驗證 | 開銷依工作負載與 JDK 而異；目前不能宣稱整體 ≤20 倍，勿用於熱迴圈 |
 
 兩者可疊加:先虛擬化關鍵邏輯,再對其餘方法做 native 化;VM 執行期類別本身日後可選擇性進 native 化
 (Phase 3 開關,預設關,見 §5)。

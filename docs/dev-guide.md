@@ -63,6 +63,11 @@ java -jar build/libs/facet.jar -l build/smoke/run.log -tl build/smoke/trim.log b
 
 ## facet-native(JNIC 式原生轉換)與 facet-vm(VMP 式虛擬化)使用方式
 
+Windows 的可重跑環境與正式效能測試見 [benchmark/README.md](../benchmark/README.md)。執行
+`./scripts/setup-env.ps1` 可偵測本機 JDK 17、安裝經 SHA-256 驗證的 Zig 0.15.2，並建置 JMH。
+新 PowerShell 工作階段用 `. ./scripts/environment.ps1` 啟用環境；`Invoke-FacetGradle` 使用 Gradle 8.14.5。
+`./scripts/run-benchmarks.ps1 -Profile Full` 會測量五種模式，保留原始結果與配置量。
+
 `facet-native` 是 Gradle 子專案,吃 Facet 的輸出 jar,提供兩條強保護後處理:**native 化**(JNIC 式)
 與**虛擬化**(VMP 式暫存器機)。單一入口 `net.allenpixel.nativetool.Main`,可在同一次呼叫依序跑
 vm → native 兩個 pass:

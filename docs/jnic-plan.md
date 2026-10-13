@@ -1,5 +1,9 @@
 # Facet JNIC 式 Native 化實作計畫
 
+> **效能驗證補充（2026-10-13）**：Windows Zig 環境與 JMH 基準已補齊，見
+> [benchmark/README.md](../benchmark/README.md) 與 [本次報告](../benchmark/results/2026-10-13/report.md)。
+> 本版仍為共用 C 直譯器，正式測量顯示明顯的分派／JNI 開銷；「Native」不能直接解讀為接近原 Java JIT 的效能。
+
 > **狀態更新(2026-09-28):Phase 0-2 已完成並驗證通過!** `facet-native` 子專案已可運作:
 > 序列化+共用 C 直譯器路線、clinit 重建、加密 blob、zig 編譯、loader 注入全部落地。
 > 驗證:demo 測試程式 22 條檢查全過;「Facet 混淆 → facet-native」完整管線 22 條檢查全過。
