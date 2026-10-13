@@ -16,7 +16,7 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 - 新計劃 baseline commit／tag：`712fc5a8ff3ac9bec38fe6e23dad65cda07b9404`／`native-opt/baseline-2026-10-14`。
 - 本計劃 implementation SHA：`f918b1191e83982a35667bd311e1b3982579290e`（P1-T1 的語意修正與兩道能力門檻）。
 - 本計劃 functionVerification SHA：`f918b1191e83982a35667bd311e1b3982579290e`；證據為 `differential/build/matrix-post-sp-gate/report.json`，14 fixture × 3 模式，harness exit 0，tool jar sha256 前 12 碼 `2514e7a1283b`。
-- 本計劃 last-function-good SHA：`f918b1191e83982a35667bd311e1b3982579290e`，依上述矩陣全通過；前一值 `712fc5a8ff3ac9bec38fe6e23dad65cda07b9404` 只通過 `verifyRuntimeSelection`，那是選取與 seed 回歸檢查，不是 JVM 語意測試。其後的 `255d049` 與 `afbc100` 只改文件並新增證據封存工具，`git diff f918b11 HEAD -- facet-native/ differential/` 為空，所以這個 SHA 的驗證仍描述 HEAD 的產品樹。
+- 本計劃 last-function-good SHA：`f918b1191e83982a35667bd311e1b3982579290e`，依上述矩陣全通過；前一值 `712fc5a8ff3ac9bec38fe6e23dad65cda07b9404` 只通過 `verifyRuntimeSelection`，那是選取與 seed 回歸檢查，不是 JVM 語意測試。其後到本文件最後更新為止的 commit（`255d049`、`afbc100`、`e39280f`）只改文件並新增證據封存工具，`git diff f918b11 HEAD -- facet-native/ differential/` 為空，所以這個 SHA 的驗證仍描述 HEAD 的產品樹；往後若有任何 commit 動到這兩個目錄，本行即失效，必須重新量測再更新。
 - 本計劃 performance SHA：未建立。S9 門檻令 `--vm-nativeize-runtime` 少 native 化三個方法，效能方向未知且未量測，不得沿用 `docs/vmplan.md` 的「測試通過」。
 - 本計劃 last-release-good SHA／artifact：未建立，尚無任何 promotion 候選。
 - 前置成果：已提交並封存，snapshot 位於 `.evidence/native-optimize/20261014-001847-d0667cd9/`（git-ignored）；測量證據見 [2026-10-13 benchmark 報告](../../benchmark/results/2026-10-13/report.md)。
