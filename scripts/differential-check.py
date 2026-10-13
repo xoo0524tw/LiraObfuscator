@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""Plain-JVM differential runner for the facet-vm and facet-native backends.
+
+The plain payload is the oracle (07-Verification-and-Benchmarks.md section 2). Every fixture is
+compiled once, run unmodified, then converted through each requested backend and run again.
+Fixture output must be byte-identical to the plain run; anything else is a finding.
+
+Stdlib only. Reads JAVA_HOME and FACET_CC from the environment (see scripts/environment.ps1).
+
+  python scripts/differential-check.py                     # all fixtures, vm + native
+  python scripts/differential-check.py --modes vm
+  python scripts/differential-check.py --fixtures super-call,monitor-identity
+  python scripts/differential-check.py --out D:/tmp/diff --keep
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURE_ROOT = ROOT / "differential" / "fixtures"
+MANIFEST = ROOT / "differential" / "fixtures.json"
+TOOL_JAR = ROOT / "facet-native" / "build" / "libs" / "facet-native.jar"
+
+# A hard JVM crash (stack smashing in the C interpreter) leaves one of these next to the run.
+CRASH_MARKERS = ("hs_err_pid", "replay_pid")
+
+STATUS_ORDER = ["match", "skip", "reject", "incomplete-selection", "mismatch",
+                "convert-rejected", "convert-failed", "run-crashed", "run-failed",
+                "timeout", "harness-error"]
+
+
+def die(msg):
+    print("differential-check: " + msg, file=sys.stderr)
+    raise SystemExit(2)
+
+
+def java_exe():
+    home = os.environ.get("JAVA_HOME")
+    if not home:
+        die("JAVA_HOME is not set; dot-source scripts/environment.ps1 first")
+    exe = Path(home) / "bin" / ("java.exe" if os.name == "nt" else "java")
+    if not exe.exists():
+        die("no java at " + str(exe))
+    return exe
+
+
+def javac_exe():
+    home = os.environ.get("JAVA_HOME")
+    if not home:
+        die("JAVA_HOME is not set; dot-source scripts/environment.ps1 first")
+    exe = Path(home) / "bin" / ("javac.exe" if os.name == "nt" else "javac")
+    if not exe.exists():
+        die("no javac at " + str(exe))
+    return exe
+
+
+def run(cmd, cwd, timeout, extra_env=None):
+    """Run cmd, returning (exitCode, combined output, timedOut). exitCode is None on timeout."""
+    env = dict(os.environ)
+    if extra_env:
+        env.update(extra_env)
+    proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, env=env, universal_newlines=True)
+    started = time.time()
+    out = []
+    try:
+        text, _ = proc.communicate(timeout=timeout)
+        out.append(text or "")
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        try:
+            text, _ = proc.communicate(timeout=30)
+            out.append(text or "")
+        except Exception:
+            pass
+        out.append("\n[differential-check] killed after %ss" % timeout)
+        return None, "".join(out), True
+    return proc.returncode, "".join(out), False
+
+
+def normalize(text):
+    """Drop harness noise so a comparison only reflects fixture behaviour."""
+    keep = []
+    for line in text.splitlines():
+        if any(m in line for m in CRASH_MARKERS):
+            continue
+        keep.append(line.rstrip())
+    return "\n".join(keep).strip() + "\n"
+
+
+def compile_fixture(fx_dir, classes_dir, log):
+    sources = sorted((fx_dir / "src").rglob("*.java"))
+    if not sources:
+        return False, "no sources under " + str(fx_dir / "src")
+    classes_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [str(javac_exe()), "-encoding", "UTF-8", "--release", "8", "-nowarn",
+           "-d", str(classes_dir)] + [str(s) for s in sources]
+    code, out, _ = run(cmd, fx_dir, 300)
+    log.write_text(out, encoding="utf-8")
+    if code != 0:
+        return False, "javac exited %s (see %s)" % (code, log.name)
+    return True, None
+
+
+def make_jar(classes_dir, jar_path, main_class, log):
+    jar_tool = Path(java_exe()).parent / ("jar.exe" if os.name == "nt" else "jar")
+    cmd = [str(jar_tool), "--create", "--file", str(jar_path),
+           "--main-class", main_class, "-C", str(classes_dir), "."]
+    code, out, _ = run(cmd, ROOT, 300)
+    log.write_text(out, encoding="utf-8")
+    if code != 0 or not jar_path.exists():
+        return False, "jar exited %s (see %s)" % (code, log.name)
+    return True, None
+
+
+def write_selection(path, identities):
+    path.write_text("\n".join(identities) + "\n", encoding="utf-8")
+
+
+def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_marker=None):
+    """Returns (ok, error, toolOutput). ok is True, False, or the string "timeout"."""
+    cc = os.environ.get("FACET_CC")
+    cmd = [str(java_exe()), "-jar", str(TOOL_JAR), "--in", str(plain_jar),
+           "--out", str(out_jar), "--work", str(work)]
+    if mode == "vm":
+        cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed)]
+    elif mode == "native":
+        cmd += ["--select", str(selection), "--targets", "windows-x64"]
+        if cc:
+            cmd += ["--cc", cc]
+    elif mode == "vm-native":
+        if not cc:
+            return False, "FACET_CC is not set; cannot build the native runtime", ""
+        # The native pass only runs when --select is present, and --vm-nativeize-runtime only
+        # takes effect inside that pass (Main.java: `if(!opts.containsKey("select")) move+return`).
+        # scripts/build-benchmarks.ps1 does the same thing with benchmark/runtime-native-methods.txt.
+        cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed),
+                "--vm-nativeize-runtime", "--targets", "windows-x64", "--cc", cc]
+        if native_marker is not None:
+            cmd += ["--select", str(native_marker)]
+    else:
+        return False, "unknown mode " + mode, ""
+    code, out, timed_out = run(cmd, ROOT, 900)
+    log.write_text(out, encoding="utf-8")
+    if timed_out:
+        return "timeout", "conversion timed out", out
+    if code != 0:
+        return False, "tool exited %s" % code, out
+    if not out_jar.exists():
+        return False, "tool exited 0 but produced no jar", out
+    return True, None, out
+
+
+VM_COUNT_RE = re.compile(r"\[facet-vm\] virtualized (\d+) methods")
+NATIVE_COUNT_RE = re.compile(r"\[facet-native\] converted (\d+) methods")
+SKIPPED_RE = re.compile(r"^\[facet-vm\] skipped (\S+): (.*)$", re.M)
+REPORT_LINE_RE = re.compile(r"^(\S+)\t=>\t(\S+)$", re.M)
+
+
+def converted_identities(work):
+    """Identities the native pass actually converted, from work/conversion-report.txt.
+
+    A count is not enough for vm-native: --vm-nativeize-runtime also converts the injected
+    VM runtime, so `[facet-native] converted N` has a denominator the harness cannot know.
+    The report is written from selection.resolved (Main.java:66), i.e. one `original => dest`
+    line per explicitly requested identity, and never lists auto-selected runtime methods.
+    That makes it the exact denominator in every mode.
+    """
+    report = work / "conversion-report.txt"
+    if not report.exists():
+        return None
+    return {m[0] for m in REPORT_LINE_RE.findall(report.read_text(encoding="utf-8"))}
+
+
+def coverage(mode, out, identities, work, native_identities=None):
+    """Compare the tool's own accounting against what the fixture asked for.
+
+    The tool exits 0 and merely logs `[facet-vm] skipped ...` when the lifter rejects a
+    method, so a fixture can otherwise report `match` while most of its selection was never
+    protected. The denominator is the requested list, not the eligible one, per
+    08-Roadmap-and-Tasks.md P1-T4. Mirrors the assertions already in build-benchmarks.ps1.
+    """
+    skipped = [{"identity": m[0], "reason": m[1]} for m in SKIPPED_RE.findall(out)]
+    problems = []
+    counts = {}
+
+    if mode in ("vm", "vm-native"):
+        m = VM_COUNT_RE.search(out)
+        counts["vm"] = int(m.group(1)) if m else None
+        if counts["vm"] is None:
+            problems.append("no [facet-vm] count line in the convert log")
+        elif counts["vm"] != len(identities):
+            problems.append("vm converted %d of %d requested" % (counts["vm"], len(identities)))
+
+    want_native = set(native_identities or [])
+    if want_native or mode == "native":
+        m = NATIVE_COUNT_RE.search(out)
+        counts["native"] = int(m.group(1)) if m else None
+        if counts["native"] is None:
+            problems.append("no [facet-native] count line in the convert log")
+        got = converted_identities(work)
+        check_against = set(identities) if mode == "native" else want_native
+        if got is None:
+            problems.append("conversion-report.txt missing; cannot verify per-identity coverage")
+        else:
+            counts["nativeReported"] = len(got)
+            missing = sorted(check_against - got)
+            if missing:
+                problems.append("native did not convert: " + ", ".join(missing))
+            if mode == "vm-native" and counts.get("native") is not None:
+                # The report never lists auto-selected methods, so the gap between the tool's
+                # count and the reported identities is the nativeized VM runtime. This is the
+                # observable coverage of --vm-nativeize-runtime; ADR-003 S9's gate rejects the
+                # runtime's three MethodHandle.invoke call sites, which shows up here as -3.
+                counts["nativeRuntime"] = counts["native"] - len(got)
+
+    return {
+        "requested": len(identities),
+        "counts": counts,
+        "skipped": skipped,
+        "complete": not problems,
+        "problems": problems,
+    }
+
+
+def run_jar(jar_path, main_class, args, jvm_args, work_dir, timeout, log):
+    cmd = [str(java_exe()), "-Dfile.encoding=UTF-8"] + list(jvm_args) + \
+          ["-cp", str(jar_path), main_class] + list(args)
+    code, out, timed_out = run(cmd, work_dir, timeout)
+    log.write_text(out, encoding="utf-8")
+    return code, out, timed_out
+
+
+def load_fixtures(only):
+    """Fixtures are declared in differential/fixtures.json; sources live in
+    differential/fixtures/<id>/src. One manifest keeps the per-fixture metadata reviewable
+    in a single diff instead of scattered across a dozen json files."""
+    if not MANIFEST.exists():
+        die("missing " + str(MANIFEST))
+    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    fixtures = []
+    seen = set()
+    for entry in data["fixtures"]:
+        fid = entry["id"]
+        if fid in seen:
+            die("duplicate fixture id " + fid)
+        seen.add(fid)
+        entry = dict(entry)
+        entry["_dir"] = FIXTURE_ROOT / fid
+        if not (entry["_dir"] / "src").is_dir():
+            die("fixture %s has no src dir at %s" % (fid, entry["_dir"]))
+        if only and fid not in only:
+            continue
+        fixtures.append(entry)
+    if only:
+        missing = [o for o in only if o not in seen]
+        if missing:
+            die("unknown fixtures: " + ", ".join(sorted(missing)))
+    return fixtures
+
+
+def selection_for(fx, mode):
+    if mode == "vm":
+        return fx.get("vmSelect")
+    return fx.get("nativeSelect")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--modes", default="vm,native",
+                    help="comma list of vm, native, vm-native")
+    ap.add_argument("--fixtures", default="", help="comma list of fixture ids")
+    ap.add_argument("--out", default="", help="artifact directory (default differential/build/<ts>)")
+    ap.add_argument("--vm-seed", type=int, default=20261012)
+    ap.add_argument("--keep", action="store_true", help="keep intermediate jars and work dirs")
+    ap.add_argument("--report", default="", help="JSON report path (default <out>/report.json)")
+    args = ap.parse_args()
+
+    modes = [m.strip() for m in args.modes.split(",") if m.strip()]
+    for m in modes:
+        if m not in ("vm", "native", "vm-native"):
+            die("unknown mode " + m)
+    only = {f.strip() for f in args.fixtures.split(",") if f.strip()}
+
+    if not TOOL_JAR.exists():
+        die("missing " + str(TOOL_JAR) + "; run gradle :facet-native:jar first")
+    if "native" in modes or "vm-native" in modes:
+        if not os.environ.get("FACET_CC"):
+            print("warning: FACET_CC unset, native conversion will use --cc auto", file=sys.stderr)
+
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    out_root = Path(args.out) if args.out else ROOT / "differential" / "build" / stamp
+    out_root = out_root.resolve()
+    out_root.mkdir(parents=True, exist_ok=True)
+    report_path = Path(args.report).resolve() if args.report else out_root / "report.json"
+
+    fixtures = load_fixtures(only)
+    if not fixtures:
+        die("no fixtures found under " + str(FIXTURE_ROOT))
+
+    java = str(java_exe())
+    _, version_out, _ = run([java, "-version"], ROOT, 60)
+
+    results = []
+    for fx in fixtures:
+        fid = fx["id"]
+        fx_out = out_root / fid
+        fx_out.mkdir(parents=True, exist_ok=True)
+        classes = fx_out / "classes"
+        main_class = fx["main"]
+        timeout = int(fx.get("timeoutSeconds", 60))
+        print("[%s] compiling" % fid, flush=True)
+        ok, err = compile_fixture(fx["_dir"], classes, fx_out / "javac.log")
+        if not ok:
+            results.append(record(fid, "harness-error", {}, err))
+            print("  harness-error: %s" % err, flush=True)
+            continue
+        plain_jar = fx_out / "plain.jar"
+        ok, err = make_jar(classes, plain_jar, main_class, fx_out / "jar.log")
+        if not ok:
+            results.append(record(fid, "harness-error", {}, err))
+            print("  harness-error: %s" % err, flush=True)
+            continue
+
+        plain_dir = fx_out / "run-plain"
+        plain_dir.mkdir(exist_ok=True)
+        pcode, pout, pto = run_jar(plain_jar, main_class, fx.get("args", []),
+                                   fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log")
+        oracle = normalize(pout)
+        (fx_out / "plain.normalized.txt").write_text(oracle, encoding="utf-8")
+        if pto:
+            results.append(record(fid, "timeout", {"plain": {"exitCode": None}},
+                                  "plain oracle timed out"))
+            print("  plain TIMEOUT - fixture is not a usable oracle", flush=True)
+            continue
+        if pcode != 0:
+            # A fixture may deliberately exit non-zero; the comparison is still on the output.
+            print("  note: plain exited %s" % pcode, flush=True)
+
+        per_mode = {"plain": {"exitCode": pcode, "timedOut": False}}
+        worst = "match"
+        for mode in modes:
+            identities = selection_for(fx, mode)
+            expect = (fx.get("expect") or {}).get(mode, "match" if identities else "skip")
+            if not identities:
+                per_mode[mode] = {"status": "skip", "reason": "no selection for this backend"}
+                if expect != "skip":
+                    worst = worse(worst, "mismatch")
+                    per_mode[mode]["status"] = "mismatch"
+                    per_mode[mode]["reason"] = "fixture declares no selection but expects " + expect
+                print("  %-9s skip" % mode, flush=True)
+                continue
+
+            sel = fx_out / ("%s-select.txt" % mode)
+            write_selection(sel, identities)
+            marker = None
+            marker_ids = None
+            if mode == "vm-native":
+                marker_ids = fx.get("nativeRuntimeSelect") or fx.get("nativeSelect")
+                if marker_ids:
+                    marker = fx_out / ("%s-marker.txt" % mode)
+                    write_selection(marker, marker_ids)
+                else:
+                    per_mode[mode] = {"status": "convert-failed",
+                                      "reason": "vm-native needs --select to start the native pass; "
+                                                "fixture declares no nativeRuntimeSelect or nativeSelect"}
+                    worst = worse(worst, "convert-failed")
+                    print("  %-9s CONVERT-FAILED (no marker selection)" % mode, flush=True)
+                    continue
+            variant_jar = fx_out / ("%s.jar" % mode)
+            work = fx_out / ("%s-work" % mode)
+            work.mkdir(exist_ok=True)
+            ok, cerr, cout = convert(mode, plain_jar, variant_jar, work, sel, args.vm_seed,
+                                     fx_out / ("%s-convert.log" % mode), marker)
+            if ok is True:
+                cov = coverage(mode, cout, identities, work, marker_ids)
+                per_mode[mode] = {"coverage": cov}
+                if expect == "reject":
+                    per_mode[mode].update({"status": "convert-rejected", "exitCode": 0,
+                                           "reason": "conversion was expected to be rejected but succeeded"})
+                    worst = worse(worst, "convert-rejected")
+                    print("  %-9s UNEXPECTED-ACCEPT" % mode, flush=True)
+                    continue
+                if not cov["complete"]:
+                    per_mode[mode].update({
+                        "status": "incomplete-selection",
+                        "reason": "; ".join(cov["problems"]),
+                        "skipped": cov["skipped"]})
+                    worst = worse(worst, "incomplete-selection")
+                    print("  %-9s INCOMPLETE %s" % (mode, "; ".join(cov["problems"])), flush=True)
+                    continue
+                rdir = fx_out / ("run-" + mode)
+                rdir.mkdir(exist_ok=True)
+                code, out, timed_out = run_jar(variant_jar, main_class, fx.get("args", []),
+                                               fx.get("jvmArgs", []), rdir, timeout,
+                                               fx_out / ("run-%s.log" % mode))
+                got = normalize(out)
+                (fx_out / (mode + ".normalized.txt")).write_text(got, encoding="utf-8")
+                crashed = code is not None and code != 0 and (
+                    "SIGSEGV" in out or "EXCEPTION_ACCESS_VIOLATION" in out
+                    or "Internal Error" in out or code < 0
+                    or any(list(rdir.glob(m + "*")) for m in CRASH_MARKERS))
+                if timed_out:
+                    status = "timeout"
+                elif got == oracle and code == pcode:
+                    status = "match"
+                elif crashed:
+                    status = "run-crashed"
+                elif code != pcode:
+                    status = "run-failed"
+                else:
+                    status = "mismatch"
+                per_mode[mode].update({"status": status, "exitCode": code,
+                                       "plainExitCode": pcode, "timedOut": timed_out})
+                if status != "match":
+                    per_mode[mode]["diff"] = unified_diff(oracle, got, mode)
+                    worst = worse(worst, status)
+                print("  %-9s %s" % (mode, status), flush=True)
+            elif ok == "timeout":
+                per_mode[mode] = {"status": "timeout", "reason": "conversion timed out"}
+                worst = worse(worst, "timeout")
+                print("  %-9s convert TIMEOUT" % mode, flush=True)
+            else:
+                if expect == "reject":
+                    per_mode[mode] = {"status": "reject", "reason": "rejected as expected: " + str(cerr)}
+                    print("  %-9s reject (expected)" % mode, flush=True)
+                else:
+                    per_mode[mode] = {"status": "convert-failed", "reason": str(cerr),
+                                      "log": "%s-convert.log" % mode}
+                    worst = worse(worst, "convert-failed")
+                    print("  %-9s CONVERT-FAILED %s" % (mode, cerr), flush=True)
+
+        results.append({"id": fid, "title": fx.get("title", ""), "status": worst,
+                        "audit": fx.get("audit", ""), "modes": per_mode,
+                        "oracleExitCode": pcode})
+        if not args.keep:
+            shutil.rmtree(fx_out / "classes", ignore_errors=True)
+            for mode in modes:
+                shutil.rmtree(fx_out / ("%s-work" % mode), ignore_errors=True)
+
+    counts = {}
+    for r in results:
+        counts[r["status"]] = counts.get(r["status"], 0) + 1
+    report = {
+        "generatedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "javaVersion": version_out.strip(),
+        "toolJar": str(TOOL_JAR),
+        "toolJarSha256": sha256(TOOL_JAR),
+        "vmSeed": args.vm_seed,
+        "modes": modes,
+        "facets": {"FACET_CC": os.environ.get("FACET_CC", "")},
+        "counts": counts,
+        "fixtures": results,
+    }
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    print("\n=== differential summary ===")
+    for r in results:
+        print("%-26s %s" % (r["id"], r["status"]))
+    print("totals: " + ", ".join("%s=%d" % (k, counts[k]) for k in STATUS_ORDER if k in counts))
+    print("report: " + str(report_path))
+    bad = [r["id"] for r in results
+           if r["status"] not in ("match", "skip", "reject")]
+    return 1 if bad else 0
+
+
+def record(fid, status, modes, reason):
+    return {"id": fid, "title": "", "status": status, "audit": "",
+            "modes": modes or {"harness": {"status": status, "reason": reason}}}
+
+
+def worse(a, b):
+    return a if STATUS_ORDER.index(a) >= STATUS_ORDER.index(b) else b
+
+
+def unified_diff(oracle, got, mode):
+    import difflib
+    return "".join(difflib.unified_diff(oracle.splitlines(True), got.splitlines(True),
+                                        "plain", mode, n=1))
+
+
+def sha256(path):
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
