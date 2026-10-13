@@ -1,0 +1,15 @@
+Exception in thread "main" java.lang.UnsatisfiedLinkError: facet-native: java.lang.UnsatisfiedLinkError: D:\Allenpixel ClientCenter\IdeaProjects\LiraObfuscator\.tools\temp\fnj3064642043627055958.dll: 存取被拒。
+	at net.allenpixel.nativeloader.NativeLoader.load0(NativeLoader.java:53)
+	at net.allenpixel.nativeloader.NativeLoader.<clinit>(NativeLoader.java:18)
+	at fqL9w.e6WKX.zjmm.<clinit>(Unknown Source)
+	at benchpayload.Kernel.tiny(Kernel.java)
+	at bench.ProtectionBenchmark.setup(ProtectionBenchmark.java:42)
+	at bench.Verify.main(Verify.java:10)
+Caused by: java.lang.UnsatisfiedLinkError: D:\Allenpixel ClientCenter\IdeaProjects\LiraObfuscator\.tools\temp\fnj3064642043627055958.dll: 存取被拒。
+	at java.lang.ClassLoader$NativeLibrary.load(Native Method)
+	at java.lang.ClassLoader.loadLibrary0(ClassLoader.java:1934)
+	at java.lang.ClassLoader.loadLibrary(ClassLoader.java:1817)
+	at java.lang.Runtime.load0(Runtime.java:782)
+	at java.lang.System.load(System.java:1100)
+	at net.allenpixel.nativeloader.NativeLoader.load0(NativeLoader.java:47)
+	... 5 more

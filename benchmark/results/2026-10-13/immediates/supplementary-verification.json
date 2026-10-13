@@ -1,0 +1,55 @@
+{
+  "encoding": "typed-binary-utf16",
+  "verifierSourceSha256": "A308BB8ADBA9F98B21E9964BB432E85B708F0F771631377A6EFF3B0772EFCC0C",
+  "originalHarnessSha256": "A5E6C88742CD1A2DDAD335384720D3D11C7609AE6C8834ECB10D6001B1B7A182",
+  "results": [
+    {
+      "runtime": "17",
+      "mode": "plain",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    },
+    {
+      "runtime": "17",
+      "mode": "native",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    },
+    {
+      "runtime": "17",
+      "mode": "vm",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    },
+    {
+      "runtime": "17",
+      "mode": "vm-nofold",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    },
+    {
+      "runtime": "8",
+      "mode": "plain",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    },
+    {
+      "runtime": "8",
+      "mode": "native",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    },
+    {
+      "runtime": "8",
+      "mode": "vm",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    },
+    {
+      "runtime": "8",
+      "mode": "vm-nofold",
+      "exitCode": 0,
+      "result": "VERIFY cases=1024 sha256=a39a1865b8aa63d5384a45ea12ed6eae9f928ccd13f12060c6ede16bb21f7f88"
+    }
+  ]
+}

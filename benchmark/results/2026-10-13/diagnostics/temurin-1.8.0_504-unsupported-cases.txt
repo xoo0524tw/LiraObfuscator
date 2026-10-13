@@ -1,0 +1,4 @@
+invoke: java.lang.UnsupportedOperationException: MethodHandle.invoke cannot be invoked reflectively
+strings: java.lang.UnsupportedOperationException: MethodHandle.invoke cannot be invoked reflectively
+authorization: java.lang.UnsupportedOperationException: MethodHandle.invoke cannot be invoked reflectively
+UNSUPPORTED_CASES=3

@@ -1,0 +1,1 @@
+{"workload":"authorization","counterEnabledBefore":true,"operations":50000,"bytesPerOp":1760.00096,"gcCollections":1,"checksum":25000}

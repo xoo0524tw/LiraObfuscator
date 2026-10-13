@@ -1,0 +1,43 @@
+{
+  "encoding": "typed-binary-utf16",
+  "verifierSourceSha256": "0ABBF8491F2F7AE1E36545A9E7DFD32BA9C48201A73736B83EFB73CB673297D4",
+  "originalHarnessSha256": "22EBCE8F1E9A94D0CBDD40E911C8AE5A0B52E36AD295A07359A261757FC97A92",
+  "results": [
+    {
+      "runtime": "17",
+      "mode": "plain",
+      "exitCode": 0,
+      "result": "VERIFY cases=4096 sha256=6b1fb13d6cc2197501f6e021fb7c2d3ef8ab39214ed010f76282553a33eb42d4"
+    },
+    {
+      "runtime": "17",
+      "mode": "vm",
+      "exitCode": 0,
+      "result": "VERIFY cases=4096 sha256=6b1fb13d6cc2197501f6e021fb7c2d3ef8ab39214ed010f76282553a33eb42d4"
+    },
+    {
+      "runtime": "17",
+      "mode": "vm-native",
+      "exitCode": 0,
+      "result": "VERIFY cases=4096 sha256=6b1fb13d6cc2197501f6e021fb7c2d3ef8ab39214ed010f76282553a33eb42d4"
+    },
+    {
+      "runtime": "8",
+      "mode": "plain",
+      "exitCode": 0,
+      "result": "VERIFY cases=4096 sha256=6b1fb13d6cc2197501f6e021fb7c2d3ef8ab39214ed010f76282553a33eb42d4"
+    },
+    {
+      "runtime": "8",
+      "mode": "vm",
+      "exitCode": 0,
+      "result": "VERIFY cases=4096 sha256=6b1fb13d6cc2197501f6e021fb7c2d3ef8ab39214ed010f76282553a33eb42d4"
+    },
+    {
+      "runtime": "8",
+      "mode": "vm-native",
+      "exitCode": 0,
+      "result": "VERIFY cases=4096 sha256=6b1fb13d6cc2197501f6e021fb7c2d3ef8ab39214ed010f76282553a33eb42d4"
+    }
+  ]
+}

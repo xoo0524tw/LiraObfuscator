@@ -1,0 +1,1 @@
+{"workload":"invoke","counterEnabledBefore":true,"operations":50000,"bytesPerOp":376.00256,"gcCollections":0,"checksum":8477520288167822412}

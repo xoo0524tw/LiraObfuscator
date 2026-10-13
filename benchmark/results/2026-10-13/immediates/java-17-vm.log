@@ -1,0 +1,169 @@
+# JMH version: 1.37
+# VM version: JDK 17.0.20.1, OpenJDK 64-Bit Server VM, 17.0.20.1+1
+# VM invoker: C:\Users\USER\.jdks\temurin-17.0.20.1\bin\java.exe
+# VM options: -Xms256m -Xmx256m -XX:+UseSerialGC -Dfile.encoding=UTF-8
+# Blackhole mode: compiler (auto-detected, use -Djmh.blackhole.autoDetect=false to disable)
+# Warmup: 5 iterations, 1 s each
+# Measurement: 5 iterations, 1 s each
+# Timeout: 10 min per iteration
+# Threads: 1 thread, will synchronize iterations
+# Benchmark mode: Average time, time/op
+# Benchmark: bench.ImmediateBenchmark.immediates
+
+# Run progress: 0.00% complete, ETA 00:00:30
+# Fork: 1 of 3
+# Warmup Iteration   1: 2562.396 ns/op
+# Warmup Iteration   2: 2477.736 ns/op
+# Warmup Iteration   3: 2789.470 ns/op
+# Warmup Iteration   4: 3822.565 ns/op
+# Warmup Iteration   5: 3967.689 ns/op
+Iteration   1: 3907.229 ns/op
+                 gc.alloc.rate:      50.762 MB/sec
+                 gc.alloc.rate.norm: 208.023 B/op
+                 gc.count:           ≈ 0 counts
+
+Iteration   2: 3731.497 ns/op
+                 gc.alloc.rate:      53.149 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            3.000 ms
+
+Iteration   3: 4036.353 ns/op
+                 gc.alloc.rate:      49.135 MB/sec
+                 gc.alloc.rate.norm: 208.023 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   4: 3723.872 ns/op
+                 gc.alloc.rate:      53.262 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            3.000 ms
+
+Iteration   5: 4140.087 ns/op
+                 gc.alloc.rate:      47.907 MB/sec
+                 gc.alloc.rate.norm: 208.024 B/op
+                 gc.count:           ≈ 0 counts
+
+
+# Run progress: 33.33% complete, ETA 00:00:20
+# Fork: 2 of 3
+# Warmup Iteration   1: 2572.705 ns/op
+# Warmup Iteration   2: 2534.685 ns/op
+# Warmup Iteration   3: 2764.433 ns/op
+# Warmup Iteration   4: 4087.805 ns/op
+# Warmup Iteration   5: 3804.276 ns/op
+Iteration   1: 3688.530 ns/op
+                 gc.alloc.rate:      53.768 MB/sec
+                 gc.alloc.rate.norm: 208.021 B/op
+                 gc.count:           ≈ 0 counts
+
+Iteration   2: 3712.296 ns/op
+                 gc.alloc.rate:      53.425 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            3.000 ms
+
+Iteration   3: 4000.068 ns/op
+                 gc.alloc.rate:      49.581 MB/sec
+                 gc.alloc.rate.norm: 208.024 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   4: 3903.705 ns/op
+                 gc.alloc.rate:      50.808 MB/sec
+                 gc.alloc.rate.norm: 208.023 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            3.000 ms
+
+Iteration   5: 3719.675 ns/op
+                 gc.alloc.rate:      53.321 MB/sec
+                 gc.alloc.rate.norm: 208.021 B/op
+                 gc.count:           ≈ 0 counts
+
+
+# Run progress: 66.67% complete, ETA 00:00:10
+# Fork: 3 of 3
+# Warmup Iteration   1: 2571.352 ns/op
+# Warmup Iteration   2: 2539.888 ns/op
+# Warmup Iteration   3: 2755.481 ns/op
+# Warmup Iteration   4: 3910.495 ns/op
+# Warmup Iteration   5: 3728.448 ns/op
+Iteration   1: 3782.879 ns/op
+                 gc.alloc.rate:      52.425 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           ≈ 0 counts
+
+Iteration   2: 3759.346 ns/op
+                 gc.alloc.rate:      52.759 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            3.000 ms
+
+Iteration   3: 3730.584 ns/op
+                 gc.alloc.rate:      53.163 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   4: 3710.563 ns/op
+                 gc.alloc.rate:      53.452 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           1.000 counts
+                 gc.time:            2.000 ms
+
+Iteration   5: 3821.755 ns/op
+                 gc.alloc.rate:      51.894 MB/sec
+                 gc.alloc.rate.norm: 208.022 B/op
+                 gc.count:           ≈ 0 counts
+
+
+
+Result "bench.ImmediateBenchmark.immediates":
+  3824.562 ±(99.9%) 150.389 ns/op [Average]
+  (min, avg, max) = (3688.530, 3824.562, 4140.087), stdev = 140.674
+  CI (99.9%): [3674.174, 3974.951] (assumes normal distribution)
+
+Secondary result "bench.ImmediateBenchmark.immediates:gc.alloc.rate":
+  51.921 ±(99.9%) 1.973 MB/sec [Average]
+  (min, avg, max) = (47.907, 51.921, 53.768), stdev = 1.846
+  CI (99.9%): [49.947, 53.894] (assumes normal distribution)
+
+Secondary result "bench.ImmediateBenchmark.immediates:gc.alloc.rate.norm":
+  208.022 ±(99.9%) 0.001 B/op [Average]
+  (min, avg, max) = (208.021, 208.022, 208.024), stdev = 0.001
+  CI (99.9%): [208.021, 208.023] (assumes normal distribution)
+
+Secondary result "bench.ImmediateBenchmark.immediates:gc.count":
+  9.000 ±(99.9%) 0.001 counts [Sum]
+  (min, avg, max) = (≈ 0, 0.600, 1.000), stdev = 0.507
+  CI (99.9%): [9.000, 9.000] (assumes normal distribution)
+
+Secondary result "bench.ImmediateBenchmark.immediates:gc.time":
+  23.000 ±(99.9%) 0.001 ms [Sum]
+  (min, avg, max) = (≈ 0, 1.533, 3.000), stdev = 1.356
+  CI (99.9%): [23.000, 23.000] (assumes normal distribution)
+
+
+# Run complete. Total time: 00:00:31
+
+REMEMBER: The numbers below are just data. To gain reusable insights, you need to follow up on
+why the numbers are the way they are. Use profilers (see -prof, -lprof), design factorial
+experiments, perform baseline and negative tests that provide experimental control, make sure
+the benchmarking environment is safe on JVM/OS/HW level, ask for reviews from the domain experts.
+Do not assume the numbers tell you what you want them to tell.
+
+NOTE: Current JVM experimentally supports Compiler Blackholes, and they are in use. Please exercise
+extra caution when trusting the results, look into the generated code to check the benchmark still
+works, and factor in a small probability of new VM bugs. Additionally, while comparisons between
+different JVMs are already problematic, the performance difference caused by different Blackhole
+modes can be very significant. Please make sure you use the consistent Blackhole mode for comparisons.
+
+Benchmark                                         Mode  Cnt     Score     Error   Units
+ImmediateBenchmark.immediates                     avgt   15  3824.562 ± 150.389   ns/op
+ImmediateBenchmark.immediates:gc.alloc.rate       avgt   15    51.921 ±   1.973  MB/sec
+ImmediateBenchmark.immediates:gc.alloc.rate.norm  avgt   15   208.022 ±   0.001    B/op
+ImmediateBenchmark.immediates:gc.count            avgt   15     9.000            counts
+ImmediateBenchmark.immediates:gc.time             avgt   15    23.000                ms
+
+Benchmark result is saved to D:\Allenpixel ClientCenter\IdeaProjects\LiraObfuscator\benchmark\build\results\2026-10-13-immediates-long\java-17-vm.json

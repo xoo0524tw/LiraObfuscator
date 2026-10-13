@@ -1,0 +1,562 @@
+[
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 232.00096,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 25000,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 232.00096,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 25000,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 48.50096,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 224.00224,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 176.00224,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 376.00224,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 240.00224,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 528.00224,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 1760.00224,
+    "gcCollections": 1,
+    "checksum": 25000,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 202.99984,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 224.00224,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 176.00224,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 376.00224,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 240.00224,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 528.00224,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 1760.00224,
+    "gcCollections": 1,
+    "checksum": 25000,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 168.00224,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 184.00096,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 25000,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 184.00096,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "gcCollections": 0,
+    "checksum": 25000,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 36.50096,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 224.00256,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 176.00096,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 376.00256,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 240.00096,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 480.00256,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 1760.00096,
+    "gcCollections": 1,
+    "checksum": 25000,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 204.50256,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "tiny",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 224.00256,
+    "gcCollections": 0,
+    "checksum": -7010486898595004659,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "loop",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 176.00096,
+    "gcCollections": 0,
+    "checksum": 1138981823133117377,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "invoke",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 376.00256,
+    "gcCollections": 0,
+    "checksum": 8477520288167822412,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "array",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 240.00096,
+    "gcCollections": 0,
+    "checksum": 749273690071,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "strings",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 480.00256,
+    "gcCollections": 0,
+    "checksum": 0,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "authorization",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 1760.00096,
+    "gcCollections": 1,
+    "checksum": 25000,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "exceptions",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 204.50256,
+    "gcCollections": 0,
+    "checksum": 1156634060,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  }
+]

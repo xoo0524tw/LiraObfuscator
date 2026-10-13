@@ -1,0 +1,18 @@
+[
+  {
+    "runtime": "17",
+    "mode": "vm-native",
+    "stage": "preflight",
+    "exitCode": 1,
+    "log": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\results\\2026-10-12-full\\java-17-vm-native-verify.txt",
+    "error": "Exception in thread \"main\" java.lang.UnsatisfiedLinkError: facet-native: java.lang.UnsatisfiedLinkError: D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\.tools\\temp\\fnj7421368359484952243.dll: 存取被拒。\r\n\tat net.allenpixel.nativeloader.NativeLoader.load0(NativeLoader.java:53)\r\n\tat net.allenpixel.nativeloader.NativeLoader.<clinit>(NativeLoader.java:18)\r\n\tat fqL9w.e6WKX.zjmm.<clinit>(Unknown Source)\r\n\tat benchpayload.Kernel.tiny(Kernel.java)\r\n\tat bench.ProtectionBenchmark.setup(ProtectionBenchmark.java:42)\r\n\tat bench.Verify.main(Verify.java:10)\r\nCaused by: java.lang.UnsatisfiedLinkError: D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\.tools\\temp\\fnj7421368359484952243.dll: 存取被拒。\r\n\tat java.base/jdk.internal.loader.NativeLibraries.load(Native Method)\r\n\tat java.base/jdk.internal.loader.NativeLibraries$NativeLibraryImpl.open(NativeLibraries.java:388)\r\n\tat java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:232)\r\n\tat java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:174)\r\n\tat java.base/java.lang.ClassLoader.loadLibrary(ClassLoader.java:2394)\r\n\tat java.base/java.lang.Runtime.load0(Runtime.java:755)\r\n\tat java.base/java.lang.System.load(System.java:1970)\r\n\tat net.allenpixel.nativeloader.NativeLoader.load0(NativeLoader.java:47)\r\n\t... 5 more\r\n"
+  },
+  {
+    "runtime": "8",
+    "mode": "vm-native",
+    "stage": "preflight",
+    "exitCode": 1,
+    "log": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\results\\2026-10-12-full\\java-8-vm-native-verify.txt",
+    "error": "Exception in thread \"main\" java.lang.UnsatisfiedLinkError: facet-native: java.lang.UnsatisfiedLinkError: D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\.tools\\temp\\fnj3064642043627055958.dll: 存取被拒。\r\n\tat net.allenpixel.nativeloader.NativeLoader.load0(NativeLoader.java:53)\r\n\tat net.allenpixel.nativeloader.NativeLoader.<clinit>(NativeLoader.java:18)\r\n\tat fqL9w.e6WKX.zjmm.<clinit>(Unknown Source)\r\n\tat benchpayload.Kernel.tiny(Kernel.java)\r\n\tat bench.ProtectionBenchmark.setup(ProtectionBenchmark.java:42)\r\n\tat bench.Verify.main(Verify.java:10)\r\nCaused by: java.lang.UnsatisfiedLinkError: D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\.tools\\temp\\fnj3064642043627055958.dll: 存取被拒。\r\n\tat java.lang.ClassLoader$NativeLibrary.load(Native Method)\r\n\tat java.lang.ClassLoader.loadLibrary0(ClassLoader.java:1934)\r\n\tat java.lang.ClassLoader.loadLibrary(ClassLoader.java:1817)\r\n\tat java.lang.Runtime.load0(Runtime.java:782)\r\n\tat java.lang.System.load(System.java:1100)\r\n\tat net.allenpixel.nativeloader.NativeLoader.load0(NativeLoader.java:47)\r\n\t... 5 more\r\n"
+  }
+]
