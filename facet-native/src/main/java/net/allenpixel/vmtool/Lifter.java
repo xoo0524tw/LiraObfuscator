@@ -37,6 +37,7 @@ public final class Lifter {
     private final VmMethod out = new VmMethod();
     private final boolean isStatic;
     private final int maxLocals;
+    private final java.util.Random random;
 
     private final int[] localWReg;      // per slot: primitive register (raw bits), -1 unused
     private final int[] localRReg;      // per slot: reference register, -1 unused
@@ -64,10 +65,15 @@ public final class Lifter {
     public static boolean FOLD_IMMEDIATES = true;  // set by VmRewriter from the CLI flags
 
     public static VmMethod lift(ClassFile cf, ClassFile.Member m) {
-        return new Lifter(cf, m).run();
+        return lift(cf, m, new java.util.Random());
     }
 
-    private Lifter(ClassFile cf, ClassFile.Member m) {
+    public static VmMethod lift(ClassFile cf, ClassFile.Member m, java.util.Random random) {
+        return new Lifter(cf, m, random).run();
+    }
+
+    private Lifter(ClassFile cf, ClassFile.Member m, java.util.Random random) {
+        this.random = random;
         this.cf = cf;
         this.code = m.code;
         this.isStatic = (m.access & ClassFile.ACC_STATIC) != 0;
@@ -92,9 +98,8 @@ public final class Lifter {
         shapePass();
         // Per-method register-number mutation: shifting the temp bases changes every
         // register index the program references, breaking cross-method pattern correlation.
-        java.util.Random rnd = new java.util.Random();
-        wTempBase = nPrimLocals + rnd.nextInt(8);
-        rTempBase = nRefLocals + rnd.nextInt(8);
+        wTempBase = nPrimLocals + random.nextInt(8);
+        rTempBase = nRefLocals + random.nextInt(8);
         excReg = rTempBase + maxDepth;
         vpcTable = new int[bc.insns.size()];
         Arrays.fill(vpcTable, -1);
@@ -1199,7 +1204,7 @@ public final class Lifter {
             if (target == null) throw new LiftFail("switch target is not a block start");
             spec[slot] = target;
         }
-        if (SHUFFLE_BLOCKS && blockVpc.size() > 1) shuffleRanges(new java.util.Random());
+        if (SHUFFLE_BLOCKS && blockVpc.size() > 1) shuffleRanges(random);
         int[] program = new int[outWords.size()];
         for (int i = 0; i < program.length; i++) program[i] = outWords.get(i);
         out.program = program;
