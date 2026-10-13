@@ -1,0 +1,7 @@
+benchpayload/Kernel#tiny#(JI)J
+benchpayload/Kernel#loop#(JI)J
+benchpayload/Kernel#invoke#(JJ)J
+benchpayload/Kernel#array#([II)J
+benchpayload/Kernel#strings#(Ljava/lang/String;I)Ljava/lang/String;
+benchpayload/Kernel#authorization#(Ljava/lang/String;JI)Z
+benchpayload/Kernel#exceptions#(II)I
