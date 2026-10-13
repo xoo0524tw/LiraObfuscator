@@ -1,0 +1,36 @@
+{
+  "originalResults": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\results\\2026-10-12-full",
+  "startedAt": "2026-10-13T00:20:55.2325432+08:00",
+  "forks": 3,
+  "warmupIterations": 5,
+  "measurementIterations": 5,
+  "iterationTime": "1s",
+  "include": "bench.ProtectionBenchmark.loop",
+  "java": "C:\\Users\\USER\\.jdks\\temurin-17.0.20.1\\bin\\java.exe",
+  "artifacts": [
+    {
+      "sha256": "B8FB48B2C3F72CA0067A96B4FE04C8132204D19018A6588879D83B7CF2DB1A1E",
+      "file": "harness.jar"
+    },
+    {
+      "sha256": "E3AE09102970E7E959D7B5488AEF3EF41BF94D599946572604E4F1E04E36E12F",
+      "file": "native.jar"
+    },
+    {
+      "sha256": "52B6F21D75AA961F4156DB9CC2031DFABE631CA3DCEA4DF7F2016DF3AA4F76F5",
+      "file": "plain.jar"
+    },
+    {
+      "sha256": "777CBD41D1C9805C2F40A6E17853E1F2A96C3340F8D1C4AD55A65A3C8CAEA5CE",
+      "file": "vm-native.jar"
+    },
+    {
+      "sha256": "55C84C1AF09701B5CE16CFDC3CB3794372F8E556FF22D32647F39BCB32AE3D54",
+      "file": "vm-nofold.jar"
+    },
+    {
+      "sha256": "C527B3A76D60081A7FC21463E751C7F3E448F441C0ED8780B4D35598D1661ABE",
+      "file": "vm.jar"
+    }
+  ]
+}

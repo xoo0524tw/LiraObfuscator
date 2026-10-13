@@ -1,0 +1,74 @@
+[
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "checksum": 1649876200,
+    "runtime": "17",
+    "mode": "plain"
+  },
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "checksum": 1649876200,
+    "runtime": "17",
+    "mode": "native"
+  },
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 208.00224,
+    "checksum": 1649876200,
+    "runtime": "17",
+    "mode": "vm"
+  },
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 208.00224,
+    "checksum": 1649876200,
+    "runtime": "17",
+    "mode": "vm-nofold"
+  },
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "checksum": 1649876200,
+    "runtime": "8",
+    "mode": "plain"
+  },
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 0.00096,
+    "checksum": 1649876200,
+    "runtime": "8",
+    "mode": "native"
+  },
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 208.00256,
+    "checksum": 1649876200,
+    "runtime": "8",
+    "mode": "vm"
+  },
+  {
+    "workload": "immediates",
+    "counterEnabledBefore": true,
+    "operations": 50000,
+    "bytesPerOp": 208.00256,
+    "checksum": 1649876200,
+    "runtime": "8",
+    "mode": "vm-nofold"
+  }
+]

@@ -1,0 +1,1 @@
+{"workload":"strings","counterEnabledBefore":true,"operations":50000,"bytesPerOp":184.00096,"gcCollections":0,"checksum":0}

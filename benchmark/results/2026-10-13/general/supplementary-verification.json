@@ -1,0 +1,55 @@
+{
+  "encoding": "typed-binary-utf16",
+  "verifierSourceSha256": "95928279026672AD5FBD17747A55F4BC18293F37A3FCA8C662E69C9826190A9F",
+  "originalHarnessSha256": "B8FB48B2C3F72CA0067A96B4FE04C8132204D19018A6588879D83B7CF2DB1A1E",
+  "results": [
+    {
+      "runtime": "17",
+      "mode": "plain",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    },
+    {
+      "runtime": "17",
+      "mode": "native",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    },
+    {
+      "runtime": "17",
+      "mode": "vm",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    },
+    {
+      "runtime": "17",
+      "mode": "vm-nofold",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    },
+    {
+      "runtime": "8",
+      "mode": "plain",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    },
+    {
+      "runtime": "8",
+      "mode": "native",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    },
+    {
+      "runtime": "8",
+      "mode": "vm",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    },
+    {
+      "runtime": "8",
+      "mode": "vm-nofold",
+      "exitCode": 0,
+      "result": "VERIFY cases=7168 authTrue=512 sha256=110f6ee277a3c6d76ff2a55c21cbc7afa65d8f930f5769d30af821f9d53ce14f"
+    }
+  ]
+}

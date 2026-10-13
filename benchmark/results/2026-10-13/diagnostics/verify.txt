@@ -1,0 +1,6 @@
+Exception in thread "main" java.lang.UnsupportedOperationException: MethodHandle.invoke cannot be invoked reflectively
+	at java.base/java.lang.invoke.MethodHandle.invoke(Native Method)
+	at fqL9w.e6WKX.QyZ.run(Native Method)
+	at benchpayload.Kernel.invoke(Kernel.java)
+	at bench.ProtectionBenchmark.setup(ProtectionBenchmark.java:43)
+	at bench.Verify.main(Verify.java:10)

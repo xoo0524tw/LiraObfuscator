@@ -1,0 +1,1 @@
+{"workload":"immediates","counterEnabledBefore":true,"operations":50000,"bytesPerOp":208.00256,"checksum":1649876200}

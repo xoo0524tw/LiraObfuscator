@@ -1,0 +1,369 @@
+{
+  "startedAt": "2026-10-13T00:32:57.9104863+08:00",
+  "gitCommit": "d0667cd9c80cb8c3dd6a092f1f04e44d94937b8f",
+  "gitDiff": "diff --git a/.gitignore b/.gitignore\r\nindex b01e44d..d6d2a65 100644\r\n--- a/.gitignore\r\n+++ b/.gitignore\r\n@@ -1,4 +1,6 @@\r\n .gradle/\r\n+.tools/\r\n+__pycache__/\r\n build/\r\n out/\r\n .idea/*\r\ndiff --git a/docs/dev-guide.md b/docs/dev-guide.md\r\nindex f2cd7f6..3521892 100644\r\n--- a/docs/dev-guide.md\r\n+++ b/docs/dev-guide.md\r\n@@ -63,6 +63,11 @@ java -jar build/libs/facet.jar -l build/smoke/run.log -tl build/smoke/trim.log b\r\n \r\n ## facet-native(JNIC 式原生轉換)與 facet-vm(VMP 式虛擬化)使用方式\r\n \r\n+Windows 的可重跑環境與正式效能測試見 [benchmark/README.md](../benchmark/README.md)。執行\r\n+`./scripts/setup-env.ps1` 可偵測本機 JDK 17、安裝經 SHA-256 驗證的 Zig 0.15.2，並建置 JMH。\r\n+新 PowerShell 工作階段用 `. ./scripts/environment.ps1` 啟用環境；`Invoke-FacetGradle` 使用 Gradle 8.14.5。\r\n+`./scripts/run-benchmarks.ps1 -Profile Full` 會測量五種模式，保留原始結果與配置量。\r\n+\r\n `facet-native` 是 Gradle 子專案,吃 Facet 的輸出 jar,提供兩條強保護後處理:**native 化**(JNIC 式)\r\n 與**虛擬化**(VMP 式暫存器機)。單一入口 `net.allenpixel.nativetool.Main`,可在同一次呼叫依序跑\r\n vm → native 兩個 pass:\r\ndiff --git a/facet-native/build.gradle b/facet-native/build.gradle\r\nindex ea4f64c..7938e72 100644\r\n--- a/facet-native/build.gradle\r\n+++ b/facet-native/build.gradle\r\n@@ -45,3 +45,10 @@ application {\r\n tasks.withType(JavaCompile).configureEach {\r\n     options.encoding = 'UTF-8'\r\n }\r\n+\r\n+tasks.register('verifyRuntimeSelection', JavaExec) {\r\n+    dependsOn testClasses\r\n+    classpath = sourceSets.test.runtimeClasspath\r\n+    mainClass = 'net.allenpixel.nativetool.RuntimeSelectionCheck'\r\n+}\r\n+tasks.named('check') { dependsOn 'verifyRuntimeSelection' }\r\ndiff --git a/facet-native/src/main/java/net/allenpixel/nativetool/rewrite/JarRewriter.java b/facet-native/src/main/java/net/allenpixel/nativetool/rewrite/JarRewriter.java\r\nindex 76078b6..19192b9 100644\r\n--- a/facet-native/src/main/java/net/allenpixel/nativetool/rewrite/JarRewriter.java\r\n+++ b/facet-native/src/main/java/net/allenpixel/nativetool/rewrite/JarRewriter.java\r\n@@ -120,6 +120,10 @@ public final class JarRewriter {\r\n         if (skipClasses.contains(name) && !autoAllClasses.contains(name)) return null;\r\n         boolean auto = autoAllClasses.contains(name);\r\n         if (!auto && selected.stream().noneMatch(s -> s.startsWith(name + \"#\"))) return null;\r\n+        // Runtime auto-selection also contains Pool, a Java interface. Interfaces\r\n+        // have no eligible native bodies; preserve them while retaining explicit\r\n+        // selection diagnostics instead of aborting the whole runtime conversion.\r\n+        if (cf.isInterface() && auto && selected.stream().noneMatch(s -> s.startsWith(name + \"#\"))) return null;\r\n         if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new IllegalArgumentException(\"Unsupported native owner: \" + name);\r\n         Serializer ser = new Serializer(conv, cf.cp.size());\r\n         CEmitter.ClassRec rec = new CEmitter.ClassRec();\r\ndiff --git a/facet-native/src/main/java/net/allenpixel/vmtool/Lifter.java b/facet-native/src/main/java/net/allenpixel/vmtool/Lifter.java\r\nindex cf17dae..663ad3c 100644\r\n--- a/facet-native/src/main/java/net/allenpixel/vmtool/Lifter.java\r\n+++ b/facet-native/src/main/java/net/allenpixel/vmtool/Lifter.java\r\n@@ -37,6 +37,7 @@ public final class Lifter {\r\n     private final VmMethod out = new VmMethod();\r\n     private final boolean isStatic;\r\n     private final int maxLocals;\r\n+    private final java.util.Random random;\r\n \r\n     private final int[] localWReg;      // per slot: primitive register (raw bits), -1 unused\r\n     private final int[] localRReg;      // per slot: reference register, -1 unused\r\n@@ -64,10 +65,15 @@ public final class Lifter {\r\n     public static boolean FOLD_IMMEDIATES = true;  // set by VmRewriter from the CLI flags\r\n \r\n     public static VmMethod lift(ClassFile cf, ClassFile.Member m) {\r\n-        return new Lifter(cf, m).run();\r\n+        return lift(cf, m, new java.util.Random());\r\n     }\r\n \r\n-    private Lifter(ClassFile cf, ClassFile.Member m) {\r\n+    public static VmMethod lift(ClassFile cf, ClassFile.Member m, java.util.Random random) {\r\n+        return new Lifter(cf, m, random).run();\r\n+    }\r\n+\r\n+    private Lifter(ClassFile cf, ClassFile.Member m, java.util.Random random) {\r\n+        this.random = random;\r\n         this.cf = cf;\r\n         this.code = m.code;\r\n         this.isStatic = (m.access & ClassFile.ACC_STATIC) != 0;\r\n@@ -92,9 +98,8 @@ public final class Lifter {\r\n         shapePass();\r\n         // Per-method register-number mutation: shifting the temp bases changes every\r\n         // register index the program references, breaking cross-method pattern correlation.\r\n-        java.util.Random rnd = new java.util.Random();\r\n-        wTempBase = nPrimLocals + rnd.nextInt(8);\r\n-        rTempBase = nRefLocals + rnd.nextInt(8);\r\n+        wTempBase = nPrimLocals + random.nextInt(8);\r\n+        rTempBase = nRefLocals + random.nextInt(8);\r\n         excReg = rTempBase + maxDepth;\r\n         vpcTable = new int[bc.insns.size()];\r\n         Arrays.fill(vpcTable, -1);\r\n@@ -1199,7 +1204,7 @@ public final class Lifter {\r\n             if (target == null) throw new LiftFail(\"switch target is not a block start\");\r\n             spec[slot] = target;\r\n         }\r\n-        if (SHUFFLE_BLOCKS && blockVpc.size() > 1) shuffleRanges(new java.util.Random());\r\n+        if (SHUFFLE_BLOCKS && blockVpc.size() > 1) shuffleRanges(random);\r\n         int[] program = new int[outWords.size()];\r\n         for (int i = 0; i < program.length; i++) program[i] = outWords.get(i);\r\n         out.program = program;\r\ndiff --git a/facet-native/src/main/java/net/allenpixel/vmtool/VmRewriter.java b/facet-native/src/main/java/net/allenpixel/vmtool/VmRewriter.java\r\nindex c2398f2..945fd25 100644\r\n--- a/facet-native/src/main/java/net/allenpixel/vmtool/VmRewriter.java\r\n+++ b/facet-native/src/main/java/net/allenpixel/vmtool/VmRewriter.java\r\n@@ -110,7 +110,7 @@ public final class VmRewriter {\r\n                             String why = eligible(cf, m);\r\n                             if (why != null) { result.skipped.add(identity + \": \" + why); continue; }\r\n                             try {\r\n-                                VmMethod vm = Lifter.lift(cf, m);\r\n+                                VmMethod vm = Lifter.lift(cf, m, new Random(rnd.nextLong()));\r\n                                 vms.add(vm);\r\n                                 all.add(vm);\r\n                             } catch (Lifter.LiftFail e) {\r\ndiff --git a/settings.gradle b/settings.gradle\r\nindex cd3f6f6..24bfcd0 100644\r\n--- a/settings.gradle\r\n+++ b/settings.gradle\r\n@@ -1,2 +1,3 @@\r\n rootProject.name = 'facet'\r\n include 'facet-native'\r\n+include 'benchmark'\r\n",
+  "profile": "Full",
+  "modes": [
+    "plain",
+    "vm",
+    "vm-native"
+  ],
+  "include": "bench.NativeArithmeticBenchmark.(tiny|loop|array|exceptions)",
+  "measurementMode": "avgt",
+  "verificationEncoding": "typed-binary-utf16",
+  "verificationMain": "bench.NativeArithmeticVerify",
+  "verificationCases": 4096,
+  "startupMain": "bench.Startup",
+  "antivirusContext": "User confirmed project-wide Kaspersky exclusion before this run",
+  "cpu": {
+    "Name": "AMD Ryzen 7 7735HS with Radeon Graphics        ",
+    "NumberOfCores": 8,
+    "NumberOfLogicalProcessors": 16
+  },
+  "os": {
+    "Caption": "Microsoft Windows 11 專業版",
+    "Version": "10.0.26300",
+    "BuildNumber": "26300",
+    "TotalVisibleMemorySize": 32760392
+  },
+  "runtimes": {
+    "17": "C:\\Users\\USER\\.jdks\\temurin-17.0.20.1\\bin\\java.exe",
+    "8": "C:\\Users\\USER\\.jdks\\temurin-1.8.0_504\\bin\\java.exe"
+  },
+  "powerPlan": "電源配置 GUID: 64a64f24-65b9-4b56-befd-5ec1eaced9b3  (Silent)",
+  "zig": "0.15.2",
+  "harnessSha256": "22EBCE8F1E9A94D0CBDD40E911C8AE5A0B52E36AD295A07359A261757FC97A92",
+  "artifacts": [
+    {
+      "mode": "plain",
+      "path": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\variants\\plain.jar",
+      "sha256": "40E82F69467A29F22DFC6D11BDE5DCEDDC559C286DE535331496D53612BF52AA",
+      "bytes": 2640,
+      "buildMilliseconds": 6.7872,
+      "selectionFile": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\methods.txt",
+      "identities": [
+        "benchpayload/Kernel#tiny#(JI)J",
+        "benchpayload/Kernel#loop#(JI)J",
+        "benchpayload/Kernel#invoke#(JJ)J",
+        "benchpayload/Kernel#array#([II)J",
+        "benchpayload/Kernel#strings#(Ljava/lang/String;I)Ljava/lang/String;",
+        "benchpayload/Kernel#authorization#(Ljava/lang/String;JI)Z",
+        "benchpayload/Kernel#exceptions#(II)I"
+      ],
+      "vmSeed": 20261012
+    },
+    {
+      "mode": "native",
+      "path": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\variants\\native.jar",
+      "sha256": "390A4CF7FA0484ABD3B2C88B5A27A18A1C8D4092DB2DF2F433970CA1504B4B00",
+      "bytes": 94120,
+      "buildMilliseconds": 24958.0597,
+      "selectionFile": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\methods.txt",
+      "identities": [
+        "benchpayload/Kernel#tiny#(JI)J",
+        "benchpayload/Kernel#loop#(JI)J",
+        "benchpayload/Kernel#invoke#(JJ)J",
+        "benchpayload/Kernel#array#([II)J",
+        "benchpayload/Kernel#strings#(Ljava/lang/String;I)Ljava/lang/String;",
+        "benchpayload/Kernel#authorization#(Ljava/lang/String;JI)Z",
+        "benchpayload/Kernel#exceptions#(II)I"
+      ],
+      "vmSeed": 20261012
+    },
+    {
+      "mode": "vm",
+      "path": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\variants\\vm.jar",
+      "sha256": "7158A2657C4EE023B60DA78AF64F56BF6DD12C4886590D4B4D585D487CC86F14",
+      "bytes": 25405,
+      "buildMilliseconds": 216.4458,
+      "selectionFile": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\methods.txt",
+      "identities": [
+        "benchpayload/Kernel#tiny#(JI)J",
+        "benchpayload/Kernel#loop#(JI)J",
+        "benchpayload/Kernel#invoke#(JJ)J",
+        "benchpayload/Kernel#array#([II)J",
+        "benchpayload/Kernel#strings#(Ljava/lang/String;I)Ljava/lang/String;",
+        "benchpayload/Kernel#authorization#(Ljava/lang/String;JI)Z",
+        "benchpayload/Kernel#exceptions#(II)I"
+      ],
+      "vmSeed": 20261012
+    },
+    {
+      "mode": "vm-nofold",
+      "path": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\variants\\vm-nofold.jar",
+      "sha256": "42895C88C6AF38931E1D398597210DEF719061F2EB241512506D27128C776E33",
+      "bytes": 25463,
+      "buildMilliseconds": 179.2781,
+      "selectionFile": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\methods.txt",
+      "identities": [
+        "benchpayload/Kernel#tiny#(JI)J",
+        "benchpayload/Kernel#loop#(JI)J",
+        "benchpayload/Kernel#invoke#(JJ)J",
+        "benchpayload/Kernel#array#([II)J",
+        "benchpayload/Kernel#strings#(Ljava/lang/String;I)Ljava/lang/String;",
+        "benchpayload/Kernel#authorization#(Ljava/lang/String;JI)Z",
+        "benchpayload/Kernel#exceptions#(II)I"
+      ],
+      "vmSeed": 20261012
+    },
+    {
+      "mode": "vm-native",
+      "path": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\build\\variants\\vm-native.jar",
+      "sha256": "955F6E69B4016D27493D546373EB8C52FF3CBA5951D72A8304B57C0AC19DCAC2",
+      "bytes": 131121,
+      "buildMilliseconds": 25460.5147,
+      "selectionFile": "D:\\Allenpixel ClientCenter\\IdeaProjects\\LiraObfuscator\\benchmark\\methods.txt",
+      "identities": [
+        "benchpayload/Kernel#tiny#(JI)J",
+        "benchpayload/Kernel#loop#(JI)J",
+        "benchpayload/Kernel#invoke#(JJ)J",
+        "benchpayload/Kernel#array#([II)J",
+        "benchpayload/Kernel#strings#(Ljava/lang/String;I)Ljava/lang/String;",
+        "benchpayload/Kernel#authorization#(Ljava/lang/String;JI)Z",
+        "benchpayload/Kernel#exceptions#(II)I"
+      ],
+      "vmSeed": 20261012
+    }
+  ],
+  "forks": 3,
+  "warmupIterations": 3,
+  "measurementIterations": 5,
+  "iterationTime": "500ms",
+  "jvmArguments": [
+    "-Xms256m",
+    "-Xmx256m",
+    "-XX:+UseSerialGC",
+    "-Dfile.encoding=UTF-8"
+  ],
+  "threads": 1,
+  "sourceFiles": [
+    {
+      "path": "scripts\\setup-env.ps1",
+      "sha256": "881690FD7944977F3FA0E34011F7C9DE82315135916563241F49A3A190E9ACD5"
+    },
+    {
+      "path": "scripts\\run-benchmarks.ps1",
+      "sha256": "656A7C16791803C6AAEC91DB77203191CB310245D205F51DE54EF521BBF25F9E"
+    },
+    {
+      "path": "scripts\\run-allocation-probes.ps1",
+      "sha256": "54AD585779D2C2BD2144FFA71EC827015F02A9C25C8459A5440BFD5988AAB316"
+    },
+    {
+      "path": "scripts\\repeat-vm-loop.ps1",
+      "sha256": "B89BCAD5C92400B0E499960C03C741934CB64ED550831FBFE4873ACFDEFDE675"
+    },
+    {
+      "path": "scripts\\environment.ps1",
+      "sha256": "43703169D352E23E6511855FBEE3D968F85E31B2A95EACEB3C813788A1B2B95E"
+    },
+    {
+      "path": "scripts\\build-benchmarks.ps1",
+      "sha256": "D88D8E412E60AD837DB693137918CC6B1F7A99F936A777E06F047149B23B9EAC"
+    },
+    {
+      "path": "benchmark\\methods.txt",
+      "sha256": "ED35014AD5E7C1BA194C84A560DFB6584789F3C5F5813113FEEC2569F25C3B04"
+    },
+    {
+      "path": "benchmark\\immediate-methods.txt",
+      "sha256": "80CB6C9E14C3C456F5568C1256554F2DC25C7DEFA11915E64C6A09F078759EB3"
+    },
+    {
+      "path": "benchmark\\build.gradle",
+      "sha256": "0598C72CBDF50A4198729E9B38E7D4E42CA177D48B1E5A0899074DD790996446"
+    },
+    {
+      "path": "benchmark\\runtime-native-methods.txt",
+      "sha256": "37261BC8F7E4EFAFDE51312337866EAD0CA7435CD10DB51B09052B59072C05B1"
+    },
+    {
+      "path": "benchmark\\src\\payload\\java\\benchpayload\\Kernel.java",
+      "sha256": "EF885E922DAA4418B0D981EBBEF61EFB61FA8EF0A329DEC51B24548E5168DD3F"
+    },
+    {
+      "path": "benchmark\\src\\payload\\java\\benchpayload\\ImmediateKernel.java",
+      "sha256": "19AEBBAC1EA0187726F32865AACD95AAD608AA82731727EA259898260DDDD0D6"
+    },
+    {
+      "path": "benchmark\\src\\payload\\java\\benchpayload\\Helpers.java",
+      "sha256": "F64F88674FCC17F7F4197EB0CE9A59471090ABD1C4ACCC14AE0B7D030D68D403"
+    },
+    {
+      "path": "facet-native\\src\\test\\java\\net\\allenpixel\\nativetool\\RuntimeSelectionCheck.java",
+      "sha256": "17D1B18EBC54FDB01F9ADF4386F5E1AF61F2EED4833A9B76E744CCAF6E12E8D6"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\Verify.java",
+      "sha256": "95928279026672AD5FBD17747A55F4BC18293F37A3FCA8C662E69C9826190A9F"
+    },
+    {
+      "path": "facet-native\\src\\main\\resources\\nativetool\\jnic_interp.h",
+      "sha256": "ADE09218A15293520D038580ED04331A0888C72AD825905D9CC7052D915288EB"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\ImmediateVerify.java",
+      "sha256": "A308BB8ADBA9F98B21E9964BB432E85B708F0F771631377A6EFF3B0772EFCC0C"
+    },
+    {
+      "path": "facet-native\\src\\main\\resources\\nativetool\\jnic_interp.c",
+      "sha256": "539FB70BB70F3845F6CEC6BF594D374438747CAC8D799194AC538BD01EE603CF"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\ImmediateStartup.java",
+      "sha256": "64F163ED2594B96B5FAF3F5CB4657C0A5BC9AE9C9FF37E792B4B9F4C62365E6E"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\Startup.java",
+      "sha256": "76D17E2EDDCEA5684E61DC5B0985DE8DC8F26F214C1B044BE42F00E5C9B9D414"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\ImmediateBenchmark.java",
+      "sha256": "F6E856871E7D267366F46A0623E423FCC732B2D628E175855D5B56A0895609BF"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\ImmediateAllocationProbe.java",
+      "sha256": "EEC6C5CA7A14B41AEEF33CACBBFA6B84DE551DAB0A540CCFA5ECB627EAADF521"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\ProtectionBenchmark.java",
+      "sha256": "3692481686CC6789C753D14F02F2FB745B5C48FB36F804ED33573C803C8CAA57"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\AllocationProbe.java",
+      "sha256": "E8F5CC0338AFC111CCB56275D60F0FA3421AF32904D6D2AC095AC7EFE863C438"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\NativeArithmeticVerify.java",
+      "sha256": "0ABBF8491F2F7AE1E36545A9E7DFD32BA9C48201A73736B83EFB73CB673297D4"
+    },
+    {
+      "path": "benchmark\\src\\main\\java\\bench\\NativeArithmeticBenchmark.java",
+      "sha256": "5DFD3A125FCA5EA86528543CC0929BEDD8296DFCE9144A6434FE34CC4F8BB75E"
+    },
+    {
+      "path": "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\VM.java",
+      "sha256": "10F468307C358485E51EBC1F4A313B2A2D422AAEFE560F21C2C78AF6B5263271"
+    },
+    {
+      "path": "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\Pool.java",
+      "sha256": "20A698A6ABB0DF16B99948AF9515B3A2E7047B6E4F8DBE58461F903F7B30EC2F"
+    },
+    {
+      "path": "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\Isa.java",
+      "sha256": "23A13021B237C7075D9C6C95BAEECE7DF3F9CF0898B821A25761FDD83EFA85B5"
+    },
+    {
+      "path": "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\Frame.java",
+      "sha256": "870F00F36C015F5582733EBFE8D1A6425C313297AE75893049F2F5FF37455910"
+    },
+    {
+      "path": "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\nativeloader\\NativeLoader.java",
+      "sha256": "39A84CF0D566C9CDED779CE9C9BD81DF3171DFBA82EBE97DE9FE37DA9970DE44"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Asm.java",
+      "sha256": "06FB6B5582245B0FE34897ED462CC742D3F80137CF83555ABE7171E179808340"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Lifter.java",
+      "sha256": "014E1D991BE668447B3B03390BB3B26053FA025B18631A54041FBC2F992F69DD"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\CodePoolGen.java",
+      "sha256": "5ACA7AB99DA4E926CD76ED9007D56CF290F9A0DEEBFB7E75BDDDEA26AA3F197E"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Bytecode.java",
+      "sha256": "F97D1F76750A75D49FAEE9DDD583127C71E0A9D823F07465F1363E52A3C56D35"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\VmEncoder.java",
+      "sha256": "6245D631F1B2639C9580B957CDF17EE06E55AE30DBE7AFFBEF3DDA40C64941EE"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\VmRewriter.java",
+      "sha256": "2DE4AF6A374D4098404C740241C0F77EB9FE9953DD7AD47C76AD6CC636235E86"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Renamer.java",
+      "sha256": "72B241FA42D26494A8F85ACCF62BBF9E09DC73FD7EC2739A327785BF59D59E85"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\VmMethod.java",
+      "sha256": "E6C7C57468F8D1136A15F8AE8D544644BE6B1196972B87EA1939AE4678A2330C"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\serialize\\Serializer.java",
+      "sha256": "1F6D14E229707FB7C60DFC4277347D399B6933A903DE91E89A7B2D18537C5102"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\serialize\\Descriptor.java",
+      "sha256": "15384E1E7B9A3F811B24906F2C2D1D122F4D9092FE254610B90316B6A0B3B7FE"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\serialize\\Conversion.java",
+      "sha256": "D32AE84892589D0371638B016874FD7A9DD5C69B80EC565F159F8261FB7A9F0E"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\Selection.java",
+      "sha256": "A68979FAE3DA0865F32F65365CF495925AF76229AE6A65B398B429130E647BEF"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\rewrite\\JarRewriter.java",
+      "sha256": "4A68F1CF3BA55FBB3165CC64CC008A61BC43C2B652995C7D21B7DE6D7CF01954"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\rewrite\\ClinitPrefix.java",
+      "sha256": "3D0783A0C507E77CF519A01F9A479EEF2F3B1C1E682DD7A4A9A011AEDC47210D"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\pack\\Keystream.java",
+      "sha256": "D5A9F54C5CE13E0B58BC1429E084D503A35D28BB69E67889507D78676D415B0E"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\pack\\BlobPacker.java",
+      "sha256": "4613041E76929143DF0B24F7D6E24E377271783F85685A8E3CC986B9C5B056CA"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\Main.java",
+      "sha256": "2610B44C89BAE053C19BFECC1CEF1D1AA2F11F50D57ECC7AFF306E6E4F17B60B"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\gen\\CEmitter.java",
+      "sha256": "D9B16436EB189AF9E64118F74D94E66DC448C5758A0B44443362C3E46D2EE54E"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\compile\\Toolchain.java",
+      "sha256": "598A1B0F20F006EAC7EA324002C9BF538C08FF82DC71769F4DA32CF24DC6ECA4"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\Cp.java",
+      "sha256": "B3CA5060997ECDF56CE84ECC37D19128E02E2EFF7E9A6EA8B2269BE54C9D5FFF"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\ClassWriter.java",
+      "sha256": "E6B6EF1E75008699B3DDA03B74F42B599EF2D8A77092BE2415C714BEFA2BD3E7"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\ClassReader.java",
+      "sha256": "A562DD683EFF4162BCA4AF50174BD2EBE40F80E2D3291F563E2FA484CC3D0417"
+    },
+    {
+      "path": "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\ClassFile.java",
+      "sha256": "D2E0708865BE3087C5507A19B116316B2BAD4DFBE98634D461A84A11CC30D665"
+    }
+  ],
+  "availableModes": {
+    "17": [
+      "plain",
+      "vm",
+      "vm-native"
+    ],
+    "8": [
+      "plain",
+      "vm",
+      "vm-native"
+    ]
+  }
+}
