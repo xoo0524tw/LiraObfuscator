@@ -1,4 +1,6 @@
 .gradle/
+.tools/
+__pycache__/
 build/
 out/
 .idea/*
