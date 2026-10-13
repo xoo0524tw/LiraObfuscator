@@ -1,5 +1,6 @@
 .gradle/
 .tools/
+.evidence/
 __pycache__/
 build/
 out/
