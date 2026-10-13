@@ -312,9 +312,9 @@ bridge 名稱變更會改變輸出的 class file 位元組。這不是 ABI 變�
 | `--release 8` runtime 與 seeded lifting 回歸 | `gradle :facet-native:verifyRuntimeSelection` → `Runtime selection and seeded lifting regressions passed` |
 | 崩潰證據 | `differential/build/full-native/wide-params/run-native/hs_err_pid42168.log`，49,358 bytes |
 
-修正前那一輪的 vm-native 欄位不得引用。當時 harness 的 vm-native 模式沒有傳 `--select`，而 `Main.java` 在 `if(!opts.containsKey("select"))` 時直接把 VM 產物搬到目的地，native pass 從未執行。修好之後覆蓋率斷言又以 `[facet-native] converted N methods` 的 N 對比選取數，但 `--vm-nativeize-runtime` 會額外轉換注入的 VM 執行期方法（目前建置約 40 個），分母不是 harness 能知道的值，於是 13 項全數誤判為 incomplete-selection。斷言改為以 `work/conversion-report.txt` 的逐身份 `original => dest` 行比對，多出來的執行期方法另記為 `nativeRuntimeExtra`。`scripts/build-benchmarks.ps1` 第 32～33 行的既有斷言沒有這個問題，因為它只在 `$mode -eq 'native'` 時檢查 converted 數。
+修正前那一輪的 vm-native 欄位不得引用。當時 harness 的 vm-native 模式沒有傳 `--select`，而 `Main.java` 在 `if(!opts.containsKey("select"))` 時直接把 VM 產物搬到目的地，native pass 從未執行。修好之後覆蓋率斷言又以 `[facet-native] converted N methods` 的 N 對比選取數，但 `--vm-nativeize-runtime` 會額外轉換注入的 VM 執行期方法（目前建置約 40 個），分母不是 harness 能知道的值，於是 13 項全數誤判為 incomplete-selection。斷言改為以 `work/conversion-report.txt` 的逐身份 `original => dest` 行比對，該檔案由 `Main.java:100` 從 `selection.resolved` 寫出，只列 explicit selection，永遠不含 auto selection 的執行期方法，所以在三種模式下都是正確的分母。工具自報的 converted 數減掉這份身份清單的長度另記為 `nativeRuntime`，那就是 `--vm-nativeize-runtime` 實際 native 化的執行期方法數。`scripts/build-benchmarks.ps1` 第 32～33 行的既有斷言沒有這個問題，因為它只在 `$mode -eq 'native'` 時檢查 converted 數。
 
-`differential/build/` 為 git-ignored 的產物目錄。原始資料的長期保存位置見 P1-T7 的證據封存步驟。
+`differential/build/` 為 git-ignored 的產物目錄。上表引用的每一輪都已以 `scripts/archive-differential-evidence.py` 複製到 `.evidence/native-optimize/20261014-023510-f918b119/`，含 1,048 個文字檔、388 KB，其中兩份是 `.gitignore` 的 `hs_err_pid*.log` 規則擋在 git 之外的崩潰日誌；該目錄另有 `MANIFEST.json` 記錄分支、HEAD、11 個 run 與 tool jar SHA-256，`sha256sum -c` 對封存副本與 `differential/build/` 原始樹都是 1,048 個全數相符、exit 0。封存是唯讀複製，未刪除或移動任何來源。jar、DLL 與 class 檔不在封存內，由記錄的 HEAD 加工具 jar hash 重建。P1-T7 要把這個步驟接進流程，本輪先以手動執行留下證據。
 
 本 ADR 未執行任何效能測量。所有 match／mismatch 判定都是語意判定，不是效能判定。
 

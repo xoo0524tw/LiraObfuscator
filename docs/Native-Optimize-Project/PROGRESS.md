@@ -4,7 +4,7 @@
 
 ## 當前狀態
 
-P0 的可交付項目已完成，P1 尚未開始。實作分支已建立，上一輪未提交的環境設定、修正、benchmark 與計劃文件已分組提交，前置狀態已封存，基線 tag 與 ADR-001 已交付。本計劃的新產品程式碼尚未動手；已提交的兩項產品修正是上一輪的成果，在 P0 完成提交。
+P0 的可交付項目已完成，P1 已開始。實作分支已建立，上一輪未提交的環境設定、修正、benchmark 與計劃文件已分組提交，前置狀態已封存，基線 tag 與 ADR-001 已交付。上一輪的兩項產品修正在 P0 完成提交；本計劃自己的產品程式碼改動從 P1-T1 起，語意修正在 `9ea2ed6`，能力門檻在 `f918b11`，稽核結論見 [ADR-003](adr/ADR-003-call-monitor-constructor-support.md)。
 
 P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本輪不執行，因此現有 2026-10-13 的數字只能作預算分母，不能當成乾淨基線；該批資料的一般矩陣完成於使用者通知 Kaspersky 排除之前，Native VM 子集完成於之後，原報告禁止跨這兩個時段推算純演算法改善率。這項記為 P0 未完成缺口，不以既有數字填補。
 
@@ -14,11 +14,13 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 - 文件建立時 HEAD：`d0667cd9c80cb8c3dd6a092f1f04e44d94937b8f`。
 - 實作分支：`codex/native-optimize-project`，分支點 `d0667cd9c80cb8c3dd6a092f1f04e44d94937b8f`。
 - 新計劃 baseline commit／tag：`712fc5a8ff3ac9bec38fe6e23dad65cda07b9404`／`native-opt/baseline-2026-10-14`。
-- 本計劃 implementation SHA：未建立，尚無本計劃新產品程式碼。
-- 本計劃 functionVerification SHA：未建立。
-- 本計劃 last-function-good SHA：`712fc5a8ff3ac9bec38fe6e23dad65cda07b9404`，僅供開發相依，其 `verifyRuntimeSelection` 是選取與 seed 回歸檢查，不是 JVM 語意測試。
+- 本計劃 implementation SHA：`f918b1191e83982a35667bd311e1b3982579290e`（P1-T1 的語意修正與兩道能力門檻）。
+- 本計劃 functionVerification SHA：`f918b1191e83982a35667bd311e1b3982579290e`；證據為 `differential/build/matrix-post-sp-gate/report.json`，14 fixture × 3 模式，harness exit 0，tool jar sha256 前 12 碼 `2514e7a1283b`。
+- 本計劃 last-function-good SHA：`f918b1191e83982a35667bd311e1b3982579290e`，依上述矩陣全通過；前一值 `712fc5a8ff3ac9bec38fe6e23dad65cda07b9404` 只通過 `verifyRuntimeSelection`，那是選取與 seed 回歸檢查，不是 JVM 語意測試。
+- 本計劃 performance SHA：未建立。S9 門檻令 `--vm-nativeize-runtime` 少 native 化三個方法，效能方向未知且未量測，不得沿用 `docs/vmplan.md` 的「測試通過」。
 - 本計劃 last-release-good SHA／artifact：未建立，尚無任何 promotion 候選。
 - 前置成果：已提交並封存，snapshot 位於 `.evidence/native-optimize/20261014-001847-d0667cd9/`（git-ignored）；測量證據見 [2026-10-13 benchmark 報告](../../benchmark/results/2026-10-13/report.md)。
+- P1-T1 證據：`.evidence/native-optimize/20261014-023510-f918b119/`（git-ignored，1,048 個文字檔、388 KB，內含 `.gitignore` 擋掉的 2 份 `hs_err_pid` 崩潰日誌；`sha256sum -c` 對封存副本與 `differential/build/` 原始樹都是 0 個不符）；工具 `scripts/archive-differential-evidence.py`。
 
 ## 階段表
 
@@ -30,7 +32,7 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 | --- | --- | --- |
 | 計劃與交接文件 | completed | 本目錄；這只表示文件交付，不表示實作驗收 |
 | P0 分支與新基線 | partial | 分支、清點、snapshot、分組提交、工具鏈核對與 baseline tag 已完成；基線重新測量 deferred，產品方法清單 blocked |
-| P1 語意／policy | planned | plain corpus、legacy 限制、strict capability report |
+| P1 語意／policy | partial | T1 legacy 稽核與 T2 的 plain corpus 已完成（[ADR-003](adr/ADR-003-call-monitor-constructor-support.md)、14 fixture、三模式全通過）；T3 policy schema、T4 capability report、T5 protection profile、T6 output 原子替換、T7 Gradle check 未動工。GC／classloader 與多執行緒競態仍在 corpus 覆蓋範圍外 |
 | P2 Frame／bridge | planned | arena、stub cleanup、typed calls／fields、context |
 | P3 IR | planned | 模型、verifier、CFG／SSA／exception、adapter |
 | P4 IR 最佳化 | planned | passes、register allocation、融合與消融 |
@@ -44,13 +46,18 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 ## 接手時先處理
 
 1. 讀取 [Git 與交付規範](01-Git-and-Delivery.md) 與 [ADR-001](adr/ADR-001-baseline-and-budgets.md)，確認分支仍在 `codex/native-optimize-project`，並核對 baseline tag 與 snapshot 是否可還原。
-2. 讀取 [任務分解](08-Roadmap-and-Tasks.md) 與 [交接格式](09-Handoff.md) 的 P1 段落，以 ADR-001 的代理清單與預算為輸入，執行 P1-T1。
+2. 讀取 [任務分解](08-Roadmap-and-Tasks.md) 與 [交接格式](09-Handoff.md) 的 P1 段落。P1-T1 與 T2 的第一輪已交付，下一項是 T3 policy schema；T3 必須把 ADR-003 的 S5 monitor 門檻與 S9 signature-polymorphic 門檻都表達成 schema 能力，不能只留在程式碼裡。
 3. 需要原生靜態分析時先取得使用者授權並固定工具版本與 SHA-256；未到位前相關防護項目一律標 not-evaluated，不得推定通過。
 4. 重新測量基線時須在同一防毒與電源條件下成對執行，並保留 2026-10-13 的原始結果，不以新輪取代不利數字。
+5. `Main.java:40` 的 `Files.deleteIfExists(output)` 在任何轉換與驗證之前執行，第 101 行的 `ATOMIC_MOVE` 來不及保護它。S5 與 S9 門檻讓 explicit selection 更容易以非零 exit 結束，因此一次被拒絕的執行就會毀掉先前有效的 output。這是 P1-T6，在動 T3 之前先知道這個風險，不要在同一個 output 路徑上重跑被拒絕的選取。
 
 ## 已知限制
 
-舊 Native VM 的 invoke／strings／authorization 會在 MethodHandle 路徑失敗；算術子集很慢。monitor、classloader、constructor、pending exceptions 等不能依既有少量測試宣稱完整等價。一般 loop 融合效果不穩定；早期／晚期防毒設定不宜混算。
+ADR-003 S9 查明，`MethodHandle.invoke`／`invokeExact` 與 `VarHandle` access mode 這類 signature-polymorphic 呼叫（JVMS 2.9.3）在兩個後端都無法連結。肇因是 javac 依呼叫點形狀發出描述符，而兩個後端都以名稱加描述符解析，宣告的描述符永遠是 `([Ljava/lang/Object;)Ljava/lang/Object;`。這類方法現在被明確拒絕並保留 bytecode，不再是交付後才在執行期失敗的靜默缺陷。門檻的代價是 `--vm-nativeize-runtime` 少 native 化三個方法（40 → 37），而這三個正是 VM 執行期最熱的路徑，效能影響未量測。
+
+monitor 的支援狀態在兩個後端已經分開。native 用真實 JNI monitor，四項 monitor fixture 全數 match；VM 以 `WeakHashMap<Object,ReentrantLock>` 模擬，鍵是 equals／hashCode 而非物件身分，擋不住同一物件上的 plain `synchronized`，`Object.wait`／`notify` 還會丟 `IllegalMonitorStateException`，三點都無法從純 Java 修好，所以 S5 直接拒絕。constructor 的解析缺陷已修，`new-object-args` 以九個方法覆蓋。classloader、GC 互動、`Thread.holdsLock`、reflection 對轉換後方法的觀察、多執行緒競態與 JNI pending exception 仍未進入 corpus，不能宣稱等價。`local-refs` 以 `-Xcheck:jni` 執行但未觸發 `PushLocalFrame(1024)` 的累積上限，記為 not-evaluated。
+
+算術子集很慢；一般 loop 融合效果不穩定；早期／晚期防毒設定不宜混算。
 
 真實產品方法、完整產品環境、其他平台及正式 signing 身份尚未納入本計劃的新驗收；需要時保存缺口，不標為通過。
 
@@ -68,5 +75,10 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 | 2026-10-14 | 修正證據 snapshot 工具的 manifest 可攜性與覆寫保護 | `712fc5a`；`sha256sum -c` 原本以 `$'\r': No such file or directory` 拒絕全部 901 筆，肇因為 Windows 文字模式寫出 CRLF，改為明確 LF；同時修 `--frozen` 可重複時只記錄最後一個 root，以及既有 snapshot 遭靜默覆寫 |
 | 2026-10-14 | P0-T4 核對工具鏈並建立 baseline tag | tag `native-opt/baseline-2026-10-14` → `712fc5a8ff3ac9bec38fe6e23dad65cda07b9404`；`--no-daemon --rerun-tasks` 完整重建，13 個 task 全數執行，BUILD SUCCESSFUL，exit 0，`:facet-native:verifyRuntimeSelection` 通過；JDK 17.0.20.1、Java 8u504、Gradle 8.14.5、Zig 0.15.2、Python 3.14.7；tag 訊息明載這是回滾基線而非 promotion 候選 |
 | 2026-10-14 | P0-T5 交付 ADR-001 基線與預算 | [ADR-001](adr/ADR-001-baseline-and-budgets.md)；分母取自 [summary.csv](../../benchmark/results/2026-10-13/summary.csv) 的 Java 17 plain ns/op；產品方法清單、產品效能預算與原生靜態分析工具記為 blocked，基線重新測量記為 deferred；13 個本機連結全部解析；未執行新的 benchmark |
+| 2026-10-14 | P1-T2 第一輪建立 plain JVM 差異 corpus 與覆蓋率 harness | `d185a16`；[scripts/differential-check.py](../../scripts/differential-check.py) 僅用 Python 標準程式庫，[differential/fixtures.json](../../differential/fixtures.json) 14 項，以未修改的 plain 執行結果作 oracle，比對正規化後的 stdout＋stderr 與 exit code；新增的覆蓋率斷言解析工具自報的 converted／virtualized 數量並以 `conversion-report.txt` 的身份清單為分母，修掉 `clinit-order` 第一輪被跳過 2 項仍回報 match 的誤判 |
+| 2026-10-14 | P1-T1 稽核結果記入 ADR-003，列出 S1～S9 | `81cbee8`；[ADR-003](adr/ADR-003-call-monitor-constructor-support.md) 以可重現測試而非閱讀程式碼為依據，S1～S7 與 S9 各有 fixture，S8 只有閱讀證據，明標尚無測試支持；門檻先於測量固定；修正前矩陣為 vm match 4／mismatch 5／incomplete 2／run-failed 2，native match 11／mismatch 1／run-crashed 1；`wide-params` 的 41 參數令 JVM 以 `EXCEPTION_ACCESS_VIOLATION` 終止，`hs_err_pid` 已保存；本輪只證明崩潰，未證明可控制指令指標 |
+| 2026-10-14 | P1-T1 修正 S1～S4、S6、S7 並加入 S5 monitor 門檻 | `9ea2ed6`；native 側把 `fnj_pop_args` 的 `kinds`／`args` 由 40 改為 256 並在走訪描述符時就先檢查邊界，multianewarray 的 component type 剝掉 nd 層且 `dims` 由 16 改為 255；VM 側修掉 `VM.paramClasses` 保留 `L`／`;` 令 `CALL_NEW` 全部 `NoClassDefFoundError`、`Lifter.applyShape` 對 pop 只接受 kind 5 而靜默丟棄 reference 與 float、`VmRewriter.addBridges` 的去重鍵不含目標而把同描述符的 super 呼叫改派到第一個目標。另有兩項契約不一致（`fnj_class` 越界回 NULL 不設 pending exception、0xB7 對 null receiver 跳過呼叫）一併修正，commit 訊息明載這兩項沒有重現測試。monitor 改由 `VmRewriter.eligible` 明確拒絕，因為 `WeakHashMap` 鎖模擬的三項偏差無法從純 Java 修好；修正後 vm match 9／reject 4，native match 13 |
+| 2026-10-14 | P1-T1 發現並封鎖 S9 signature-polymorphic 呼叫 | `f918b11`；新增 [SignaturePolymorphic](../../facet-native/src/main/java/net/allenpixel/nativetool/classfile/SignaturePolymorphic.java) 供兩個後端共用，`Serializer.scanMethod` 與 `VmRewriter.bodyReason` 各接入一道；新增 `method-handle-call` fixture 作負例。門檻前的失敗是 `NoSuchMethodError`，在 vm-native 下則因呼叫點描述符恰好等於宣告描述符而變成 `UnsupportedOperationException`。副作用是 `--vm-nativeize-runtime` 從 13 項中 7 項 run-failed 變成全數通過，因為 `JarRewriter.process` 對 auto selection 是 skip 而非 throw，VM 執行期的三個呼叫點因此保留 Java body；代價是 runtime native 化 40 → 37，少的三個是最熱路徑，效能未量測 |
+| 2026-10-14 | P1-T1 三模式最終矩陣通過並封存證據 | `f918b11`；`differential/build/matrix-post-sp-gate/`，tool jar sha256 前 12 碼 `2514e7a1283b`，harness exit 0，vm match 9／reject 5，native match 13／reject 1，vm-native match 9／reject 5；reject 全為門檻預期行為。證據以 [scripts/archive-differential-evidence.py](../../scripts/archive-differential-evidence.py) 複製到 `.evidence/native-optimize/20261014-023510-f918b119/`，1,048 個文字檔（含 2 份 `hs_err_pid`），`sha256sum -c` 0 個不符，機密掃描 0 命中，唯讀複製未刪除任何來源 |
 
 後續每個 task 完成、驗證失敗、revert 或模型交接都在此追加紀錄，並連到具體 commit 與原始證據。不要覆蓋先前失敗事件。
