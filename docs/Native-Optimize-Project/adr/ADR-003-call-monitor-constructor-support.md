@@ -51,7 +51,7 @@
 
 `super-call` 在修正前即通過，原因已查明，不是運氣。`Lifter.java:1051` 把 owner 與 invokespecial 目標不同的 0xB7 歸為 `Isa.CALL_SUPER`，`Lifter.java:1076-1079` 不直接引用 super 目標，而是登記一個合成 bridge `v$N` 並以 `out.owner#v$N#desc` 建 CP 項；`VmRewriter.addBridges` 把該 bridge 以真實 bytecode 寫進被轉換的類別，body 就是 `aload_0; <params>; invokespecial <原目標>; <ret>`。VM 執行期以一般方法解析 `v$N`，非虛擬分派由 JVM 自己完成。設計正確，缺陷只在 bridge 的命名與去重。
 
-下表為 S1～S7 修正後的同一矩陣，原始資料在 `differential/build/matrix-post-fix/`。`reject` 表示工具以非零 exit 拒絕，是 S5 門檻的預期行為，不是失敗。
+下表為 S1～S7 的語意修正加上 S5 門檻與 strict 選取之後的同一矩陣，原始資料在 `differential/build/matrix-post-fix/`。此時 S9 的門檻尚未加入。`reject` 表示工具以非零 exit 拒絕，是 S5 門檻的預期行為，不是失敗。
 
 | fixture | vm | native | vm-native |
 | --- | --- | --- | --- |

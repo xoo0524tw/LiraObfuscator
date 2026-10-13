@@ -4,6 +4,7 @@ import net.allenpixel.nativetool.classfile.ClassFile;
 import net.allenpixel.nativetool.classfile.ClassReader;
 import net.allenpixel.nativetool.classfile.ClassWriter;
 import net.allenpixel.nativetool.classfile.Cp;
+import net.allenpixel.nativetool.classfile.SignaturePolymorphic;
 import net.allenpixel.nativetool.serialize.Descriptor;
 import net.allenpixel.vmrt.Isa;
 
@@ -78,6 +79,11 @@ public final class VmRewriter {
         Map<String, ClassFile> owners = new LinkedHashMap<>();
         Map<String, List<VmMethod>> perOwner = new LinkedHashMap<>();
         List<VmMethod> all = new ArrayList<>();
+        // An explicitly requested method that cannot be virtualized is a hard failure, not a
+        // log line. The tool otherwise exits 0 with a partially protected jar, which is
+        // indistinguishable from success for a caller that only checks the exit code.
+        // Annotation-driven selection stays a skip: it is a discovery filter, not a request.
+        List<String> explicitRejected = new ArrayList<>();
 
         try (JarFile jf = new JarFile(inJar)) {
             Enumeration<JarEntry> en = jf.entries();
@@ -108,17 +114,23 @@ public final class VmRewriter {
                                         + " mVeto=" + mVeto + " classAnno=" + classAnno);
                             if (!byList && !byAnno) continue;
                             String why = eligible(cf, m);
-                            if (why != null) { result.skipped.add(identity + ": " + why); continue; }
+                            if (why != null) {
+                                result.skipped.add(identity + ": " + why);
+                                if (byList) explicitRejected.add(identity + ": " + why);
+                                continue;
+                            }
                             try {
                                 VmMethod vm = Lifter.lift(cf, m, new Random(rnd.nextLong()));
                                 vms.add(vm);
                                 all.add(vm);
                             } catch (Lifter.LiftFail e) {
                                 result.skipped.add(identity + ": " + e.getMessage());
+                                if (byList) explicitRejected.add(identity + ": " + e.getMessage());
                             } catch (RuntimeException e) {
                                 System.out.println("[facet-vm] internal error on " + identity);
                                 e.printStackTrace();
                                 result.skipped.add(identity + ": internal " + e);
+                                if (byList) explicitRejected.add(identity + ": internal " + e);
                             }
                         }
                         if (!vms.isEmpty()) {
@@ -137,6 +149,8 @@ public final class VmRewriter {
         unmatched.removeAll(matched);
         if (!unmatched.isEmpty())
             throw new IllegalArgumentException("Unmatched vm selections (inner classes use $ in binary names): " + unmatched);
+        if (!explicitRejected.isEmpty())
+            throw new IllegalArgumentException("Explicitly selected methods cannot be virtualized: " + explicitRejected);
         if (all.isEmpty()) {
             // nothing selected: write the input through unchanged — no CodePool, no VM
             // runtime, no dead-weight fingerprint classes in the output
@@ -220,6 +234,34 @@ public final class VmRewriter {
         if ((a & (ClassFile.ACC_NATIVE | ClassFile.ACC_ABSTRACT | ClassFile.ACC_BRIDGE)) != 0) return "native/abstract/bridge";
         if (m.code.maxStack > 200 || m.code.maxLocals > 200) return "too large";
         if (m.code.code.length > 12000) return "too many instructions";
+        // ADR-003 S5: the VM emulates monitors with a WeakHashMap<Object,ReentrantLock>. That
+        // keys on equals/hashCode rather than identity, does not exclude a plain Java
+        // synchronized block on the same object, and makes Object.wait/notify throw
+        // IllegalMonitorStateException. None of the three is fixable from pure Java, so the
+        // capability belongs to the native backend, which uses real JNI monitors.
+        // ADR-003 S9: signature-polymorphic calls are refused by both backends, so there is no
+        // alternative to point at; the method has to stay bytecode.
+        return bodyReason(cf, m);
+    }
+
+    private static final String MONITOR_REASON =
+            "uses monitors; the VM backend's lock emulation is not JVM-equivalent, use the native backend";
+
+    /** Both body-level gates in one decode pass. Decoding instead of scanning raw bytes matters
+     *  here: a monitorenter opcode or a methodref index can appear inside another instruction's
+     *  operands, and a byte scan would reject a method that never touches a monitor. */
+    private static String bodyReason(ClassFile cf, ClassFile.Member m) {
+        if ((m.access & ClassFile.ACC_SYNCHRONIZED) != 0) return MONITOR_REASON;
+        for (Bytecode.Insn in : Bytecode.decode(m.code.code).insns) {
+            if (in.op == 0xC2 || in.op == 0xC3) return MONITOR_REASON;
+            if (in.op < 0xB6 || in.op > 0xB9) continue;
+            Cp ref = cf.cp.get(in.a);
+            if (ref.tag != Cp.METHODREF && ref.tag != Cp.IFACEMETHODREF) continue;
+            Cp nt = cf.cp.get(ref.i2);
+            String owner = cf.cp.get(cf.cp.get(ref.i1).i1).utf8Text();
+            String name = cf.cp.get(nt.i1).utf8Text();
+            if (SignaturePolymorphic.isCall(owner, name)) return SignaturePolymorphic.reason(owner, name);
+        }
         return null;
     }
 

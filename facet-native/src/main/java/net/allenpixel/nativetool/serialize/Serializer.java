@@ -2,6 +2,7 @@ package net.allenpixel.nativetool.serialize;
 
 import net.allenpixel.nativetool.classfile.Cp;
 import net.allenpixel.nativetool.classfile.ClassFile;
+import net.allenpixel.nativetool.classfile.SignaturePolymorphic;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -176,6 +177,13 @@ public final class Serializer {
         Cp e = cf.cp.get(cpIndex);
         if (e.tag != Cp.METHODREF && e.tag != Cp.IFACEMETHODREF) return "bad method ref";
         Cp nt = cf.cp.get(e.i2);
+        String owner = cf.cp.get(cf.cp.get(e.i1).i1).utf8Text();
+        String mname = cf.cp.get(nt.i1).utf8Text();
+        // Rejected here rather than at run time: the interpreter resolves through JNI
+        // GetMethodID(owner, name, callSiteDescriptor), which signature-polymorphic methods
+        // cannot satisfy. JarRewriter.process turns this reason into a hard error for an
+        // explicit selection and a skip under auto selection.
+        if (SignaturePolymorphic.isCall(owner, mname)) return SignaturePolymorphic.reason(owner, mname);
         MethodRef mr = new MethodRef();
         mr.clsStr = conv.str.add(cf.utfOfClass(e.i1));
         mr.nameStr = conv.str.add(cf.cp.get(nt.i1).utf);
