@@ -18,7 +18,18 @@ static jstring* g_strings;     /* per StrTab index */
 static jclass g_boolArray;     /* [Z */
 static jclass g_reflectArray;  /* java/lang/reflect/Array */
 static jmethodID g_multiNew;
+static jclass g_classClass;    /* java/lang/Class, for getComponentType */
+static jmethodID g_getComponentType;
 static jint g_inited;
+
+/* A Java method has at most 255 parameters and an array at most 255 dimensions, so these are
+   provably sufficient rather than guessed headroom. The bounds are still checked at runtime:
+   the descriptor and the dimension byte come from the constant pool, and JarRewriter.stripCode
+   removes the Code attribute, so the JVM never verifies the original body. */
+#define FNJ_MAX_ARGS 256
+#define FNJ_MAX_DIMS 255
+
+static void fnj_throw_by_name(JNIEnv* env, const char* cls, const char* msg);
 
 /* keystream - MUST mirror Java Keystream.crypt bit-exactly */
 static void fnj_ks(uint8_t* d, size_t len, const uint8_t* key, size_t klen) {
@@ -59,6 +70,14 @@ jint fnj_init(JNIEnv* env) {
                 "(Ljava/lang/Class;[I)Ljava/lang/Object;");
         if (!g_multiNew) (*env)->ExceptionClear(env);
     }
+    g_classClass = (*env)->FindClass(env, "java/lang/Class");
+    if (!g_classClass) (*env)->ExceptionClear(env);
+    if (g_classClass) {
+        g_classClass = (*env)->NewGlobalRef(env, g_classClass);
+        g_getComponentType = (*env)->GetMethodID(env, g_classClass, "getComponentType",
+                "()Ljava/lang/Class;");
+        if (!g_getComponentType) (*env)->ExceptionClear(env);
+    }
     g_inited = 1;
     return 0;
 }
@@ -66,7 +85,13 @@ jint fnj_init(JNIEnv* env) {
 /* Resolve+cache a class by StrTab index. On failure the JNI exception is left PENDING. */
 jclass fnj_class(JNIEnv* env, jint strIdx) {
     jclass c;
-    if (strIdx < 0 || strIdx >= fnj_str_count) return NULL;
+    if (strIdx < 0 || strIdx >= fnj_str_count) {
+        /* Callers treat NULL as "exception pending" and goto dispatch. Returning NULL with
+           nothing pending made dispatch fall through to uncaught and report res.threw=1 with
+           no exception, which violates the JNI contract the Java stub relies on. */
+        fnj_throw_by_name(env, "java/lang/InternalError", "fnj: class index out of range");
+        return NULL;
+    }
     c = g_classes[strIdx];
     if (c) return c;
     {
@@ -173,11 +198,19 @@ static jlong fnj_ldiv(jlong a, jlong b) { if (b == -1) return -a; return a / b; 
 static jlong fnj_lrem(jlong a, jlong b) { if (b == -1) return 0; return a % b; }
 
 /* pop method args (right-to-left) honoring slot widths; returns count */
-static jint fnj_pop_args(const char* desc, jint* sp, fnj_slot* st, jvalue* out) {
-    jint kinds[40], n = 0, i;
+/* cap is the declared length of `out`. The bound is checked during the descriptor walk,
+   before anything is popped, so *sp is untouched on failure. Returns -1 with an InternalError
+   pending if the descriptor needs more slots than the caller can hold. */
+static jint fnj_pop_args(JNIEnv* env, const char* desc, jint* sp, fnj_slot* st, jvalue* out, jint cap) {
+    jint kinds[FNJ_MAX_ARGS], n = 0, i;
     const char* d = desc + 1;
+    if (cap > FNJ_MAX_ARGS) cap = FNJ_MAX_ARGS;
     while (*d != ')' && *d) {
         char c = *d;
+        if (n >= cap) {
+            fnj_throw_by_name(env, "java/lang/InternalError", "fnj: too many call arguments");
+            return -1;
+        }
         if (c == 'J') { kinds[n++] = 6; d++; }
         else if (c == 'D') { kinds[n++] = 8; d++; }
         else if (c == 'F') { kinds[n++] = 7; d++; }
@@ -659,8 +692,8 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0xB6: case 0xB9: {
                 r = remap[(code[pc] << 8) | code[pc + 1]];
                 pc += (op == 0xB9) ? 4 : 2;
-                { jvalue args[40]; jobject selfv;
-                  fnj_pop_args(fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args);
+                { jvalue args[FNJ_MAX_ARGS]; jobject selfv;
+                  if (fnj_pop_args(env, fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
                   selfv = st[--sp].l; FNJ_NULL_CHECK(selfv);
                   a = fnj_call(env, r & 0x0FFFFFFF, selfv, NULL, 0, args); FNJ_EXC_AT();
                   if (fnj_mrefs[r & 0x0FFFFFFF].kind != 0) FNJ_PUSH_BY_KIND(a, fnj_mrefs[r & 0x0FFFFFFF].kind); }
@@ -669,22 +702,24 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             /* 0xB7 invokespecial */
             case 0xB7: {
                 r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 2;
-                { jvalue args[40]; jobject selfv;
-                  fnj_pop_args(fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args);
+                { jvalue args[FNJ_MAX_ARGS]; jobject selfv;
+                  if (fnj_pop_args(env, fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
                   selfv = st[--sp].l;
                   { jclass owner = fnj_class(env, fnj_mrefs[r & 0x0FFFFFFF].clsStr);
                     if (!owner) goto dispatch;
-                    if (selfv) {
-                        a = fnj_call(env, r & 0x0FFFFFFF, selfv, owner, 1, args); FNJ_EXC_AT();
-                        if (fnj_mrefs[r & 0x0FFFFFFF].kind != 0) FNJ_PUSH_BY_KIND(a, fnj_mrefs[r & 0x0FFFFFFF].kind);
-                    } } }
+                    /* Resolution happens before the null check, matching the JVM. A null
+                       receiver used to skip the call silently instead of throwing. */
+                    FNJ_NULL_CHECK(selfv);
+                    a = fnj_call(env, r & 0x0FFFFFFF, selfv, owner, 1, args); FNJ_EXC_AT();
+                    if (fnj_mrefs[r & 0x0FFFFFFF].kind != 0) FNJ_PUSH_BY_KIND(a, fnj_mrefs[r & 0x0FFFFFFF].kind);
+                    } }
                 break;
             }
             /* 0xB8 invokestatic */
             case 0xB8: {
                 r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 2;
-                { jvalue args[40];
-                  fnj_pop_args(fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args);
+                { jvalue args[FNJ_MAX_ARGS];
+                  if (fnj_pop_args(env, fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
                   { jclass owner = fnj_class(env, fnj_mrefs[r & 0x0FFFFFFF].clsStr);
                     if (!owner) goto dispatch;
                     a = fnj_call(env, r & 0x0FFFFFFF, NULL, owner, 2, args); FNJ_EXC_AT();
@@ -765,11 +800,33 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                 break;
             }
             /* 0xC5 multianewarray */
-            case 0xC5: { jint nd = code[pc + 2]; jint dims[16], di;
+            case 0xC5: { jint nd = code[pc + 2]; jint dims[FNJ_MAX_DIMS], di;
                          r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 3;
+                         if (nd < 1 || nd > FNJ_MAX_DIMS || nd > sp || !g_reflectArray || !g_multiNew) {
+                             fnj_throw_by_name(env, "java/lang/InternalError", "fnj: bad multianewarray");
+                             goto dispatch;
+                         }
                          for (di = nd - 1; di >= 0; di--) dims[di] = st[--sp].i;
                          { jclass comp = fnj_class(env, fnj_clss[r & 0x0FFFFFFF]);
                            if (!comp) goto dispatch;
+                           /* The constant pool entry is the full array class, but newInstance
+                              wants the component type. Passing the array class doubled the
+                              dimensionality of every result. multianewarray allocates only the
+                              leading nd dimensions, so nd can be less than the total; stripping
+                              exactly nd levels is correct in both cases. */
+                           if (!g_getComponentType) {
+                               fnj_throw_by_name(env, "java/lang/InternalError", "fnj: getComponentType unavailable");
+                               goto dispatch;
+                           }
+                           for (di = 0; di < nd && comp; di++) {
+                               jclass up = (jclass)(*env)->CallObjectMethod(env, comp, g_getComponentType);
+                               FNJ_EXC_AT();
+                               comp = up;
+                           }
+                           if (!comp) {
+                               fnj_throw_by_name(env, "java/lang/InternalError", "fnj: multianewarray component type");
+                               goto dispatch;
+                           }
                            { jintArray da = (*env)->NewIntArray(env, nd);
                              if (!da) goto dispatch;
                              (*env)->SetIntArrayRegion(env, da, 0, nd, dims);
