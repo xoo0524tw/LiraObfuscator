@@ -1,0 +1,25 @@
+plugins { id 'java' }
+repositories { mavenCentral() }
+sourceSets {
+    payload { java.srcDir 'src/payload/java' }
+}
+dependencies {
+    implementation sourceSets.payload.output
+    implementation 'org.openjdk.jmh:jmh-core:1.37'
+    annotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+}
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+tasks.register('payloadJar', Jar) {
+    archiveFileName = 'payload.jar'
+    from sourceSets.payload.output
+}
+jar {
+    archiveFileName = 'harness.jar'
+    manifest { attributes 'Main-Class': 'org.openjdk.jmh.Main' }
+    from configurations.runtimeClasspath.findAll { it.name.endsWith('.jar') }.collect { zipTree(it) }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+}
