@@ -60,6 +60,17 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def write_text(path: Path, text: str) -> None:
+    """Write with explicit LF endings.
+
+    Text-mode writes translate newlines on Windows, which produces CRLF files
+    that `sha256sum -c` rejects. Evidence manifests must stay portable.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
 def untracked_files(repo: Path) -> list[str]:
     lines = run_git(repo, "status", "--porcelain=v1", "-uall").splitlines()
     paths = []
@@ -80,9 +91,9 @@ def copy_tree_with_hashes(
     repo: Path,
     rel_sources: list[str],
     dest_root: Path,
-    manifest_name: str,
     dry_run: bool,
 ) -> tuple[list[dict], list[str]]:
+    """Copy each source into dest_root, preserving its repo-relative path."""
     records: list[dict] = []
     errors: list[str] = []
     for rel in rel_sources:
@@ -98,12 +109,17 @@ def copy_tree_with_hashes(
                     )
             continue
         records.append(_copy_one(repo, rel, dest_root, dry_run, errors))
-    records = [r for r in records if r]
-    if not dry_run:
-        dest_root.parent.mkdir(parents=True, exist_ok=True)
-        lines = [f"{r['sha256']}  {r['repo_path']}" for r in records]
-        (dest_root.parent / manifest_name).write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return records, errors
+    return [r for r in records if r], errors
+
+
+def write_manifest(dest_root: Path, manifest_name: str, records: list[dict]) -> None:
+    """Emit a `sha256sum -c` compatible manifest next to the copied tree.
+
+    Paths are repo-relative, so the same file verifies the copies in the archive
+    and the originals in the working tree.
+    """
+    lines = [f"{r['sha256']}  {r['repo_path']}" for r in records]
+    write_text(dest_root.parent / manifest_name, "\n".join(lines) + "\n")
 
 
 def _copy_one(repo: Path, rel: str, dest_root: Path, dry_run: bool, errors: list[str]) -> dict | None:
@@ -171,10 +187,7 @@ def record_toolchain(repo: Path, dest: Path, dry_run: bool) -> dict:
     info["gradle_distribution"] = "https://services.gradle.org/distributions/gradle-8.14.5-bin.zip"
 
     if not dry_run:
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest / "toolchain.json").write_text(
-            json.dumps(info, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        write_text(dest / "toolchain.json", json.dumps(info, indent=2, ensure_ascii=False) + "\n")
     return info
 
 
@@ -207,6 +220,13 @@ def main() -> int:
 
     frozen_roots = tuple(args.frozen) if args.frozen else DEFAULT_FROZEN
 
+    # Evidence is append-only. Silently re-running into an existing snapshot
+    # would replace a recorded tree state with a different one.
+    if not args.dry_run and (dest / "MANIFEST.json").exists():
+        raise SystemExit(
+            f"{dest} already holds a snapshot. Pass a different --dest instead of overwriting it."
+        )
+
     print(f"repository : {repo}")
     print(f"branch     : {branch}")
     print(f"HEAD       : {head}")
@@ -219,9 +239,11 @@ def main() -> int:
 
     untracked = untracked_files(repo)
     untracked_records, untracked_errors = copy_tree_with_hashes(
-        repo, untracked, dest / "untracked", "untracked.sha256", args.dry_run
+        repo, untracked, dest / "untracked", args.dry_run
     )
     errors.extend(untracked_errors)
+    if not args.dry_run:
+        write_manifest(dest / "untracked", "untracked.sha256", untracked_records)
     print(f"untracked  : {len(untracked_records)} files copied")
 
     frozen_records: list[dict] = []
@@ -230,22 +252,22 @@ def main() -> int:
         if not source.exists():
             errors.append(f"frozen root missing: {root}")
             continue
-        records, root_errors = copy_tree_with_hashes(
-            repo, [root], dest / "frozen", "frozen.sha256", args.dry_run
-        )
+        records, root_errors = copy_tree_with_hashes(repo, [root], dest / "frozen", args.dry_run)
         frozen_records.extend(records)
         errors.extend(root_errors)
+    # Written once, after every root, so a repeatable --frozen cannot leave a
+    # manifest that only describes the last directory.
+    if not args.dry_run:
+        write_manifest(dest / "frozen", "frozen.sha256", frozen_records)
     print(f"frozen     : {len(frozen_records)} files copied")
 
     if not args.dry_run:
         git_dir = dest / "git"
         git_dir.mkdir(parents=True, exist_ok=True)
-        (git_dir / "branch.txt").write_text(branch + "\n", encoding="utf-8")
-        (git_dir / "head.txt").write_text(head + "\n", encoding="utf-8")
-        (git_dir / "status.txt").write_text(
-            run_git(repo, "status", "--porcelain=v1", "-uall"), encoding="utf-8"
-        )
-        (git_dir / "log.txt").write_text(run_git(repo, "log", "--oneline", "-20"), encoding="utf-8")
+        write_text(git_dir / "branch.txt", branch + "\n")
+        write_text(git_dir / "head.txt", head + "\n")
+        write_text(git_dir / "status.txt", run_git(repo, "status", "--porcelain=v1", "-uall"))
+        write_text(git_dir / "log.txt", run_git(repo, "log", "--oneline", "-20"))
         # --binary keeps the diff able to restore tracked binary edits.
         with (git_dir / "tracked.diff").open("wb") as handle:
             subprocess.run(
@@ -277,10 +299,7 @@ def main() -> int:
         ),
     }
     if not args.dry_run:
-        dest.mkdir(parents=True, exist_ok=True)
-        (dest / "MANIFEST.json").write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        write_text(dest / "MANIFEST.json", json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
 
     if errors:
         print(f"\n{len(errors)} problem(s):")
