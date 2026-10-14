@@ -36,6 +36,27 @@
       "timeoutSeconds": 90
     },
     {
+      "id": "super-retarget",
+      "title": "one-pass bridge names with multiple targets, reuse and existing members",
+      "main": "diff.SuperRetarget",
+      "audit": "C1/S7 cascading bridge retarget",
+      "vmSelect": [
+        "diff/SuperRetarget$Bare#warm#()Ljava/lang/String;",
+        "diff/SuperRetarget$Bare#both#()Ljava/lang/String;",
+        "diff/SuperRetarget$Sub#warm#()Ljava/lang/String;",
+        "diff/SuperRetarget$Sub#both#()Ljava/lang/String;",
+        "diff/SuperRetarget$Sub#again#()Ljava/lang/String;"
+      ],
+      "nativeSelect": [
+        "diff/SuperRetarget$Bare#warm#()Ljava/lang/String;",
+        "diff/SuperRetarget$Bare#both#()Ljava/lang/String;",
+        "diff/SuperRetarget$Sub#warm#()Ljava/lang/String;",
+        "diff/SuperRetarget$Sub#both#()Ljava/lang/String;",
+        "diff/SuperRetarget$Sub#again#()Ljava/lang/String;"
+      ],
+      "timeoutSeconds": 90
+    },
+    {
       "id": "pop-reference",
       "title": "discarding a reference-returning call must not silently drop the method",
       "main": "diff.PopReference",
@@ -92,7 +113,10 @@
       "title": "monitors are object-identity keyed, not equals/hashCode keyed",
       "main": "diff.MonitorIdentity",
       "audit": "P1-T1 monitor (VM.MONITORS is a WeakHashMap)",
-      "expect": {"vm": "reject", "vm-native": "reject"},
+      "expect": {
+        "vm": "reject",
+        "vm-native": "reject"
+      },
       "vmSelect": [
         "diff/MonitorIdentity#holdLock#(Ljava/lang/Object;J)V",
         "diff/MonitorIdentity#tryOther#(Ljava/lang/Object;)V"
@@ -101,34 +125,63 @@
         "diff/MonitorIdentity#holdLock#(Ljava/lang/Object;J)V",
         "diff/MonitorIdentity#tryOther#(Ljava/lang/Object;)V"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "rejectCodes": {
+        "vm": "JVM_MONITOR",
+        "vm-native": "JVM_MONITOR"
+      }
     },
     {
       "id": "monitor-mixed",
       "title": "a plain Java synchronized block must exclude an interpreted one",
       "main": "diff.MonitorMixed",
       "audit": "P1-T1 monitor (emulated lock vs JVM monitor)",
-      "expect": {"vm": "reject", "vm-native": "reject"},
-      "vmSelect": ["diff/MonitorMixed#vmHold#(J)V"],
-      "nativeSelect": ["diff/MonitorMixed#vmHold#(J)V"],
-      "timeoutSeconds": 120
+      "expect": {
+        "vm": "reject",
+        "vm-native": "reject"
+      },
+      "vmSelect": [
+        "diff/MonitorMixed#vmHold#(J)V"
+      ],
+      "nativeSelect": [
+        "diff/MonitorMixed#vmHold#(J)V"
+      ],
+      "timeoutSeconds": 120,
+      "rejectCodes": {
+        "vm": "JVM_MONITOR",
+        "vm-native": "JVM_MONITOR"
+      }
     },
     {
       "id": "monitor-wait-notify",
       "title": "Object.wait inside a converted synchronized block",
       "main": "diff.MonitorWaitNotify",
       "audit": "P1-T1 monitor (wait/notify)",
-      "expect": {"vm": "reject", "vm-native": "reject"},
-      "vmSelect": ["diff/MonitorWaitNotify#waitOnce#(Ljava/lang/Object;)Ljava/lang/String;"],
-      "nativeSelect": ["diff/MonitorWaitNotify#waitOnce#(Ljava/lang/Object;)Ljava/lang/String;"],
-      "timeoutSeconds": 90
+      "expect": {
+        "vm": "reject",
+        "vm-native": "reject"
+      },
+      "vmSelect": [
+        "diff/MonitorWaitNotify#waitOnce#(Ljava/lang/Object;)Ljava/lang/String;"
+      ],
+      "nativeSelect": [
+        "diff/MonitorWaitNotify#waitOnce#(Ljava/lang/Object;)Ljava/lang/String;"
+      ],
+      "timeoutSeconds": 90,
+      "rejectCodes": {
+        "vm": "JVM_MONITOR",
+        "vm-native": "JVM_MONITOR"
+      }
     },
     {
       "id": "monitor-reentrant",
       "title": "reentrant acquisition and release when the body throws",
       "main": "diff.MonitorReentrant",
       "audit": "P1-T1 monitor (reentrancy, exception release)",
-      "expect": {"vm": "reject", "vm-native": "reject"},
+      "expect": {
+        "vm": "reject",
+        "vm-native": "reject"
+      },
       "vmSelect": [
         "diff/MonitorReentrant#nested#(Ljava/lang/Object;)I",
         "diff/MonitorReentrant#throwInside#(Ljava/lang/Object;)I"
@@ -137,7 +190,11 @@
         "diff/MonitorReentrant#nested#(Ljava/lang/Object;)I",
         "diff/MonitorReentrant#throwInside#(Ljava/lang/Object;)I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "rejectCodes": {
+        "vm": "JVM_MONITOR",
+        "vm-native": "JVM_MONITOR"
+      }
     },
     {
       "id": "clinit-order",
@@ -166,33 +223,57 @@
       "main": "diff.OverflowWrap",
       "audit": "P1-T1 semantics (signed overflow is UB in the C interpreter)",
       "vmSelect": [
-        "diff/OverflowWrap#iadd#(II)I", "diff/OverflowWrap#isub#(II)I",
-        "diff/OverflowWrap#imul#(II)I", "diff/OverflowWrap#ineg#(I)I",
-        "diff/OverflowWrap#ladd#(JJ)J", "diff/OverflowWrap#lsub#(JJ)J",
-        "diff/OverflowWrap#lmul#(JJ)J", "diff/OverflowWrap#lneg#(J)J",
-        "diff/OverflowWrap#idiv#(II)I", "diff/OverflowWrap#irem#(II)I",
-        "diff/OverflowWrap#ldiv#(JJ)J", "diff/OverflowWrap#lrem#(JJ)J",
-        "diff/OverflowWrap#ishl#(II)I", "diff/OverflowWrap#ishr#(II)I",
-        "diff/OverflowWrap#iushr#(II)I", "diff/OverflowWrap#lshl#(JI)J",
-        "diff/OverflowWrap#lshr#(JI)J", "diff/OverflowWrap#lushr#(JI)J",
-        "diff/OverflowWrap#d2i#(D)I", "diff/OverflowWrap#d2l#(D)J",
-        "diff/OverflowWrap#f2i#(F)I", "diff/OverflowWrap#f2l#(F)J",
-        "diff/OverflowWrap#i2b#(I)I", "diff/OverflowWrap#i2c#(I)I",
+        "diff/OverflowWrap#iadd#(II)I",
+        "diff/OverflowWrap#isub#(II)I",
+        "diff/OverflowWrap#imul#(II)I",
+        "diff/OverflowWrap#ineg#(I)I",
+        "diff/OverflowWrap#ladd#(JJ)J",
+        "diff/OverflowWrap#lsub#(JJ)J",
+        "diff/OverflowWrap#lmul#(JJ)J",
+        "diff/OverflowWrap#lneg#(J)J",
+        "diff/OverflowWrap#idiv#(II)I",
+        "diff/OverflowWrap#irem#(II)I",
+        "diff/OverflowWrap#ldiv#(JJ)J",
+        "diff/OverflowWrap#lrem#(JJ)J",
+        "diff/OverflowWrap#ishl#(II)I",
+        "diff/OverflowWrap#ishr#(II)I",
+        "diff/OverflowWrap#iushr#(II)I",
+        "diff/OverflowWrap#lshl#(JI)J",
+        "diff/OverflowWrap#lshr#(JI)J",
+        "diff/OverflowWrap#lushr#(JI)J",
+        "diff/OverflowWrap#d2i#(D)I",
+        "diff/OverflowWrap#d2l#(D)J",
+        "diff/OverflowWrap#f2i#(F)I",
+        "diff/OverflowWrap#f2l#(F)J",
+        "diff/OverflowWrap#i2b#(I)I",
+        "diff/OverflowWrap#i2c#(I)I",
         "diff/OverflowWrap#i2s#(I)I"
       ],
       "nativeSelect": [
-        "diff/OverflowWrap#iadd#(II)I", "diff/OverflowWrap#isub#(II)I",
-        "diff/OverflowWrap#imul#(II)I", "diff/OverflowWrap#ineg#(I)I",
-        "diff/OverflowWrap#ladd#(JJ)J", "diff/OverflowWrap#lsub#(JJ)J",
-        "diff/OverflowWrap#lmul#(JJ)J", "diff/OverflowWrap#lneg#(J)J",
-        "diff/OverflowWrap#idiv#(II)I", "diff/OverflowWrap#irem#(II)I",
-        "diff/OverflowWrap#ldiv#(JJ)J", "diff/OverflowWrap#lrem#(JJ)J",
-        "diff/OverflowWrap#ishl#(II)I", "diff/OverflowWrap#ishr#(II)I",
-        "diff/OverflowWrap#iushr#(II)I", "diff/OverflowWrap#lshl#(JI)J",
-        "diff/OverflowWrap#lshr#(JI)J", "diff/OverflowWrap#lushr#(JI)J",
-        "diff/OverflowWrap#d2i#(D)I", "diff/OverflowWrap#d2l#(D)J",
-        "diff/OverflowWrap#f2i#(F)I", "diff/OverflowWrap#f2l#(F)J",
-        "diff/OverflowWrap#i2b#(I)I", "diff/OverflowWrap#i2c#(I)I",
+        "diff/OverflowWrap#iadd#(II)I",
+        "diff/OverflowWrap#isub#(II)I",
+        "diff/OverflowWrap#imul#(II)I",
+        "diff/OverflowWrap#ineg#(I)I",
+        "diff/OverflowWrap#ladd#(JJ)J",
+        "diff/OverflowWrap#lsub#(JJ)J",
+        "diff/OverflowWrap#lmul#(JJ)J",
+        "diff/OverflowWrap#lneg#(J)J",
+        "diff/OverflowWrap#idiv#(II)I",
+        "diff/OverflowWrap#irem#(II)I",
+        "diff/OverflowWrap#ldiv#(JJ)J",
+        "diff/OverflowWrap#lrem#(JJ)J",
+        "diff/OverflowWrap#ishl#(II)I",
+        "diff/OverflowWrap#ishr#(II)I",
+        "diff/OverflowWrap#iushr#(II)I",
+        "diff/OverflowWrap#lshl#(JI)J",
+        "diff/OverflowWrap#lshr#(JI)J",
+        "diff/OverflowWrap#lushr#(JI)J",
+        "diff/OverflowWrap#d2i#(D)I",
+        "diff/OverflowWrap#d2l#(D)J",
+        "diff/OverflowWrap#f2i#(F)I",
+        "diff/OverflowWrap#f2l#(F)J",
+        "diff/OverflowWrap#i2b#(I)I",
+        "diff/OverflowWrap#i2c#(I)I",
         "diff/OverflowWrap#i2s#(I)I"
       ],
       "timeoutSeconds": 90
@@ -234,9 +315,15 @@
       "title": "a long loop accumulates JNI local references inside one PushLocalFrame",
       "main": "diff.LocalRefs",
       "audit": "P1-T1 JNI lifecycle (PushLocalFrame 1024 popped only at return)",
-      "jvmArgs": ["-Xcheck:jni"],
-      "vmSelect": ["diff/LocalRefs#totalLength#(Ljava/util/List;I)I"],
-      "nativeSelect": ["diff/LocalRefs#totalLength#(Ljava/util/List;I)I"],
+      "jvmArgs": [
+        "-Xcheck:jni"
+      ],
+      "vmSelect": [
+        "diff/LocalRefs#totalLength#(Ljava/util/List;I)I"
+      ],
+      "nativeSelect": [
+        "diff/LocalRefs#totalLength#(Ljava/util/List;I)I"
+      ],
       "timeoutSeconds": 180
     },
     {
@@ -244,7 +331,11 @@
       "title": "a user method that itself calls a signature-polymorphic MethodHandle method",
       "main": "diff.MethodHandleCall",
       "audit": "P1-T1 invoke (signature-polymorphic methods cannot be invoked reflectively)",
-      "expect": {"vm": "reject", "native": "reject", "vm-native": "reject"},
+      "expect": {
+        "vm": "reject",
+        "native": "reject",
+        "vm-native": "reject"
+      },
       "vmSelect": [
         "diff/MethodHandleCall#add#(II)I",
         "diff/MethodHandleCall#addOrdinary#(II)I",
@@ -257,7 +348,12 @@
         "diff/MethodHandleCall#addExact#(II)I",
         "diff/MethodHandleCall#addInvoke#(II)I"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "rejectCodes": {
+        "vm": "SIGNATURE_POLYMORPHIC",
+        "native": "SIGNATURE_POLYMORPHIC",
+        "vm-native": "SIGNATURE_POLYMORPHIC"
+      }
     }
   ]
 }
