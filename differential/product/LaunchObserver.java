@@ -9,6 +9,7 @@ public final class LaunchObserver {
     private static final Set<String> seen = Collections.synchronizedSet(new HashSet<String>());
     public static void signal(String event) {
         if (seen.add(event)) System.err.println("P0P1_OBSERVER " + System.nanoTime() + " " + event);
+        ProductScenarios.signal(event);
     }
     public static void premain(String config, Instrumentation instrumentation) throws Exception {
         final Map<String,Map<String,String>> watches = new HashMap<String,Map<String,String>>();
