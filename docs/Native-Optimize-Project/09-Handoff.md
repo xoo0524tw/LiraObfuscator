@@ -106,6 +106,8 @@ hash／SHA 尚無時寫「未建立」，不要填示例 SHA 冒充。新模型�
 
 ## 7. 給下一個模型的起始任務
 
+2026-10-14 P0/P1 已部分實作，最新接手範本改用 [收尾清單第 7 節](P0-P1-CLOSEOUT-2026-10-14.md)。產品位置與 ProtectedLaunch 已提供，先做 C1～C3，保留未提交審核文件與精確產物；下段僅保留初始開工範本作歷史參考。
+
 「在此專案讀取 `docs/Native-Optimize-Project` 全部計劃與 `PROGRESS.md`。先核對工作區及 Git，依 01 文件保全上一輪未提交的環境／benchmark／修正，於實作前建立獨立 `codex/native-optimize-project` 分支。完成 P0 的可重現 baseline 後，執行 P1 語意檢查、policy schema 及 capability report。分段 commit，保存 last-good、原始證據及 rollback；不要開始完整後端重寫，也不要改新後端預設值。」
 
 這段是交接範本，不表示本次已啟動其他模型或已授權自動發佈。

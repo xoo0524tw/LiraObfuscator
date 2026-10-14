@@ -1,10 +1,10 @@
 # Native／VM 效能與防護重構計劃
 
-建立日期：2026-10-13。狀態：設計與交接計劃；P0 的可交付項目已完成，本計劃的新產品程式碼實作尚未開始。
+建立日期：2026-10-13。本文保留設計與交接計劃；目前 P0／P1 仍為 partial，P1-T1 已交付稽核及修正，但獨立審核發現需追加修復的語意反例。最新證據見 [PROGRESS](PROGRESS.md) 與 [P0／P1 審核](AUDIT-P0-P1-2026-10-14.md)。
 
 2026-10-14 已完成 Astra 意見的逐項審查，採納五項契約補強與排程修正。接手時一併閱讀 [審查與修訂紀錄](REVIEW-2026-10-13.md)，以修訂後的來源／政策、呼叫、cache 與驗收規則為準。
 
-2026-10-14 起執行 P0。實作分支 `codex/native-optimize-project` 已建立，前置成果已分組提交，基線 tag 與 ADR-001 已交付；P1 尚未開始。實際狀態以 [PROGRESS.md](PROGRESS.md) 與 Git 證據判定。
+2026-10-14 起執行 P0。實作分支 `codex/native-optimize-project` 已建立，前置成果已分組提交，基線 tag 與 ADR-001 已交付；P1 已開始，policy schema、capability report、output 原子替換等尚未完成。實際狀態以 [PROGRESS.md](PROGRESS.md) 與 Git 證據判定。
 
 本目錄位於 LiraObfuscator 專案的 `docs/Native-Optimize-Project`。專案中的工具名稱為 Facet；本文的 Native 與 VM 指 `facet-native` 現有後處理器及自訂 VM，不表示已整合商用 VMProtect／Themida。
 
@@ -27,6 +27,10 @@
 上述第 2 與第 3 項已於 2026-10-14 的 P0 執行：分支 `codex/native-optimize-project` 已建立，上一輪的環境設定、修正、benchmark 與計劃文件已分組提交，前置狀態已封存到 git-ignored 的 `.evidence/`。第 5 項尚未適用，新後端還沒有實作。逐項證據見 [PROGRESS.md](PROGRESS.md) 的事件紀錄與 [ADR-001](adr/ADR-001-baseline-and-budgets.md)。
 
 ## 文件導覽
+
+實作進度審核另見 [AUDIT-P0-P1-2026-10-14.md](AUDIT-P0-P1-2026-10-14.md)，包含獨立重現、保存產物復驗與下一步建議。
+
+目前交給工作模型的執行清單是 [P0-P1-CLOSEOUT-2026-10-14.md](P0-P1-CLOSEOUT-2026-10-14.md)，包含 Tenacity／ProtectedLaunch 測試、C1～C12 修正與完成標準；產品只讀盤點見 [TENACITY-INVENTORY-2026-10-14.json](TENACITY-INVENTORY-2026-10-14.json)。
 
 | 文件 | 接手時要解決的問題 |
 | --- | --- |
