@@ -1,5 +1,7 @@
 # 接手指南、決策與紀錄範本
 
+目前入口為 [2026-10-14 收尾結果](CLOSEOUT-RESULTS-2026-10-14.md)。P0 completed、P1 partial；先補 T2／T4 及人工／外部資料驗收，不提前進 P2。精確 artifacts 在本地 evidence 與 OpenArchive，舊 baseline tag 不覆寫。
+
 ## 1. 接手模型的第一輪工作
 
 閱讀 README、PROGRESS 及 Git 規範，再讀負責階段的技術文件與相依階段。確認 repo、HEAD、分支、dirty/untracked 檔案、已提交／未提交證據及 applicable instructions。

@@ -1,43 +1,31 @@
 # Native／VM 重構進度
 
-最後更新：2026-10-14。
+最後更新：2026-10-14（本輪執行收尾）。
 
 ## 當前狀態
 
-P0 的可交付項目已完成，P1 已開始。實作分支已建立，上一輪未提交的環境設定、修正、benchmark 與計劃文件已分組提交，前置狀態已封存，基線 tag 與 ADR-001 已交付。上一輪的兩項產品修正在 P0 完成提交；本計劃自己的產品程式碼改動從 P1-T1 起，語意修正在 `9ea2ed6`，能力門檻在 `f918b11`，稽核結論見 [ADR-003](adr/ADR-003-call-monitor-constructor-support.md)。
+**P0 completed；P1 partial。** 新增審核反例已修復，完成 20 fixture 三模式、同一批產物的 Java 8／17 復驗，以及 bridge 十 seed；P1 的生命週期、完整 report 邊界及人工遊戲驗收仍未全部完成。詳見 [本輪結果](CLOSEOUT-RESULTS-2026-10-14.md) 與 [C1～C12 原清單](P0-P1-CLOSEOUT-2026-10-14.md)。未進入 P2，沒有 release／promotion 候選。
 
-P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本輪不執行，因此現有 2026-10-13 的數字只能作預算分母，不能當成乾淨基線；該批資料的一般矩陣完成於使用者通知 Kaspersky 排除之前，Native VM 子集完成於之後，原報告禁止跨這兩個時段推算純演算法改善率。這項記為 P0 未完成缺口，不以既有數字填補。
-
-獨立審核補充（產品 HEAD `08c59b8`）：[P0／P1 審核報告](AUDIT-P0-P1-2026-10-14.md) 確認原矩陣及封存完整性，但重現 super bridge 改名串連覆寫（plain `A:B`、VM `B:B`）、expected reject 的 harness 假陽性、既有 output 被刪除，以及 Java 8 原生 local refs 累積。P1-T1 的稽核交付保留，產品修正驗收需追加；`f918b11` 的 last-function-good 僅描述原 14 fixture／固定 seed／Java 17 範圍，不表示全部後端語意可靠。P0／P1 partial 與 performance／protection 未驗收的判定維持。
-
-使用者已提供產品位置 `C:/Users/USER/IdeaProjects/Tenacity`，並指定 ProtectedLaunch 可作保護測試。已完成只讀盤點，產品 HEAD／選取／現有 artifact hash 見 [inventory](TENACITY-INVENTORY-2026-10-14.json)；「產品位置未取得」的阻擋解除，正式政策、source/build provenance、新基線及實際產品啟動驗證仍待完成。接手依 [P0／P1 收尾清單](P0-P1-CLOSEOUT-2026-10-14.md) 的 C1～C12 執行，本次沒有修改或啟動 Tenacity。
-
-目前已確認可用 javap、JAR 解包與 Python 做 Java 產物檢查，獨立審核已核對部分 runtime flags／Java body。原生反組譯、final DLL 語意分析與通用解碼工具的正式防護測試仍未評估；缺原生分析工具不阻擋 Java/JAR 檢查及目前的語意修正。新增工具需固定版本、來源與 SHA-256，依當時執行環境的權限處理。
-
-- 文件建立時分支：`main`。
-- 文件建立時 HEAD：`d0667cd9c80cb8c3dd6a092f1f04e44d94937b8f`。
-- 實作分支：`codex/native-optimize-project`，分支點 `d0667cd9c80cb8c3dd6a092f1f04e44d94937b8f`。
-- 新計劃 baseline commit／tag：`712fc5a8ff3ac9bec38fe6e23dad65cda07b9404`／`native-opt/baseline-2026-10-14`。
-- 本計劃 implementation SHA：`f918b1191e83982a35667bd311e1b3982579290e`（P1-T1 的語意修正與兩道能力門檻）。
-- 本計劃 functionVerification SHA：`f918b1191e83982a35667bd311e1b3982579290e`；證據為 `differential/build/matrix-post-sp-gate/report.json`，14 fixture × 3 模式，harness exit 0，tool jar sha256 前 12 碼 `2514e7a1283b`。
-- 本計劃 last-function-good SHA：`f918b1191e83982a35667bd311e1b3982579290e`，依上述矩陣全通過；前一值 `712fc5a8ff3ac9bec38fe6e23dad65cda07b9404` 只通過 `verifyRuntimeSelection`，那是選取與 seed 回歸檢查，不是 JVM 語意測試。其後到本文件最後更新為止的 commit（`255d049`、`afbc100`、`e39280f`）只改文件並新增證據封存工具，`git diff f918b11 HEAD -- facet-native/ differential/` 為空，所以這個 SHA 的驗證仍描述 HEAD 的產品樹；往後若有任何 commit 動到這兩個目錄，本行即失效，必須重新量測再更新。
-- 本計劃 performance SHA：未建立。S9 門檻令 `--vm-nativeize-runtime` 少 native 化三個方法，效能方向未知且未量測，不得沿用 `docs/vmplan.md` 的「測試通過」。
-- 本計劃 last-release-good SHA／artifact：未建立，尚無任何 promotion 候選。
-- 前置成果：已提交並封存，snapshot 位於 `.evidence/native-optimize/20261014-001847-d0667cd9/`（git-ignored）；測量證據見 [2026-10-13 benchmark 報告](../../benchmark/results/2026-10-13/report.md)。
-- P1-T1 證據：`.evidence/native-optimize/20261014-023510-f918b119/`（git-ignored，1,048 個文字檔、388 KB，內含 `.gitignore` 擋掉的 2 份 `hs_err_pid` 崩潰日誌；`sha256sum -c` 對封存副本與 `differential/build/` 原始樹都是 0 個不符）；工具 `scripts/archive-differential-evidence.py`。
+- 分支：`codex/native-optimize-project`；開工 HEAD `08c59b87ad1f8ba987837ba8408588d81d0ddd5c`。
+- 原 baseline `712fc5a`／`native-opt/baseline-2026-10-14` 保留不動；新的 corrected baseline tag 為 `native-opt/baseline-corrected-2026-10-14`，指向本輪收尾文件／證據提交，不覆寫舊標籤。
+- 主要 implementation SHA：`51ac0ebc4c630485f63d240a0a6561018742ecd0`；最後 check source／scoped last-function-good 為 `04771f88fd5688b3d646ff0e35f704f65d17ca14`。
+- 最後工具 SHA-256：`ab2adc651f6f4c8679b0f47295e35609523713f7abe6fdcc053795b256617c87`。完整矩陣／產品／性能使用 `fc36978f9ec70ea1d48288d37260a6bf393f9d983d6c3302ad6971e134066c5b`，來自乾淨 `51ac0eb`。兩工具只有 build-provenance.json 不同，所有 executable／runtime entries 相同；比較證據為 `.evidence/native-optimize/tool-logical-equivalence.json`。
+- functionVerification 範圍：20 fixtures，VM 14 match／6 reject、Native 18／2、partial vm-native 14／6，各 JDK 46 實際執行相符／14 精確預期拒絕；10 seeds × 3 modes × 2 JDK bridge 相符；D1／D2 專測、29 output／alias／locked cases、policy／profile／artifact 配對負例與產品五模式啟動觀察。不是全部 JVM 語意／classloader／保護強度保證。
+- performance evidence：general source `b5f5872`、immediate source `d2f4ea1`，皆乾淨；66 個 Full JMH 結果與 typed／UTF-16／allocation crosscheck。這是新基線交付，不是性能目標達標。見 [general](../../benchmark/results/2026-10-14/general/report.md)、[immediate](../../benchmark/results/2026-10-14/immediate/report.md)。
+- protection：profile-contract passed；runtime protection not-evaluated。last-release-good SHA／artifact 未建立。core function tag 為 `native-opt/p1-core-function-verified-2026-10-14`，只代表上述範圍，不代表 P1 全部完成。
+- 產品：Tenacity `b72f8d6` 隔離快照 fresh Maven Java 8 plain／Facet inputs，VM 6／Native 2 原選取維持。五模式觀察到正常 start／main-menu draw 返回；視覺、世界／rotation、listener/config 與 Discord 正向／error 分支仍 pending。正式輸入與預算見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)。
+- 原 P0／T1／audit 封存保留。新本地證據為 `.evidence/native-optimize/`，外部副本為 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261014/`，逐檔 hash 與核對輸出見 MANIFEST.json／VERIFICATION.json。
 
 ## 階段表
 
-下表是實作排程；執行時功能、效能、防護及 promotion 各自記錄。P5 依賴 P3 的已驗證子集，可使用未最佳化 IR，不要求 P4 先在 legacy Java 後端達到效能門檻。
-
-狀態欄使用 completed／partial／in-progress／planned／blocked。partial 表示階段內有項目已交付並留下證據，但 [08-Roadmap-and-Tasks](08-Roadmap-and-Tasks.md) 的完成條件尚未全部滿足，剩餘項目寫在第三欄；不得讀成可跳過。
+function／performance／protection／promotion 分開判定。partial 表示完成部分交付且有證據，其餘門檻不能跳過。
 
 | 階段 | 狀態 | 證據／剩餘工作 |
 | --- | --- | --- |
-| 計劃與交接文件 | completed | 本目錄；這只表示文件交付，不表示實作驗收 |
-| P0 分支與新基線 | partial | 分支、snapshot、前置提交、工具身份及 baseline tag 已交付；Tenacity 已取得並盤點現有 8 個選取與 ProtectedLaunch 入口。正式產品政策／匹配 inputs／啟動驗證與乾淨重新測量待完成，歷史 deferred 不當成已通過 |
-| P1 語意／policy | partial | T1 稽核及原矩陣已交付（[ADR-003](adr/ADR-003-call-monitor-constructor-support.md)、14 fixture、三模式 expectation 通過）；[獨立審核](AUDIT-P0-P1-2026-10-14.md) 新增反例，產品修正驗收需追加。T2 只有可重用 harness／corpus 基礎，exception order、field access、GC／classloader 與 failure minimization 未完成。T3 policy schema、T4 capability report、T5 protection profile、T6 output 原子替換、T7 Gradle check 未完成 |
-| P2 Frame／bridge | planned | arena、stub cleanup、typed calls／fields、context |
+| 計劃與交接文件 | completed | 原清單、獨立 audit 與本輪結果保留 |
+| P0 分支與新基線 | completed | 可還原 source／工具／產品 inputs、8 方法與敏感政策、新 general＋immediate 基線及預算；不等於產品／release 驗收 |
+| P1 語意／policy | partial | 稽核新反例、JNI refs、並行 spec publication、policy／report／profile 初版、output 原子替換與 check 已交付；T2 剩餘 S8／lifecycle／litmus，T4 discovery／binding／錯誤碼，C9 人工與外部資料分支未完成 |
+| P2 Frame／bridge | planned | arena、stub cleanup、typed calls／fields、context；本輪未開始 |
 | P3 IR | planned | 模型、verifier、CFG／SSA／exception、adapter |
 | P4 IR 最佳化 | planned | passes、register allocation、融合與消融 |
 | P5 原生 ISA 子集 | planned | ABI、primitive runtime、stubs、internal calls |
@@ -45,29 +33,25 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 | P7 多樣化／封裝 | planned | crypto ADR、驗證、runtime integrity、防護測試 |
 | P8 AOT／regions | planned | C codegen、mixed ABI、batch／intrinsics |
 | P9 compiler | planned | profile／dispatch／LTO／PGO／cache |
-| P10 產品／promotion | planned | 真實產品、跨平台／第二台機器、defaults／rollback |
+| P10 產品／promotion | planned | 全產品、跨平台／第二台機器、defaults／rollback |
 
 ## 接手時先處理
 
-1. 讀取 [Git 與交付規範](01-Git-and-Delivery.md) 與 [ADR-001](adr/ADR-001-baseline-and-budgets.md)，確認分支仍在 `codex/native-optimize-project`，並核對 baseline tag 與 snapshot 是否可還原。
-2. 讀取 [收尾清單](P0-P1-CLOSEOUT-2026-10-14.md)、[任務分解](08-Roadmap-and-Tasks.md) 與 [交接格式](09-Handoff.md)。先依 C1～C3 修 super bridge、harness reject 及 output 原子替換，再補 JNI refs／T2／T3。T3 必須把 S5、S9、caller-sensitive 及同步限制表達成能力，不能只留在程式碼。
-3. 先使用現有 javap／JAR 工具核對產品；需要額外原生分析工具時固定版本／來源／hash。其未到位的防護項標 not-evaluated，不阻擋可完成的 P0／P1任務，也不推定防護通過。
-4. 重新測量基線時須在同一防毒與電源條件下成對執行，並保留 2026-10-13 的原始結果，不以新輪取代不利數字。
-5. `Main.java:40` 的 `Files.deleteIfExists(output)` 在任何轉換與驗證之前執行，第 101 行的 `ATOMIC_MOVE` 來不及保護它。S5 與 S9 門檻讓 explicit selection 更容易以非零 exit 結束，因此一次被拒絕的執行就會毀掉先前有效的 output。這是 P1-T6，在動 T3 之前先知道這個風險，不要在同一個 output 路徑上重跑被拒絕的選取。
+1. 從 [本輪收尾結果](CLOSEOUT-RESULTS-2026-10-14.md) 核對 scoped function-good、精確工具及 artifact hashes，不再把 Main 舊的提前刪除 output 或原始 bridge 串連錯誤當成未修。
+2. 補 T2 的剩餘 S8、classloader 卸載／共享 loader、native RSS、受控 volatile／同步 litmus 與更多例外解析順序；D1／D2 已有指定分支證據，但不是全面 memory-safety 證明。exceptions／tiny 的完整受控消融歸因仍待完成。
+3. 補 T4 的 annotation discovery 拒絕列、auto runtime 原身份／中間 input binding、policy／selection 穩定錯誤碼與負例；維持 actual artifact verification，不能退回只信 selection.resolved／converted N。
+4. 以相同 frozen Tenacity inputs 補視覺／世界／rotation／listener/config 與 Discord 正向／error 分支。start 的能力 probe 仍應精確拒絕 invokedynamic；不要宣稱整個 start 已保護或重複呼叫它作微基準。
+5. 對當前正式 metadata／runtime／有效組態有改動時補驗相應 artifact；性能只引用實際測量的 frozen bytes。critical 仍需 native-vm，不能以 partial runtime Native 化通過。
 
-## 已知限制
+## 已知限制與維度
 
-ADR-003 S9 查明，`MethodHandle.invoke`／`invokeExact` 與 `VarHandle` access mode 這類 signature-polymorphic 呼叫（JVMS 2.9.3）在兩個後端都無法連結。肇因是 javac 依呼叫點形狀發出描述符，而兩個後端都以名稱加描述符解析，宣告的描述符永遠是 `([Ljava/lang/Object;)Ljava/lang/Object;`。這類方法現在被明確拒絕並保留 bytecode，不再是交付後才在執行期失敗的靜默缺陷。門檻的代價是 `--vm-nativeize-runtime` 少 native 化三個方法（40 → 37），而這三個正是 VM 執行期最熱的路徑，效能影響未量測。
+signature-polymorphic 在兩後端拒絕。MethodHandle.invoke／invokeExact 的宣告回傳 Object；VarHandle access mode 可回傳 primitive 或 void，不能一律描述為 Object。partial runtime 的 super-call artifact auto Native 數為 31；歷史 37／40 仍只屬舊 artifact。VM.run、fieldGet／fieldPut 與部分 caller-sensitive lookup helpers 留在 Java。
 
-monitor 的支援狀態在兩個後端已經分開。native 用真實 JNI monitor，四項 monitor fixture 全數 match；VM 以 `WeakHashMap<Object,ReentrantLock>` 模擬，鍵是 equals／hashCode 而非物件身分，擋不住同一物件上的 plain `synchronized`，`Object.wait`／`notify` 還會丟 `IllegalMonitorStateException`，三點都無法從純 Java 修好，所以 S5 直接拒絕。constructor 的解析缺陷已修，`new-object-args` 以九個方法覆蓋。classloader、GC 互動、`Thread.holdsLock`、reflection 對轉換後方法的觀察、多執行緒競態與 JNI pending exception 仍未進入 corpus，不能宣稱等價。`local-refs` 以 `-Xcheck:jni` 執行但未觸發 `PushLocalFrame(1024)` 的累積上限，記為 not-evaluated。
+C4 在雙 JDK 的 local/root／callback／handler／GC 範圍已驗證：每個 JVM 400 萬次迭代／100 calls，暖機後 heap 有界，管理表上界 770，0 個專案 local-ref warnings。JDK NetworkInterface 警告另列。native RSS、loader 卸載與所有 pending-exception／訊息／特殊 allocation 路徑仍未全面驗收。
 
-算術子集很慢；一般 loop 融合效果不穩定；早期／晚期防毒設定不宜混算。
+66 個 JMH points 已保留所有 forks／iterations與配置量交叉檢查；20 個 allocation 讀值因與獨立計數器衝突而不採用。Silent 電源與防毒 productState 前後一致，未獨立讀取具體排除表，不能把這些結果跨舊環境解讀為改善率。15／25 ns 舊目標與後續性能門檻尚未宣稱達成。
 
-Tenacity 位置、現有選取與 artifact 身份已納入 inventory；正式產品政策、fresh build／mapping／啟動與正向分支仍未驗收。其他平台與正式 signing 身份依後續階段保留缺口，不標為通過。
-
-基線重新測量經使用者裁定本輪不執行，2026-10-13 的數字因此只能作 ADR-001 的預算分母，不能當成乾淨基線，也不能跨防毒設定變更時段比較。本機沒有反組譯或反編譯工具，原生側的靜態產物檢查、final DLL 檢查與通用解碼工具測試全部只能標 not-evaluated；工具能力契約在 P1-T5 可以寫出欄位，但不能宣稱已評估。ADR-001 的 15 ns 直接 Native 微方法預算與 25 ns 原生 VM 微方法預算都是設計目標，沒有實測基礎，取得第一個實測值後需以新 ADR 重新推導。exceptions 與 tiny 的 VM 成本有 3.5 倍差距且尚無解釋，P1-T2 與 P2 必須先解釋它。
-
-上述未重測與工具缺口是當時的紀錄。完成本輪 P0/P1 的新安排見 C10/C11：新基線未實際執行前維持 partial；Java 靜態檢查已有工具，不沿用「所有產物檢查都受阻」的解讀。`ProtectedLaunch.start` 與已選取的 `downloadDiscordImages` 分別作啟動入口及方法保護驗證，不反覆呼叫 start 作微基準。
+profile-contract passed 與 protection not-evaluated 同時成立。缺 native analysis 工具不阻擋 Java/JAR 檢查，亦不代表防護通過；新增工具仍需固定版本／來源／hash。其他平台、release signing、完整 reconstruction resistance 與 promotion 留在後續階段。
 
 ## 事件紀錄
 
@@ -93,3 +77,16 @@ Tenacity 位置、現有選取與 artifact 身份已納入 inventory；正式產
 產品與收尾安排（2026-10-14）：使用者提供 Tenacity，已唯讀取得 `master`／`b72f8d6`、保護選取與現有 artifacts hash，建立 inventory 及 C1～C12問題／解法／驗收／順序。產品未啟動、未重建或修改；P0／P1仍為 partial。
 
 後續每個 task 完成、驗證失敗、revert 或模型交接都在此追加紀錄，並連到具體 commit 與原始證據。不要覆蓋先前失敗事件。
+
+
+本輪執行追加（2026-10-14；取代上方事件中「尚未執行」的當時狀態）：
+
+| 日期 | 事件 | source／evidence／rollback |
+| --- | --- | --- |
+| 2026-10-14 | 保存既有 audit／inventory／C1～C12 清單 | `7584c3f`；原 evidence 不 reset／clean |
+| 2026-10-14 | C1／C2／C3 產品與 harness 修正 | `af8c75b`、`f2487d8`、`3d38284`；10 seed bridge、typed refusals、29 output／alias／locked cases；回滾依相依順序 revert |
+| 2026-10-14 | C4 refs 與 C5 新 corpus；發現並修復 cache 競態 | `2a6a00d`、`066022a`；v5 ClassCastException、逐行縮減保留；雙 JDK 20 fixtures＋D1／D2＋32M loop iterations 證據 |
+| 2026-10-14 | policy／profile／capability 與正常 check | `0aeba5d`、`b8113ba`、`868fe1a`、`bfb62ff`、`04771f8`；43 contracts、5 infrastructure injections、core corpus及 prior-output 快速矩陣；最後 Gradle check 成功 |
+| 2026-10-14 | 真實產品重建、差分及 fresh launch | `51ac0eb`、`b5f5872`；同一 plain／Facet input，VM 6／Native 2；五模式 main-menu draw 返回，critical 負例保持舊 output，start probe 拒絕 PC 2159 indy |
+| 2026-10-14 | 正式新 baseline 與 supplementary 修正 | general 56＋immediate 10 points；source `b5f5872`／`d2f4ea1`；allocation helper 的單字元 splat 修正後只重跑 supplementary verifier，原 JMH 不覆寫 |
+| 2026-10-14 | 更新收尾狀態與封存 | [結果](CLOSEOUT-RESULTS-2026-10-14.md)、ADR-002／012；P0 completed、P1 partial，無 release-good；精確 jars 與原始失敗保留於本地與 OpenArchive |

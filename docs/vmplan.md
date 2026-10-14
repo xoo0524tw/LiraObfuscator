@@ -1,12 +1,14 @@
 # Facet VMP 式位元組碼虛擬化實作計畫(facet-vm)
 
+> 2026-10-14 新狀態：P0 completed、P1 partial。20 fixture 三模式雙 JDK、10 seed bridge、JNI local handles／並行 cache 與原子 output 已補驗；[收尾結果](Native-Optimize-Project/CLOSEOUT-RESULTS-2026-10-14.md) 列出剩餘 lifecycle／report／產品人工門檻。partial runtime 的 super-call artifact auto Native 為 31，run／fieldGet／fieldPut 及部分 lookup helpers 留 Java；不是完整 runtime 隱藏或 P7 新原生 ISA。
+
 > **驗證補充（2026-10-13）**：已建立 JMH 多工作負載、Java 8／17、三個獨立 JVM 的效能證據，
 > 見 [benchmark/README.md](../benchmark/README.md) 與 [本次報告](../benchmark/results/2026-10-13/report.md)。
 > 過去的 607→404–491 ns 為歷史小方法測試，不代表整體已達「≤20 倍」門檻。
 > `--vm-nativeize-runtime` 的 Pool 介面自動選取問題已修正；JNI 執行 `MethodHandle.invoke` 仍會拋出
 > `UnsupportedOperationException`，因此包含該路徑的方法尚不能視為已通過 Native VM 語意驗收。
 
-> **狀態更新(2026-09-29):Phase 0-3 已全部完成並驗證通過!** Phase 3 效能強化落地:
+> **歷史紀錄(2026-09-29)：當時 Phase 0-3 的實作與測試範圍，現況以上方新驗證為準。** 當時 Phase 3 功能：
 > - **特化回傳入口**:primitive 回傳走 `Frame.retW` 原始位元槽,stub 直接讀取——回傳路徑
 >   零裝箱、零配置(Integer/Long/Float/Double.valueOf 全數消失);
 > - **XOR 分派**:opcode 遮罩從隨機排列表改為 per-build XOR 金鑰(整數空間上的雙射,防護力
@@ -17,8 +19,8 @@
 >   (入口區塊固定於 vpc 0);
 > - **完整性抽檢**:每方法串流校驾和入池,執行期每 64 次呼叫驗證一次現行方法,慣付成本近零;
 > - **每方法暫存器編號隨機化**:temp 基址隨機位移,跨方法暫存器模式相關性消除;
-> - **`--vm-nativeize-runtime`**(預設關):VM 執行期類別自身經 facet-native 進 DLL——測試通過,
->   作為隱藏解譯器 bytecode 的保護選項(防護導向,非效能導向);
+> - **`--vm-nativeize-runtime`**(預設關):部分 VM 執行期方法經 facet-native 進 DLL；
+>   完整隱藏與防護強度未驗收，逐方法覆蓋率以最新 receipt 為準;
 > - 微基準:小方法每次呼叫 607→404-491ns(約 20-30% 進步);三管線(白名單/註解/三層組合)
 >   24 條檢查全過。
 > - 其餘(Phase 3 內):惰性 handlers/excReg/key(每次呼叫再省 3 次介面呼叫)。

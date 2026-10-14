@@ -4,6 +4,8 @@
 
 後續輸入（2026-10-14）：使用者已提供 `C:/Users/USER/IdeaProjects/Tenacity`，位置與現有選取／artifact hash 已記於 [inventory](../TENACITY-INVENTORY-2026-10-14.json)，產品定位的 blocked 已解除。本文原始決策與代理預算保留；正式產品政策、匹配 build provenance及新基線由 [收尾 C8～C10](../P0-P1-CLOSEOUT-2026-10-14.md) 以 superseding ADR 完成，不能把資料清點當成產品驗收。
 
+本輪後續決策已交付於 [ADR-012](ADR-012-product-and-corrected-baseline.md)：正式 Tenacity inputs／敏感候選政策與新 66 點 baseline 已補齊。本文仍保留舊代理、舊數字及當時 deferred 紀錄，不回寫成當時已完成。
+
 ## 來源 commit 與現況證據
 
 | 項目 | 值 |
