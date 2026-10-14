@@ -570,7 +570,7 @@ def main():
         "outcomes": {key: sum(m.get("status") == status for r in results for m in r["modes"].values())
                      for key, status in [("executionMatch", "match"), ("expectedRejection", "reject"),
                                          ("incompleteSelection", "incomplete-selection")]},
-        "artifacts": {str(p.relative_to(out_root)): sha256(p) for p in sorted(out_root.rglob("*"))
+        "artifacts": {p.relative_to(out_root).as_posix(): sha256(p) for p in sorted(out_root.rglob("*"))
                       if p.is_file() and (p.suffix in (".jar", ".class", ".log", ".json", ".txt", ".java", ".patch")
                                           or p.name.startswith(CRASH_MARKERS))},
         "fixtures": results,
