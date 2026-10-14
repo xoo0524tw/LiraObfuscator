@@ -5,6 +5,7 @@ import net.allenpixel.nativetool.classfile.ClassReader;
 import net.allenpixel.nativetool.classfile.ClassWriter;
 import net.allenpixel.nativetool.classfile.Cp;
 import net.allenpixel.nativetool.classfile.SignaturePolymorphic;
+import net.allenpixel.nativetool.CapabilityRejected;
 import net.allenpixel.nativetool.serialize.Descriptor;
 import net.allenpixel.vmrt.Isa;
 
@@ -83,7 +84,7 @@ public final class VmRewriter {
         // log line. The tool otherwise exits 0 with a partially protected jar, which is
         // indistinguishable from success for a caller that only checks the exit code.
         // Annotation-driven selection stays a skip: it is a discovery filter, not a request.
-        List<String> explicitRejected = new ArrayList<>();
+        List<CapabilityRejected> explicitRejected = new ArrayList<>();
 
         try (JarFile jf = new JarFile(inJar)) {
             Enumeration<JarEntry> en = jf.entries();
@@ -116,7 +117,7 @@ public final class VmRewriter {
                             String why = eligible(cf, m);
                             if (why != null) {
                                 result.skipped.add(identity + ": " + why);
-                                if (byList) explicitRejected.add(identity + ": " + why);
+                                if (byList) explicitRejected.add(new CapabilityRejected("vm", identity, CapabilityRejected.codeFor(why), why));
                                 continue;
                             }
                             try {
@@ -125,12 +126,9 @@ public final class VmRewriter {
                                 all.add(vm);
                             } catch (Lifter.LiftFail e) {
                                 result.skipped.add(identity + ": " + e.getMessage());
-                                if (byList) explicitRejected.add(identity + ": " + e.getMessage());
+                                if (byList) explicitRejected.add(new CapabilityRejected("vm", identity, CapabilityRejected.codeFor(e.getMessage()), e.getMessage()));
                             } catch (RuntimeException e) {
-                                System.out.println("[facet-vm] internal error on " + identity);
-                                e.printStackTrace();
-                                result.skipped.add(identity + ": internal " + e);
-                                if (byList) explicitRejected.add(identity + ": internal " + e);
+                                throw new IllegalStateException("VM internal error on " + identity, e);
                             }
                         }
                         if (!vms.isEmpty()) {
@@ -150,7 +148,7 @@ public final class VmRewriter {
         if (!unmatched.isEmpty())
             throw new IllegalArgumentException("Unmatched vm selections (inner classes use $ in binary names): " + unmatched);
         if (!explicitRejected.isEmpty())
-            throw new IllegalArgumentException("Explicitly selected methods cannot be virtualized: " + explicitRejected);
+            throw explicitRejected.get(0);
         if (all.isEmpty()) {
             // nothing selected: write the input through unchanged — no CodePool, no VM
             // runtime, no dead-weight fingerprint classes in the output
@@ -361,6 +359,7 @@ public final class VmRewriter {
         Map<String, String[]> bridgeByTarget = new LinkedHashMap<>();
         int counter = 0;
         for (VmMethod vm : vms) {
+            Map<String, String> names = new LinkedHashMap<>();
             for (String[] b : vm.superBridges) {
                 String target = b[0] + "#" + b[1] + "#" + b[2];
                 String previous = b[3];
@@ -374,7 +373,15 @@ public final class VmRewriter {
                 } else {
                     b[3] = first[3];
                 }
-                if (!previous.equals(b[3])) retargetSuperConsts(vm, previous, b[2], b[3]);
+                names.put(previous + "#" + b[2], b[3]);
+            }
+            // Resolve every constant exactly once against its original per-method name.
+            // A final name can equal another bridge's old name (v$0 -> v$1 -> v$2).
+            for (VmMethod.Const c : vm.consts) {
+                if (c.kind != VmMethod.C_METHOD || c.i1 != Isa.CALL_SUPER) continue;
+                String name = names.get(c.s2 + "#" + c.s3);
+                if (name == null) throw new IllegalStateException("Missing super bridge: " + c.s2 + c.s3);
+                c.s2 = name;
             }
         }
         for (String[] b : bridgeByTarget.values()) {
@@ -412,14 +419,6 @@ public final class VmRewriter {
             m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
             cf.methods.add(m);
         }
-    }
-
-    /** Point every CALL_SUPER constant that named the old bridge at the renamed one. A method
-     *  may call the same super target more than once, so all matching constants are updated. */
-    private static void retargetSuperConsts(VmMethod vm, String oldName, String desc, String newName) {
-        for (VmMethod.Const c : vm.consts)
-            if (c.kind == VmMethod.C_METHOD && c.i1 == Isa.CALL_SUPER
-                    && oldName.equals(c.s2) && desc.equals(c.s3)) c.s2 = newName;
     }
 
     private static final int K_A = 9;
