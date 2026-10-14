@@ -67,17 +67,17 @@ def run(cmd, cwd, timeout, extra_env=None):
     if extra_env:
         env.update(extra_env)
     proc = subprocess.Popen(cmd, cwd=str(cwd), stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, env=env, universal_newlines=True)
+                            stderr=subprocess.STDOUT, env=env)
     started = time.time()
     out = []
     try:
         text, _ = proc.communicate(timeout=timeout)
-        out.append(text or "")
+        out.append((text or b"").decode("utf-8", errors="surrogateescape"))
     except subprocess.TimeoutExpired:
         proc.kill()
         try:
             text, _ = proc.communicate(timeout=30)
-            out.append(text or "")
+            out.append((text or b"").decode("utf-8", errors="surrogateescape"))
         except Exception:
             pass
         out.append("\n[differential-check] killed after %ss" % timeout)
@@ -86,13 +86,22 @@ def run(cmd, cwd, timeout, extra_env=None):
 
 
 def normalize(text):
-    """Drop harness noise so a comparison only reflects fixture behaviour."""
-    keep = []
-    for line in text.splitlines():
-        if any(m in line for m in CRASH_MARKERS):
-            continue
-        keep.append(line.rstrip())
-    return "\n".join(keep).strip() + "\n"
+    """Preserve every byte, including whitespace, line endings and invalid UTF-8."""
+    return text
+
+
+REJECT_RE = re.compile(r"^Exception in thread \"main\" net\.allenpixel\.nativetool\.CapabilityRejected: "
+                       r"\[capability-reject\] phase=eligibility backend=(vm|native) "
+                       r"code=([A-Z_]+) identity=(\S+) reason=([^\r\n]+)", re.M)
+
+
+def expected_rejection(fx, mode, output, identities, artifact):
+    event = REJECT_RE.search(output)
+    code = fx.get("rejectCodes", {}).get(mode)
+    backend = "native" if mode == "native" else "vm"
+    if not event or not code or artifact.exists():
+        return False
+    return event[1] == backend and event[2] == code and event[3] in identities
 
 
 def compile_fixture(fx_dir, classes_dir, log):
@@ -103,7 +112,7 @@ def compile_fixture(fx_dir, classes_dir, log):
     cmd = [str(javac_exe()), "-encoding", "UTF-8", "--release", "8", "-nowarn",
            "-d", str(classes_dir)] + [str(s) for s in sources]
     code, out, _ = run(cmd, fx_dir, 300)
-    log.write_text(out, encoding="utf-8")
+    log.write_text(out, encoding="utf-8", errors="surrogateescape")
     if code != 0:
         return False, "javac exited %s (see %s)" % (code, log.name)
     return True, None
@@ -114,14 +123,14 @@ def make_jar(classes_dir, jar_path, main_class, log):
     cmd = [str(jar_tool), "--create", "--file", str(jar_path),
            "--main-class", main_class, "-C", str(classes_dir), "."]
     code, out, _ = run(cmd, ROOT, 300)
-    log.write_text(out, encoding="utf-8")
+    log.write_text(out, encoding="utf-8", errors="surrogateescape")
     if code != 0 or not jar_path.exists():
         return False, "jar exited %s (see %s)" % (code, log.name)
     return True, None
 
 
 def write_selection(path, identities):
-    path.write_text("\n".join(identities) + "\n", encoding="utf-8")
+    path.write_text("\n".join(identities) + "\n", encoding="utf-8", errors="surrogateescape")
 
 
 def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_marker=None):
@@ -148,7 +157,7 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
     else:
         return False, "unknown mode " + mode, ""
     code, out, timed_out = run(cmd, ROOT, 900)
-    log.write_text(out, encoding="utf-8")
+    log.write_text(out, encoding="utf-8", errors="surrogateescape")
     if timed_out:
         return "timeout", "conversion timed out", out
     if code != 0:
@@ -173,10 +182,11 @@ def converted_identities(work):
     line per explicitly requested identity, and never lists auto-selected runtime methods.
     That makes it the exact denominator in every mode.
     """
-    report = work / "conversion-report.txt"
-    if not report.exists():
+    reports = list(work.glob("run-*/conversion-report.txt"))
+    if len(reports) != 1:
         return None
-    return {m[0] for m in REPORT_LINE_RE.findall(report.read_text(encoding="utf-8"))}
+    report = reports[0]
+    return {m[0] for m in REPORT_LINE_RE.findall(report.read_text(encoding="utf-8", errors="surrogateescape"))}
 
 
 def coverage(mode, out, identities, work, native_identities=None):
@@ -230,11 +240,11 @@ def coverage(mode, out, identities, work, native_identities=None):
     }
 
 
-def run_jar(jar_path, main_class, args, jvm_args, work_dir, timeout, log):
-    cmd = [str(java_exe()), "-Dfile.encoding=UTF-8"] + list(jvm_args) + \
+def run_jar(jar_path, main_class, args, jvm_args, work_dir, timeout, log, runtime_java=None):
+    cmd = [str(runtime_java or java_exe()), "-Dfile.encoding=UTF-8"] + list(jvm_args) + \
           ["-cp", str(jar_path), main_class] + list(args)
     code, out, timed_out = run(cmd, work_dir, timeout)
-    log.write_text(out, encoding="utf-8")
+    log.write_text(out, encoding="utf-8", errors="surrogateescape")
     return code, out, timed_out
 
 
@@ -244,7 +254,7 @@ def load_fixtures(only):
     in a single diff instead of scattered across a dozen json files."""
     if not MANIFEST.exists():
         die("missing " + str(MANIFEST))
-    data = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    data = json.loads(MANIFEST.read_text(encoding="utf-8", errors="surrogateescape"))
     fixtures = []
     seen = set()
     for entry in data["fixtures"]:
@@ -273,12 +283,14 @@ def selection_for(fx, mode):
 
 
 def main():
+    global TOOL_JAR
     ap = argparse.ArgumentParser()
     ap.add_argument("--modes", default="vm,native",
                     help="comma list of vm, native, vm-native")
     ap.add_argument("--fixtures", default="", help="comma list of fixture ids")
     ap.add_argument("--out", default="", help="artifact directory (default differential/build/<ts>)")
     ap.add_argument("--vm-seed", type=int, default=20261012)
+    ap.add_argument("--runtime-java", default="", help="payload JVM; tool/compiler remain JAVA_HOME")
     ap.add_argument("--keep", action="store_true", help="keep intermediate jars and work dirs")
     ap.add_argument("--report", default="", help="JSON report path (default <out>/report.json)")
     args = ap.parse_args()
@@ -298,15 +310,39 @@ def main():
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out_root = Path(args.out) if args.out else ROOT / "differential" / "build" / stamp
     out_root = out_root.resolve()
-    out_root.mkdir(parents=True, exist_ok=True)
     report_path = Path(args.report).resolve() if args.report else out_root / "report.json"
+    if out_root.exists() or report_path.exists():
+        die("refusing to overwrite existing run/report: " + str(out_root))
 
     fixtures = load_fixtures(only)
     if not fixtures:
         die("no fixtures found under " + str(FIXTURE_ROOT))
 
+    out_root.mkdir(parents=True, exist_ok=False)
+    original_tool = TOOL_JAR
+    frozen = out_root / "inputs"
+    frozen.mkdir()
+    TOOL_JAR = frozen / "facet-native.jar"
+    shutil.copy2(original_tool, TOOL_JAR)
+    if sha256(original_tool) != sha256(TOOL_JAR):
+        die("tool changed while freezing")
+    shutil.copy2(MANIFEST, frozen / "fixtures.json")
+    for fx in fixtures:
+        dst = frozen / fx["id"]
+        shutil.copytree(fx["_dir"], dst)
+        fx["_dir"] = dst
+    _, source_sha, _ = run(["git", "rev-parse", "HEAD"], ROOT, 60)
+    _, dirty, _ = run(["git", "status", "--porcelain=v1", "-uall"], ROOT, 60)
+    _, patch, _ = run(["git", "diff", "--binary"], ROOT, 60)
+    (frozen / "source.patch").write_text(patch, encoding="utf-8", errors="surrogateescape")
+
     java = str(java_exe())
     _, version_out, _ = run([java, "-version"], ROOT, 60)
+    _, compiler_version, _ = run([str(javac_exe()), "-version"], ROOT, 60)
+    runtime_java = args.runtime_java or java
+    if not Path(runtime_java).is_file():
+        die("missing runtime JVM: " + runtime_java)
+    _, runtime_version, _ = run([runtime_java, "-version"], ROOT, 60)
 
     results = []
     for fx in fixtures:
@@ -332,9 +368,9 @@ def main():
         plain_dir = fx_out / "run-plain"
         plain_dir.mkdir(exist_ok=True)
         pcode, pout, pto = run_jar(plain_jar, main_class, fx.get("args", []),
-                                   fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log")
+                                   fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log", runtime_java)
         oracle = normalize(pout)
-        (fx_out / "plain.normalized.txt").write_text(oracle, encoding="utf-8")
+        (fx_out / "plain.normalized.txt").write_text(oracle, encoding="utf-8", errors="surrogateescape")
         if pto:
             results.append(record(fid, "timeout", {"plain": {"exitCode": None}},
                                   "plain oracle timed out"))
@@ -400,9 +436,9 @@ def main():
                 rdir.mkdir(exist_ok=True)
                 code, out, timed_out = run_jar(variant_jar, main_class, fx.get("args", []),
                                                fx.get("jvmArgs", []), rdir, timeout,
-                                               fx_out / ("run-%s.log" % mode))
+                                               fx_out / ("run-%s.log" % mode), runtime_java)
                 got = normalize(out)
-                (fx_out / (mode + ".normalized.txt")).write_text(got, encoding="utf-8")
+                (fx_out / (mode + ".normalized.txt")).write_text(got, encoding="utf-8", errors="surrogateescape")
                 crashed = code is not None and code != 0 and (
                     "SIGSEGV" in out or "EXCEPTION_ACCESS_VIOLATION" in out
                     or "Internal Error" in out or code < 0
@@ -428,7 +464,7 @@ def main():
                 worst = worse(worst, "timeout")
                 print("  %-9s convert TIMEOUT" % mode, flush=True)
             else:
-                if expect == "reject":
+                if expect == "reject" and expected_rejection(fx, mode, cout, identities, variant_jar):
                     per_mode[mode] = {"status": "reject", "reason": "rejected as expected: " + str(cerr)}
                     print("  %-9s reject (expected)" % mode, flush=True)
                 else:
@@ -451,15 +487,27 @@ def main():
     report = {
         "generatedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "javaVersion": version_out.strip(),
+        "runtimeJava": runtime_java,
+        "runtimeJavaVersion": runtime_version.strip(),
+        "compiler": {"path": str(javac_exe()), "sha256": sha256(javac_exe()),
+                     "version": compiler_version.strip(), "flags": ["--release", "8", "-encoding", "UTF-8", "-nowarn"]},
+        "source": {"head": source_sha.strip(), "status": dirty, "patch": str(frozen / "source.patch"),
+                   "note": "run-time source snapshot; tool build provenance is recorded separately"},
         "toolJar": str(TOOL_JAR),
         "toolJarSha256": sha256(TOOL_JAR),
         "vmSeed": args.vm_seed,
         "modes": modes,
         "facets": {"FACET_CC": os.environ.get("FACET_CC", "")},
         "counts": counts,
+        "outcomes": {key: sum(m.get("status") == status for r in results for m in r["modes"].values())
+                     for key, status in [("executionMatch", "match"), ("expectedRejection", "reject"),
+                                         ("incompleteSelection", "incomplete-selection")]},
+        "artifacts": {str(p.relative_to(out_root)): sha256(p) for p in sorted(out_root.rglob("*"))
+                      if p.is_file() and (p.suffix in (".jar", ".class", ".log", ".json", ".txt", ".java", ".patch")
+                                          or p.name.startswith(CRASH_MARKERS))},
         "fixtures": results,
     }
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", errors="surrogateescape")
 
     print("\n=== differential summary ===")
     for r in results:
