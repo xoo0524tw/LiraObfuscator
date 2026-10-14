@@ -1,0 +1,60 @@
+{
+  "schema": "facet-protection-profile/1",
+  "id": "p1-static-inspection-20261014-v1",
+  "version": 1,
+  "policyProfile": "legacy-validation",
+  "tools": [
+    {
+      "id": "javap",
+      "version": "17.0.20.1",
+      "sha256": "9a9dfc36066a9253f21f8b1be1c0c9cdaddf6f8c82c71b0958067e37a8d736ba",
+      "capabilities": [
+        "java-bytecode"
+      ]
+    },
+    {
+      "id": "python-classfile-inspect",
+      "version": "1",
+      "sha256": "070a46f6740904d64c3454e70d7fa4c4b33f8d485b0aa0e569e73de55476f7df",
+      "capabilities": [
+        "jar-unpack",
+        "java-bytecode"
+      ]
+    }
+  ],
+  "toolsUsed": [
+    "javap",
+    "python-classfile-inspect"
+  ],
+  "trainingSeeds": [
+    20261001,
+    20261002,
+    20261003,
+    20261004,
+    20261005,
+    20261006,
+    20261007,
+    20261008
+  ],
+  "holdoutSeeds": [
+    20261009,
+    20261010
+  ],
+  "wallSeconds": 600,
+  "cpuSeconds": 600,
+  "humanMinutes": 30,
+  "oracle": {
+    "id": "differential/fixtures.json",
+    "sha256": "6e7904e9a836c8fd6e205462a5bf9d5abf2d68611d65794a4e9297602fc727e8",
+    "success": "independent-reconstruction-passes-heldout-corpus"
+  },
+  "failureCriteria": [
+    "missing-requested-coverage",
+    "policy-downgrade",
+    "accepted-invalid-input",
+    "accepted-tamper",
+    "holdout-reconstruction-within-budget",
+    "infrastructure-is-inconclusive"
+  ],
+  "status": "not-evaluated"
+}
