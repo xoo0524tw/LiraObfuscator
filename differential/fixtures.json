@@ -597,6 +597,77 @@
         "diff/InterfaceCaller$Child#number#()I"
       ],
       "timeoutSeconds": 120
+    },
+    {
+      "id": "resolution-order",
+      "title": "linkage/access before null, allocation before arguments, passive catch resolution",
+      "main": "diff.ResolutionOrder",
+      "audit": "P1 S8 resolution and initialization order",
+      "vmSelect": [
+        "diff/ResolutionOrder#missingField#()I",
+        "diff/ResolutionOrder#missingMethod#()I",
+        "diff/ResolutionOrder#hiddenField#()I",
+        "diff/ResolutionOrder#hiddenMethod#()I",
+        "diff/ResolutionOrder#abstractNew#()Ljava/lang/Object;",
+        "diff/ResolutionOrder#failingNew#()Ljava/lang/Object;",
+        "diff/ResolutionOrder#passiveField#()I",
+        "diff/ResolutionOrder#passiveCall#()I",
+        "diff/ResolutionOrder#catchPassive#()I"
+      ],
+      "timeoutSeconds": 120,
+      "nativeSelect": [
+        "diff/ResolutionOrder#missingField#()I",
+        "diff/ResolutionOrder#missingMethod#()I",
+        "diff/ResolutionOrder#hiddenField#()I",
+        "diff/ResolutionOrder#hiddenMethod#()I",
+        "diff/ResolutionOrder#abstractNew#()Ljava/lang/Object;",
+        "diff/ResolutionOrder#failingNew#()Ljava/lang/Object;",
+        "diff/ResolutionOrder#passiveField#()I",
+        "diff/ResolutionOrder#passiveCall#()I",
+        "diff/ResolutionOrder#catchPassive#()I"
+      ]
+    },
+    {
+      "id": "memory-model",
+      "title": "barrier controlled volatile publication and synchronized target exclusion",
+      "main": "diff.MemoryModel",
+      "audit": "P1 controlled JMM litmus",
+      "vmSelect": [
+        "diff/MemoryModel#publish#(I)V",
+        "diff/MemoryModel#consume#()I"
+      ],
+      "nativeSelect": [
+        "diff/MemoryModel#publish#(I)V",
+        "diff/MemoryModel#consume#()I",
+        "diff/MemoryModel#increment#()V"
+      ],
+      "timeoutSeconds": 180,
+      "vmNativeSelect": [
+        "diff/MemoryModel#publish#(I)V",
+        "diff/MemoryModel#consume#()I"
+      ]
+    },
+    {
+      "id": "loader-lifecycle",
+      "main": "diff.LoaderLifecycle",
+      "title": "isolated runtime/DLL loader unloading with weak native cache roots",
+      "audit": "P1 lifecycle",
+      "vmSelect": [
+        "diff/LoaderLifecycle$Payload#work#(Ljava/lang/String;)I"
+      ],
+      "nativeSelect": [
+        "diff/LoaderLifecycle$Payload#work#(Ljava/lang/String;)I"
+      ],
+      "jvmArgs": [
+        "-Xmx64m",
+        "-XX:+UseSerialGC",
+        "-Xcheck:jni"
+      ],
+      "allowJvmDiagnostics": [
+        "JDK8_NETWORKINTERFACE_LOCAL_REFS",
+        "JDK8_BOOTSTRAP_EXCEPTION_CHECK"
+      ],
+      "timeoutSeconds": 180
     }
   ]
 }

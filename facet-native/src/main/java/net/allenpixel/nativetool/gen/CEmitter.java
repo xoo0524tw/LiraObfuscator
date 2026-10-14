@@ -159,6 +159,11 @@ public final class CEmitter {
          .append("    return JNI_VERSION_1_8;\n")
          .append("}\n\n");
 
+        b.append("JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* reserved) {\n")
+         .append("    JNIEnv* env; (void)reserved;\n")
+         .append("    if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_8) == JNI_OK) fnj_dispose(env);\n")
+         .append("}\n\n");
+
         b.append("JNIEXPORT void JNICALL Java_")
          .append(LOADER_CLASS.replace('/', '_'))
          .append("_registerNatives0(JNIEnv* env, jclass clazz, jobject target) {\n")
