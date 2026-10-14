@@ -161,7 +161,7 @@ native 後端不受影響，`Serializer.scan` 透過 `ONE_BYTE` 表接受 0x57 �
 
 ### S9 signature-polymorphic 呼叫在兩個後端都於執行期失敗
 
-`MethodHandle.invoke`、`MethodHandle.invokeExact` 與 `VarHandle` 的 access mode 方法是 signature polymorphic（JVMS 2.9.3）。javac 為每個 call site 產出該次呼叫形狀的描述符，而宣告的描述符恆為 `([Ljava/lang/Object;)Ljava/lang/Object;`，兩者只有靠 JVM 的特殊連結規則才接得起來。
+`MethodHandle.invoke`、`MethodHandle.invokeExact` 與 `VarHandle` 的 access mode 方法是 signature polymorphic（JVMS 2.9.3）。javac 為每個 call site 產出該次呼叫形狀的描述符，MethodHandle 的宣告回傳 Object，VarHandle access mode 的宣告可回傳 primitive 或 void，參數則為 Object varargs，兩者只有靠 JVM 的特殊連結規則才接得起來。
 
 兩個後端都以 (name, descriptor) 解析，失敗方式取決於 call site 的形狀是否恰好等於宣告形狀：
 
@@ -277,7 +277,7 @@ S9 的門檻加在 native 側之後，`--vm-nativeize-runtime` 的行為跟著�
 
 S8 全項、`local-refs` 的 `PushLocalFrame` 累積、以及 GC／classloader 互動。`CLASSES` 的 strong cache 屬 ADR-008。
 
-`--vm-nativeize-runtime` 在 S9 門檻之後的實際覆蓋率未量化。讓 VM 執行期的橋接呼叫真正可被 native 化，需要把 `VM.run` 的 MethodHandle 分派換成 JNI 可直接呼叫的形式，那是後端設計變更，不是 P1 的修復範圍。
+`--vm-nativeize-runtime` 在當時 S9 門檻之後已量化為 37（前文表格及 runtime-coverage/report.json）；原「未量化」句子有誤。讓 VM 執行期的橋接呼叫真正可被 native 化，需要把 `VM.run` 的 MethodHandle 分派換成 JNI 可直接呼叫的形式，那是後端設計變更，不是 P1 的修復範圍。
 
 ## Java 語意影響
 
@@ -347,3 +347,11 @@ bridge 名稱變更會改變輸出的 class file 位元組。這不是 ABI 變�
 | ADR-008 integrity／cache | P7 | S8 的 `CLASSES` strong cache；若改為 weak 或可清除，需重新判定 classloader 洩漏 |
 | ADR-005 arena 預算 | P2／P5 | S1 的 `args[256]` stack 成本若改由 arena 支應，需重新判定 |
 | 若日後實作 signature-polymorphic 連結 | 未排程 | S9 的門檻應移除，`method-handle-call` 的 expect 由 reject 改回 match，`--vm-nativeize-runtime` 的三個執行期方法可重新 native 化，屆時需重測 VM 呼叫與欄位存取成本 |
+
+## 2026-10-14 收尾補充
+
+前文的本輪指早先 T1 稽核，歷史 source／artifact 及未重現項保留。新 C1 修正 bridge 的串連改名，10 seed 三模式雙 JDK 通過；C4 的 owned-local handles 在別名／handler／callback／GC 下補驗，8 個 JVM 各 400 萬迭代無專案 local-ref warning。Native arithmetic 已改用無 signed-overflow／left-shift UB 的 wrapping 操作，原始 bytecode 先經 JVM linkage 與 ASM 檢查。這些不等於全部 memory-safety 或 lifecycle 驗收。
+
+D1 有實際 C interpreter＋JNI function-table fault injection，驗證越界 class index 保留 pending InternalError；D2 有合法 Java 8 B7／null receiver 專測，三模式雙 JDK 保留 NPE 與先前副作用。D2 僅覆蓋合法可解析 target，其他 resolution-vs-null 順序仍待驗。新並行 spec publication 的 ClassCastException 反例與縮減也已保存並修復。
+
+新增 caller-sensitive gate 後，super-call 的 runtime auto Native 為 31；這不回改歷史 37／40。VM.run、fieldGet／fieldPut、部分 lookup helpers 仍有 Java body。機讀 report 用 actual conversions 與 candidate artifact 檢查，歷史 selection.resolved 計數法不再作充分證據。S8 剩餘訊息／特殊 allocation、shared loader／卸載與受控 litmus 仍使 P1 維持 partial。最新狀態與 hash 見 [收尾結果](../CLOSEOUT-RESULTS-2026-10-14.md)。

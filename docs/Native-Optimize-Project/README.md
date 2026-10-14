@@ -1,10 +1,8 @@
 # Native／VM 效能與防護重構計劃
 
-建立日期：2026-10-13。本文保留設計與交接計劃；目前 P0／P1 仍為 partial，P1-T1 已交付稽核及修正，但獨立審核發現需追加修復的語意反例。最新證據見 [PROGRESS](PROGRESS.md) 與 [P0／P1 審核](AUDIT-P0-P1-2026-10-14.md)。
+建立日期：2026-10-13。2026-10-14 本輪執行後，P0 completed、P1 partial。已修復獨立 audit 的新反例，交付 policy／capability／profile 初版、原子 output、正常 check、產品輸入及 66 個新 JMH 結果；生命週期、report 邊界與人工產品驗收仍待完成。最新入口為 [收尾結果](CLOSEOUT-RESULTS-2026-10-14.md) 與 [PROGRESS](PROGRESS.md)。
 
-2026-10-14 已完成 Astra 意見的逐項審查，採納五項契約補強與排程修正。接手時一併閱讀 [審查與修訂紀錄](REVIEW-2026-10-13.md)，以修訂後的來源／政策、呼叫、cache 與驗收規則為準。
-
-2026-10-14 起執行 P0。實作分支 `codex/native-optimize-project` 已建立，前置成果已分組提交，基線 tag 與 ADR-001 已交付；P1 已開始，policy schema、capability report、output 原子替換等尚未完成。實際狀態以 [PROGRESS.md](PROGRESS.md) 與 Git 證據判定。
+[Astra 審查](REVIEW-2026-10-13.md)、[獨立 audit](AUDIT-P0-P1-2026-10-14.md) 與 [原 C1～C12 清單](P0-P1-CLOSEOUT-2026-10-14.md) 保留各自當時的事實。新的真實產品／基線決策見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)，不以歷史 2026-09 的 Phase 命名代替本計劃 P0～P10 狀態。
 
 本目錄位於 LiraObfuscator 專案的 `docs/Native-Optimize-Project`。專案中的工具名稱為 Facet；本文的 Native 與 VM 指 `facet-native` 現有後處理器及自訂 VM，不表示已整合商用 VMProtect／Themida。
 

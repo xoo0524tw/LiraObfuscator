@@ -8,7 +8,7 @@
 
 未取得效能收益的安全 pass 保持關閉或 explicit opt-in，後端可使用未最佳化／已驗證的 IR 繼續開發。20% 改善門檻用於效能啟用／promotion，不用來阻止所有相依階段；語意不等價、ABI 不安全或政策傳遞錯誤則必須阻止相依路徑。
 
-現有 `:facet-native:check` 包含 `verifyRuntimeSelection`，主要檢查介面選取與 seed 重現，不能當成完整 JVM 語意測試。後續按階段增加 JavaExec／測試 task，所有必要的 correctness task 接入 check。本文未存在的 task 名稱不得寫成已執行。
+目前 `:facet-native:check` 包含 `verifyRuntimeSelection`、`verifyContracts`、`verifyHarness`、`verifyDifferential` 與 `verifyOutputTransaction`，核心 corpus／refusals／profile／舊 output 快速矩陣必跑。里程碑另跑完整多 JDK／seed／Native／產品矩陣；核心通過不代表完整 JVM 語意或 release 驗收。任一工具／compiler 缺失須失敗，不以 skip 當完整通過。
 
 ## 2. plain JVM 差異測試
 
@@ -49,7 +49,7 @@ Invoke-FacetGradle :jar :facet-native:check :benchmark:jar :benchmark:payloadJar
 python ./scripts/summarize-benchmarks.py <新的-result-directory>
 ```
 
-`<...>` 是須替換的實際路徑。Smoke 只作功能／工具檢查，不作正式效能結論。舊 `vm-native` 的全功能 preflight 目前會失敗，保留診斷；它的算術子集成功不能當成 invoke／strings／authorization 已修好。
+`<...>` 是須替換的實際路徑。Smoke 只作功能／工具檢查，不作正式效能結論。舊全 runtime Native 化的失敗仍保留。2026-10-14 的 partial vm-native 在 general 7,168 cases 已通過，但以少轉換 caller-sensitive／signature-polymorphic runtime methods 達成，不能稱完整 Native VM。新資料見 [本輪結果](CLOSEOUT-RESULTS-2026-10-14.md)。
 
 新 backend 尚未加入現有 build/run scripts。P2 起加入新 mode、精確 selection、artifact identity、預期正確性案例數與 startup main；不能只在 CLI 加旗標卻沿用錯誤 verifier。每組 unsupported／失敗列入 report，不把模式從圖表無聲消失。
 

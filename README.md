@@ -54,3 +54,5 @@ saveAll     archiveCompression=all "output.jar";
 ## 專案狀態
 
 - 2026-09:完成全面更名(com.zelix → net.allenpixel、klassmaster → core、KlassMaster → Engine、Zkm*/ZKM* → Facet*),編譯通過,demo 煙霧測試 none/light 級通過。
+
+- 2026-10-14：Native／VM P0 新基線與真實產品輸入已交付，P1 仍 partial。policy／capability／profile 初版與原子 output／check 已實作；partial runtime Native 化保留 Java body，沒有 release-good 或強防護驗收。詳見 [本輪收尾](docs/Native-Optimize-Project/CLOSEOUT-RESULTS-2026-10-14.md)。
