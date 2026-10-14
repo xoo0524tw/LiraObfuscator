@@ -33,6 +33,7 @@ typedef union { jobject l; jint i; jfloat f; jlong j; jdouble d; } fnj_slot;
 typedef struct { fnj_slot v; jint threw; } fnj_result;
 
 jint fnj_init(JNIEnv* env);
+void fnj_dispose(JNIEnv* env);
 fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv);
 jclass fnj_class(JNIEnv* env, jint strIdx);
 

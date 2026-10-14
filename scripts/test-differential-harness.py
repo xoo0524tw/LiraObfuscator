@@ -14,6 +14,15 @@ spec.loader.exec_module(d)
 
 
 class HarnessCheck(unittest.TestCase):
+    def test_only_explicit_jdk_diagnostics_are_separated(self):
+        header="WARNING in native method: JNI call made without checking exceptions when required to from CallStaticVoidMethod\n"
+        jdk=header+"\tat java.lang.ClassLoader.findBootstrapClass(Native Method)\n\tat example.Test.main(Test.java:1)\n"
+        application=header+"\tat example.Test.work(Native Method)\n"
+        allowed=["JDK8_BOOTSTRAP_EXCEPTION_CHECK"]
+        self.assertEqual(d.jni_diagnostics(jdk,[])[0],jdk)
+        self.assertEqual(d.jni_diagnostics(jdk+"result\n",allowed)[0],"result\n")
+        self.assertEqual(d.jni_diagnostics(application,allowed)[0],application)
+
     def test_exact_output(self):
         for a, b in [("a\n", "a \n"), ("a\r\n", "a\n"), (" a\n", "a\n"),
                      ("\udcff", "\\xff"), ("x\n", "x\n\n")]:

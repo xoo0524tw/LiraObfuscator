@@ -105,17 +105,18 @@ def jni_diagnostics(text, allowed):
     i = 0
     while i < len(lines):
         warning = re.fullmatch(r"WARNING: JNI local refs: (\d+), exceeds capacity: (\d+)\s*", lines[i])
-        if not warning:
+        pending = lines[i].strip() == "WARNING in native method: JNI call made without checking exceptions when required to from CallStaticVoidMethod"
+        if not warning and not pending:
             keep.append(lines[i]); i += 1; continue
         start = i
         i += 1
         while i < len(lines) and (lines[i].startswith("\tat ") or lines[i].startswith("\t- ")):
             i += 1
         frames = lines[start+1:i]
-        jdk = bool(frames and frames[0].strip() == "at java.net.NetworkInterface.getAll(Native Method)")
-        code = "JDK8_NETWORKINTERFACE_LOCAL_REFS" if jdk else "APPLICATION_LOCAL_REFS"
+        jdk = bool(frames and frames[0].strip() == ("at java.lang.ClassLoader.findBootstrapClass(Native Method)" if pending else "at java.net.NetworkInterface.getAll(Native Method)"))
+        code = ("JDK8_BOOTSTRAP_EXCEPTION_CHECK" if pending else "JDK8_NETWORKINTERFACE_LOCAL_REFS") if jdk else "APPLICATION_JNI_DIAGNOSTIC"
         separate = code in allowed and jdk
-        events.append({"code": code, "localRefs": int(warning[1]), "capacity": int(warning[2]),
+        events.append({"code": code, "localRefs": int(warning[1]) if warning else None, "capacity": int(warning[2]) if warning else None,
                        "firstFrame": frames[0].strip() if frames else "", "separated": separate})
         if not separate:
             keep.extend(lines[start:i])
@@ -452,7 +453,7 @@ def main():
         plain_dir.mkdir(exist_ok=True)
         pcode, pout, pto = run_jar(plain_jar, main_class, fx.get("args", []),
                                    fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log", runtime_java)
-        oracle = normalize(pout)
+        oracle, plain_diagnostics = jni_diagnostics(pout, fx.get("allowJvmDiagnostics", []))
         (fx_out / "plain.normalized.txt").write_text(oracle, encoding="utf-8", errors="surrogateescape")
         if pto:
             results.append(record(fid, "timeout", {"plain": {"exitCode": None}},
@@ -463,7 +464,7 @@ def main():
             # A fixture may deliberately exit non-zero; the comparison is still on the output.
             print("  note: plain exited %s" % pcode, flush=True)
 
-        per_mode = {"plain": {"exitCode": pcode, "timedOut": False}}
+        per_mode = {"plain": {"exitCode": pcode, "timedOut": False, "jniDiagnostics": plain_diagnostics}}
         worst = "match"
         for mode in modes:
             identities = selection_for(fx, mode)

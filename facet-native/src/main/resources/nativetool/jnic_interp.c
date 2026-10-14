@@ -12,7 +12,7 @@
 /* ---------------- caches ---------------- */
 
 static unsigned char* g_code;
-static _Atomic(jclass)* g_classes;      /* per StrTab index */
+static _Atomic(jclass)* g_classes;      /* weak globals, per StrTab index */
 static _Atomic(jmethodID)* g_mids;      /* per method-ref slot */
 static _Atomic(jfieldID)* g_fids;       /* per field-ref slot */
 static _Atomic(jstring)* g_strings;     /* per StrTab index */
@@ -22,6 +22,12 @@ static jmethodID g_multiNew;
 static jclass g_classClass;    /* java/lang/Class, for getComponentType */
 static jmethodID g_getComponentType;
 static jint g_inited;
+
+/* Each native invocation owns strong local class roots until its local frame is popped.
+   Stack-linked contexts preserve callback/reentrant roots and never retain Java loaders
+   after return. Weak global cache entries cannot pin the DLL's initiating loader. */
+typedef struct fnj_context { struct fnj_context* previous; jclass* classes; } fnj_context;
+static _Thread_local fnj_context* g_context;
 
 /* A Java method has at most 255 parameters and an array at most 255 dimensions, so these are
    provably sufficient rather than guessed headroom. The bounds are still checked at runtime:
@@ -97,8 +103,17 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
         fnj_throw_by_name(env, "java/lang/InternalError", "fnj: class index out of range");
         return NULL;
     }
+    if (g_context && !g_context->classes) {
+        g_context->classes = calloc((size_t)fnj_str_count, sizeof(jclass));
+        if (!g_context->classes) { fnj_throw_by_name(env,"java/lang/OutOfMemoryError","fnj class roots"); return NULL; }
+    }
+    if (g_context && g_context->classes[strIdx]) return g_context->classes[strIdx];
     c = atomic_load(&g_classes[strIdx]);
-    if (c) return c;
+    if (c) {
+        c = (*env)->NewLocalRef(env,c);
+        if (c) { if (g_context) g_context->classes[strIdx]=c; return c; }
+        if ((*env)->ExceptionCheck(env)) return NULL;
+    }
     {
         static const char* prims[9] = {"int","void","long","double","float","boolean","byte","char","short"};
         static const char* boxes[9] = {"java/lang/Integer","java/lang/Void","java/lang/Long","java/lang/Double",
@@ -120,14 +135,54 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
             if (!c) return NULL;
         }
     }
-    { jclass local = c;
-      c = (*env)->NewGlobalRef(env, local);
-      (*env)->DeleteLocalRef(env, local); }
-    { jclass expected = NULL;
-      if (!atomic_compare_exchange_strong(&g_classes[strIdx], &expected, c)) {
-          (*env)->DeleteGlobalRef(env, c); c = expected;
-      } }
+    if (!atomic_load(&g_classes[strIdx])) {
+        jclass weak = (jclass)(*env)->NewWeakGlobalRef(env,c), expected = NULL;
+        if (!weak) return NULL;
+        if (!atomic_compare_exchange_strong(&g_classes[strIdx], &expected, weak))
+            (*env)->DeleteWeakGlobalRef(env,weak);
+    }
+    if (g_context) g_context->classes[strIdx]=c;
     return c;
+}
+
+void fnj_dispose(JNIEnv* env) {
+    jint i;
+    if (g_classes) for (i=0;i<fnj_str_count;i++) {
+        jclass c=atomic_load(&g_classes[i]); if(c)(*env)->DeleteWeakGlobalRef(env,c);
+    }
+    if (g_strings) for (i=0;i<fnj_str_count;i++) {
+        jstring s=atomic_load(&g_strings[i]); if(s)(*env)->DeleteGlobalRef(env,s);
+    }
+    if(g_boolArray)(*env)->DeleteGlobalRef(env,g_boolArray);
+    if(g_reflectArray)(*env)->DeleteGlobalRef(env,g_reflectArray);
+    if(g_classClass)(*env)->DeleteGlobalRef(env,g_classClass);
+    free(g_classes); free(g_strings); free(g_mids); free(g_fids); free(g_code);
+    g_classes=NULL; g_strings=NULL; g_mids=NULL; g_fids=NULL; g_code=NULL; g_inited=0;
+}
+
+/* Catch type resolution is passive. FindClass would initialize a nonmatching catch
+   class. Resolve using the declaring caller's loader without initializing the type. */
+static jclass fnj_catch_class(JNIEnv* env, jint strIdx, jint callerIdx) {
+    jclass owner=fnj_class(env,callerIdx), result=NULL;
+    jobject loader=NULL; jstring name=NULL; char* dotted=NULL;
+    jmethodID getLoader, forName;
+    if(!owner)return NULL;
+    getLoader=(*env)->GetMethodID(env,g_classClass,"getClassLoader","()Ljava/lang/ClassLoader;");
+    if(!getLoader)return NULL;
+    loader=(*env)->CallObjectMethod(env,owner,getLoader);
+    if((*env)->ExceptionCheck(env))goto cleanup;
+    dotted=malloc(strlen(fnj_strs[strIdx])+1);
+    if(!dotted) { fnj_throw_by_name(env,"java/lang/OutOfMemoryError","fnj catch type"); goto cleanup; }
+    strcpy(dotted,fnj_strs[strIdx]);
+    for(char* p=dotted;*p;p++)if(*p=='/')*p='.';
+    name=(*env)->NewStringUTF(env,dotted); if(!name)goto cleanup;
+    forName=(*env)->GetStaticMethodID(env,g_classClass,"forName","(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
+    if(!forName)goto cleanup;
+    result=(jclass)(*env)->CallStaticObjectMethod(env,g_classClass,forName,name,JNI_FALSE,loader);
+    if((*env)->ExceptionCheck(env))result=NULL;
+cleanup:
+    free(dotted); if(name)(*env)->DeleteLocalRef(env,name); if(loader)(*env)->DeleteLocalRef(env,loader);
+    return result;
 }
 
 /* ---------------- helpers ---------------- */
@@ -179,9 +234,11 @@ static jint fnj_find_handler(JNIEnv* env, const fnj_mdef* md, jint pc, jobject t
         if (pc >= e->start && pc < e->end) {
             if (e->catchStr < 0) return e->handler;
             {
-                jclass cc = fnj_class(env, e->catchStr);
-                if (!cc) { (*env)->ExceptionClear(env); continue; }
-                if ((*env)->IsInstanceOf(env, t, cc)) return e->handler;
+                jclass cc = fnj_catch_class(env, e->catchStr, md->clsStr);
+                if (!cc) return -2;
+                jint matches=(*env)->IsInstanceOf(env, t, cc);
+                (*env)->DeleteLocalRef(env,cc);
+                if (matches) return e->handler;
             }
         }
     }
@@ -416,7 +473,8 @@ static jint fnj_sweep(JNIEnv* env, jobject* refs, jint count,
         (*env)->ExceptionClear(env); \
         FNJ_OWN(t__); \
         { jint h__ = fnj_find_handler(env, md, pcOp, t__); \
-          if (h__ >= 0) { sp = 0; st[sp++].l = t__; pc = h__; goto next; } } \
+          if (h__ >= 0) { sp = 0; st[sp++].l = t__; pc = h__; goto next; } \
+          if (h__ == -2) goto uncaught; } \
         (*env)->Throw(env, t__); \
         goto uncaught; \
     } } while (0)
@@ -456,6 +514,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
     }
 
     if ((*env)->PushLocalFrame(env, 1024) != 0) { res.threw = 1; return res; }
+    fnj_context context = { g_context, NULL }; g_context = &context;
 
     for (;;) {
         jint v, w, r;
@@ -781,8 +840,13 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             }
             /* 0xBB new */
             case 0xBB: { r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 2;
-                         { jclass owner = fnj_class(env, fnj_clss[r & 0x0FFFFFFF]);
+                         { jclass owner = fnj_catch_class(env, fnj_clss[r & 0x0FFFFFFF], md->clsStr);
                            if (!owner) goto dispatch;
+                           FNJ_OWN(owner);
+                           jmethodID modifiers=(*env)->GetMethodID(env,g_classClass,"getModifiers","()I");
+                           if(!modifiers)goto dispatch;
+                           jint flags=(*env)->CallIntMethod(env,owner,modifiers); FNJ_EXC_AT();
+                           if(flags & 0x600) FNJ_THROW_DISPATCH(fnj_throw_by_name(env,"java/lang/InstantiationError",NULL));
                            a.l = (*env)->AllocObject(env, owner); FNJ_EXC_AT(); FNJ_OWN(a.l); st[sp++] = a; } } break;
             /* 0xBC newarray */
             case 0xBC: { jint at = code[pc]; pc += 1; v = st[--sp].i;
@@ -912,6 +976,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             {
                 jint h = fnj_find_handler(env, md, pcOp, t);
                 if (h >= 0) { sp = 0; st[sp++].l = t; pc = h; continue; }
+                if (h == -2) goto uncaught;
             }
             (*env)->Throw(env, t);
         }
@@ -923,14 +988,17 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
         goto dispatch;
 
     done:
+        g_context=context.previous; free(context.classes);
         (*env)->PopLocalFrame(env, NULL);
         return res;
 
     done_obj:
+        g_context=context.previous; free(context.classes);
         res.v.l = (*env)->PopLocalFrame(env, res.v.l);
         return res;
 
     uncaught:
+        g_context=context.previous; free(context.classes);
         (*env)->PopLocalFrame(env, NULL);
         res.threw = 1;
         return res;

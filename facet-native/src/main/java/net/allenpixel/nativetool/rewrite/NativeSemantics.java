@@ -34,6 +34,13 @@ final class NativeSemantics implements Opcodes {
                 if (op == GETSTATIC) desc = "()" + ((FieldInsnNode)instruction).desc;
                 else if (op == PUTSTATIC) desc = "(" + ((FieldInsnNode)instruction).desc + ")V";
                 else if (op == INVOKESTATIC) desc = ((MethodInsnNode)instruction).desc;
+                else if (op == GETFIELD) desc = "(" + classDesc(((FieldInsnNode)instruction).owner) + ")" + ((FieldInsnNode)instruction).desc;
+                else if (op == PUTFIELD) desc = "(" + classDesc(((FieldInsnNode)instruction).owner) + ((FieldInsnNode)instruction).desc + ")V";
+                else if (op == INVOKEVIRTUAL || op == INVOKEINTERFACE ||
+                        (op == INVOKESPECIAL && !((MethodInsnNode)instruction).name.equals("<init>"))) {
+                    MethodInsnNode call = (MethodInsnNode)instruction;
+                    desc = "(" + classDesc(op == INVOKESPECIAL ? owner.name : call.owner) + call.desc.substring(1);
+                }
                 else if (instruction instanceof LdcInsnNode && ((LdcInsnNode)instruction).cst instanceof Type)
                     desc = "()Ljava/lang/Class;";
                 else if (op == CHECKCAST) desc = "(Ljava/lang/Object;)" + classDesc(((TypeInsnNode)instruction).desc);

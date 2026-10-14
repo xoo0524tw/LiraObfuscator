@@ -632,6 +632,8 @@ public final class VM {
     /** AllocateInstance without calling any constructor, via reflectively obtained Unsafe
      *  (no compile-time sun.misc reference so --release 8 stays clean). */
     private static Object allocate(Class<?> k) {
+        if (k.isInterface() || java.lang.reflect.Modifier.isAbstract(k.getModifiers()))
+            throw new InstantiationError(k.getName());
         Object[] p = allocPair;
         if (p == null) { p = allocAccessor(); allocPair = p; }
         try {
