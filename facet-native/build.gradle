@@ -14,9 +14,36 @@ java {
 // The tool consumes the release-8 runtime classes (Isa/ks etc.) from compileLoader's
 // output: compiled for Java 8, linked into both the tool and the injected resources.
 def loaderOut = layout.buildDirectory.dir('loader-classes')
+def provenanceOut = layout.buildDirectory.dir('generated-provenance')
+tasks.register('writeBuildProvenance') {
+    outputs.dir(provenanceOut)
+    outputs.upToDateWhen { false }
+    doLast {
+        def sha = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+        def gitText = { List<String> arguments ->
+            def process = new ProcessBuilder(['git'] + arguments).directory(rootProject.projectDir).start()
+            def result = process.inputStream.getText('UTF-8')
+            if (process.waitFor() != 0) throw new GradleException('Cannot record Git provenance')
+            result
+        }
+        def files = fileTree('src/main').files.findAll { it.isFile() }.sort { it.path }
+        files += [file('build.gradle'), rootProject.file('settings.gradle')]
+        def data = [schema:'facet-tool-build/1', sourceHead:gitText(['rev-parse','HEAD']).trim(),
+                    dirtyStatus:gitText(['status','--porcelain=v1','-uall']),
+                    sourceFiles:files.collectEntries { [(rootProject.relativePath(it)):sha(it)] },
+                    compilerJava:System.getProperty('java.version'),
+                    dependencies:configurations.runtimeClasspath.files.findAll { it.isFile() }.collectEntries { [(it.name):sha(it)] }]
+        def destination = provenanceOut.get().file('nativetool/build-provenance.json').asFile
+        destination.parentFile.mkdirs()
+        destination.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))+'\n','UTF-8')
+    }
+}
 
+repositories { mavenCentral() }
 dependencies {
     implementation files(loaderOut)
+    implementation 'org.ow2.asm:asm-tree:9.8'
+    implementation 'org.ow2.asm:asm-analysis:9.8'
 }
 tasks.named('compileJava') { dependsOn 'compileLoader' }
 tasks.register('compileLoader', JavaCompile) {
@@ -29,6 +56,8 @@ tasks.register('compileLoader', JavaCompile) {
 
 tasks.named('processResources') {
     dependsOn 'compileLoader'
+    dependsOn 'writeBuildProvenance'
+    from(provenanceOut)
     from(loaderOut) { include 'net/allenpixel/nativeloader/**'; into 'nativetool/loader-classes' }
     from(loaderOut) { include 'net/allenpixel/vmrt/**'; into 'vmrt/loader-classes' }
 }
@@ -36,6 +65,9 @@ tasks.named('processResources') {
 jar {
     manifest { attributes 'Main-Class': 'net.allenpixel.nativetool.Main' }
     from(loaderOut)   // release-8 runtime classes at the jar root for the tool's own use
+    from { configurations.runtimeClasspath.findAll { it.name.endsWith('.jar') }.collect { zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
 application {
@@ -52,3 +84,27 @@ tasks.register('verifyRuntimeSelection', JavaExec) {
     mainClass = 'net.allenpixel.nativetool.RuntimeSelectionCheck'
 }
 tasks.named('check') { dependsOn 'verifyRuntimeSelection' }
+tasks.register('verifyContracts', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.nativetool.ContractCheck'
+}
+tasks.named('check') { dependsOn 'verifyContracts' }
+tasks.register('verifyDifferential', Exec) {
+    dependsOn jar
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def destination = rootProject.file('.evidence/native-optimize/check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/differential-check.py', '--fixtures',
+                'super-retarget,monitor-identity,method-handle-call,reference-roots',
+                '--modes', 'vm,native', '--out', destination.absolutePath
+    }
+}
+tasks.register('verifyHarness', Exec) {
+    dependsOn jar
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    commandLine 'python', 'scripts/test-differential-harness.py'
+}
+tasks.named('check') { dependsOn 'verifyDifferential', 'verifyHarness' }
