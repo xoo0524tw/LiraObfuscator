@@ -2,6 +2,8 @@
 
 日期／phase／status：2026-10-14／P0／accepted。產品端欄位與原生靜態分析工具欄位為 blocked，見〈尚未取得而必須記錄的缺口〉。
 
+後續輸入（2026-10-14）：使用者已提供 `C:/Users/USER/IdeaProjects/Tenacity`，位置與現有選取／artifact hash 已記於 [inventory](../TENACITY-INVENTORY-2026-10-14.json)，產品定位的 blocked 已解除。本文原始決策與代理預算保留；正式產品政策、匹配 build provenance及新基線由 [收尾 C8～C10](../P0-P1-CLOSEOUT-2026-10-14.md) 以 superseding ADR 完成，不能把資料清點當成產品驗收。
+
 ## 來源 commit 與現況證據
 
 | 項目 | 值 |

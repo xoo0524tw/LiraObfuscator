@@ -8,7 +8,11 @@ P0 的可交付項目已完成，P1 已開始。實作分支已建立，上一�
 
 P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本輪不執行，因此現有 2026-10-13 的數字只能作預算分母，不能當成乾淨基線；該批資料的一般矩陣完成於使用者通知 Kaspersky 排除之前，Native VM 子集完成於之後，原報告禁止跨這兩個時段推算純演算法改善率。這項記為 P0 未完成缺口，不以既有數字填補。
 
-本機沒有任何原生靜態分析工具，PATH、Python 與 Zig 子命令逐項檢查後確認。07 第 7 節的靜態產物、final DLL 檢查與通用解碼工具三項因此只能標為 not-evaluated。安裝工具需使用者明確授權並固定版本與 SHA-256。
+獨立審核補充（產品 HEAD `08c59b8`）：[P0／P1 審核報告](AUDIT-P0-P1-2026-10-14.md) 確認原矩陣及封存完整性，但重現 super bridge 改名串連覆寫（plain `A:B`、VM `B:B`）、expected reject 的 harness 假陽性、既有 output 被刪除，以及 Java 8 原生 local refs 累積。P1-T1 的稽核交付保留，產品修正驗收需追加；`f918b11` 的 last-function-good 僅描述原 14 fixture／固定 seed／Java 17 範圍，不表示全部後端語意可靠。P0／P1 partial 與 performance／protection 未驗收的判定維持。
+
+使用者已提供產品位置 `C:/Users/USER/IdeaProjects/Tenacity`，並指定 ProtectedLaunch 可作保護測試。已完成只讀盤點，產品 HEAD／選取／現有 artifact hash 見 [inventory](TENACITY-INVENTORY-2026-10-14.json)；「產品位置未取得」的阻擋解除，正式政策、source/build provenance、新基線及實際產品啟動驗證仍待完成。接手依 [P0／P1 收尾清單](P0-P1-CLOSEOUT-2026-10-14.md) 的 C1～C12 執行，本次沒有修改或啟動 Tenacity。
+
+目前已確認可用 javap、JAR 解包與 Python 做 Java 產物檢查，獨立審核已核對部分 runtime flags／Java body。原生反組譯、final DLL 語意分析與通用解碼工具的正式防護測試仍未評估；缺原生分析工具不阻擋 Java/JAR 檢查及目前的語意修正。新增工具需固定版本、來源與 SHA-256，依當時執行環境的權限處理。
 
 - 文件建立時分支：`main`。
 - 文件建立時 HEAD：`d0667cd9c80cb8c3dd6a092f1f04e44d94937b8f`。
@@ -31,8 +35,8 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 | 階段 | 狀態 | 證據／剩餘工作 |
 | --- | --- | --- |
 | 計劃與交接文件 | completed | 本目錄；這只表示文件交付，不表示實作驗收 |
-| P0 分支與新基線 | partial | 分支、清點、snapshot、分組提交、工具鏈核對與 baseline tag 已完成；基線重新測量 deferred，產品方法清單 blocked |
-| P1 語意／policy | partial | T1 已完成（[ADR-003](adr/ADR-003-call-monitor-constructor-support.md)、14 fixture、三模式全通過）。T2 只完成一部分，harness 與 corpus 是可重用的基礎，但 14 項 fixture 的稽核目標全部標 P1-T1，08 要求的 exception order、field access、GC／classloader 與 failure minimization 都還沒做。T3 policy schema、T4 capability report、T5 protection profile、T6 output 原子替換、T7 Gradle check 未動工 |
+| P0 分支與新基線 | partial | 分支、snapshot、前置提交、工具身份及 baseline tag 已交付；Tenacity 已取得並盤點現有 8 個選取與 ProtectedLaunch 入口。正式產品政策／匹配 inputs／啟動驗證與乾淨重新測量待完成，歷史 deferred 不當成已通過 |
+| P1 語意／policy | partial | T1 稽核及原矩陣已交付（[ADR-003](adr/ADR-003-call-monitor-constructor-support.md)、14 fixture、三模式 expectation 通過）；[獨立審核](AUDIT-P0-P1-2026-10-14.md) 新增反例，產品修正驗收需追加。T2 只有可重用 harness／corpus 基礎，exception order、field access、GC／classloader 與 failure minimization 未完成。T3 policy schema、T4 capability report、T5 protection profile、T6 output 原子替換、T7 Gradle check 未完成 |
 | P2 Frame／bridge | planned | arena、stub cleanup、typed calls／fields、context |
 | P3 IR | planned | 模型、verifier、CFG／SSA／exception、adapter |
 | P4 IR 最佳化 | planned | passes、register allocation、融合與消融 |
@@ -46,8 +50,8 @@ P0 的完成條件尚未全部滿足。基線重新測量經使用者裁定本�
 ## 接手時先處理
 
 1. 讀取 [Git 與交付規範](01-Git-and-Delivery.md) 與 [ADR-001](adr/ADR-001-baseline-and-budgets.md)，確認分支仍在 `codex/native-optimize-project`，並核對 baseline tag 與 snapshot 是否可還原。
-2. 讀取 [任務分解](08-Roadmap-and-Tasks.md) 與 [交接格式](09-Handoff.md) 的 P1 段落。P1-T1 已交付，T2 只交付了可重用的 harness 與 corpus 骨架。下一項可以是 T2 的剩餘覆蓋（exception order、field access、GC／classloader、failure minimization），也可以是 T3 policy schema；T3 必須把 ADR-003 的 S5 monitor 門檻與 S9 signature-polymorphic 門檻都表達成 schema 能力，不能只留在程式碼裡。
-3. 需要原生靜態分析時先取得使用者授權並固定工具版本與 SHA-256；未到位前相關防護項目一律標 not-evaluated，不得推定通過。
+2. 讀取 [收尾清單](P0-P1-CLOSEOUT-2026-10-14.md)、[任務分解](08-Roadmap-and-Tasks.md) 與 [交接格式](09-Handoff.md)。先依 C1～C3 修 super bridge、harness reject 及 output 原子替換，再補 JNI refs／T2／T3。T3 必須把 S5、S9、caller-sensitive 及同步限制表達成能力，不能只留在程式碼。
+3. 先使用現有 javap／JAR 工具核對產品；需要額外原生分析工具時固定版本／來源／hash。其未到位的防護項標 not-evaluated，不阻擋可完成的 P0／P1任務，也不推定防護通過。
 4. 重新測量基線時須在同一防毒與電源條件下成對執行，並保留 2026-10-13 的原始結果，不以新輪取代不利數字。
 5. `Main.java:40` 的 `Files.deleteIfExists(output)` 在任何轉換與驗證之前執行，第 101 行的 `ATOMIC_MOVE` 來不及保護它。S5 與 S9 門檻讓 explicit selection 更容易以非零 exit 結束，因此一次被拒絕的執行就會毀掉先前有效的 output。這是 P1-T6，在動 T3 之前先知道這個風險，不要在同一個 output 路徑上重跑被拒絕的選取。
 
@@ -59,9 +63,11 @@ monitor 的支援狀態在兩個後端已經分開。native 用真實 JNI monito
 
 算術子集很慢；一般 loop 融合效果不穩定；早期／晚期防毒設定不宜混算。
 
-真實產品方法、完整產品環境、其他平台及正式 signing 身份尚未納入本計劃的新驗收；需要時保存缺口，不標為通過。
+Tenacity 位置、現有選取與 artifact 身份已納入 inventory；正式產品政策、fresh build／mapping／啟動與正向分支仍未驗收。其他平台與正式 signing 身份依後續階段保留缺口，不標為通過。
 
 基線重新測量經使用者裁定本輪不執行，2026-10-13 的數字因此只能作 ADR-001 的預算分母，不能當成乾淨基線，也不能跨防毒設定變更時段比較。本機沒有反組譯或反編譯工具，原生側的靜態產物檢查、final DLL 檢查與通用解碼工具測試全部只能標 not-evaluated；工具能力契約在 P1-T5 可以寫出欄位，但不能宣稱已評估。ADR-001 的 15 ns 直接 Native 微方法預算與 25 ns 原生 VM 微方法預算都是設計目標，沒有實測基礎，取得第一個實測值後需以新 ADR 重新推導。exceptions 與 tiny 的 VM 成本有 3.5 倍差距且尚無解釋，P1-T2 與 P2 必須先解釋它。
+
+上述未重測與工具缺口是當時的紀錄。完成本輪 P0/P1 的新安排見 C10/C11：新基線未實際執行前維持 partial；Java 靜態檢查已有工具，不沿用「所有產物檢查都受阻」的解讀。`ProtectedLaunch.start` 與已選取的 `downloadDiscordImages` 分別作啟動入口及方法保護驗證，不反覆呼叫 start 作微基準。
 
 ## 事件紀錄
 
@@ -81,5 +87,9 @@ monitor 的支援狀態在兩個後端已經分開。native 用真實 JNI monito
 | 2026-10-14 | P1-T1 加入 S5 monitor 與 S9 signature-polymorphic 兩道門檻 | `f918b11`；S5 讓 `VmRewriter.eligible` 明確拒絕 monitor，因為 `WeakHashMap` 鎖模擬的三項偏差無法從純 Java 修好，能力屬於用真實 JNI monitor 的 native 後端。S9 新增 [SignaturePolymorphic](../../facet-native/src/main/java/net/allenpixel/nativetool/classfile/SignaturePolymorphic.java) 供兩個後端共用，`Serializer.scanMethod` 與 `VmRewriter.bodyReason` 各接入一道，並新增 `method-handle-call` fixture 作負例；門檻前的失敗是 `NoSuchMethodError`，在 vm-native 下則因呼叫點描述符恰好等於宣告描述符而變成 `UnsupportedOperationException`。副作用是 `--vm-nativeize-runtime` 從 13 項中 7 項 run-failed 變成全數通過，因為 `JarRewriter.process` 對 auto selection 是 skip 而非 throw，VM 執行期的三個呼叫點因此保留 Java body；代價是 runtime native 化 40 → 37，少的三個是最熱路徑，效能未量測。含 S5 的 vm 矩陣為 match 9／reject 4，native match 13 |
 | 2026-10-14 | P1-T1 三模式最終矩陣通過並封存證據 | `f918b11`；`differential/build/matrix-post-sp-gate/`，tool jar sha256 前 12 碼 `2514e7a1283b`，harness exit 0，vm match 9／reject 5，native match 13／reject 1，vm-native match 9／reject 5；reject 全為門檻預期行為。證據以 [scripts/archive-differential-evidence.py](../../scripts/archive-differential-evidence.py) 複製到 `.evidence/native-optimize/20261014-023510-f918b119/`，1,048 個文字檔（含 2 份 `hs_err_pid`），`sha256sum -c` 0 個不符，機密掃描 0 命中，唯讀複製未刪除任何來源 |
 | 2026-10-14 | P1-T1 收尾：進度記錄、證據封存工具，以及四項自我更正 | `255d049`、`afbc100`；前者寫入 implementation／functionVerification／last-function-good SHA 並把 performance 獨立成一行，後者更正四項宣稱。四項都朝「宣稱超出證據」的方向錯：T2 被記成完成（14 項 fixture 的稽核目標全標 P1-T1，08 對 T2 要求的 exception order、field access、GC／classloader 與 failure minimization 未覆蓋）、S5 門檻被歸給 `9ea2ed6`（`git log -S MONITOR_REASON` 顯示它在 `f918b11`）、`clinit-order` 的誤判被寫成 6 項中跳過 2 項（`smoke-vm/clinit-order/vm-convert.log` 是 4 行 `skipped` 加 `virtualized 1 methods`，report 卻回報 match，因為當時還沒有覆蓋率欄位；6 之 2 屬於 `pop-reference`）、三個 tool jar hash 被當成各自對應一個 commit（只有 `2514e7a1283b` 對應 `f918b11`，`dac4c1c6b7aa` 的組合無法由任何 checkout 重建）。前面幾列的文字已在 `afbc100` 就地改對，本列另外留下錯誤本身的紀錄，使更正可追溯 |
+
+獨立審核事件（2026-10-14）：[審核報告](AUDIT-P0-P1-2026-10-14.md) 核對 P0 的 523＋378 檔及 P1 的 1,048 檔雙向 hash，Java 17／8 復驗保存產物，新增 super bridge、harness reject 與 output 刪除重現。新證據另封存 `.evidence/native-optimize/audit-20261014-08c59b8/`；未修改產品原始碼、提交或測量效能。
+
+產品與收尾安排（2026-10-14）：使用者提供 Tenacity，已唯讀取得 `master`／`b72f8d6`、保護選取與現有 artifacts hash，建立 inventory 及 C1～C12問題／解法／驗收／順序。產品未啟動、未重建或修改；P0／P1仍為 partial。
 
 後續每個 task 完成、驗證失敗、revert 或模型交接都在此追加紀錄，並連到具體 commit 與原始證據。不要覆蓋先前失敗事件。
