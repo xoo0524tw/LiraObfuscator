@@ -35,11 +35,18 @@ public final class Main {
   }
   boolean vmMode=opts.containsKey("vm-select")||opts.containsKey("vm-annotation");
   if(!vmMode&&!opts.containsKey("select"))throw new IllegalArgumentException("Missing --select or --vm-*");
-  Path input=Paths.get(opts.get("in")).toAbsolutePath().normalize(), output=Paths.get(opts.get("out")).toAbsolutePath().normalize();
+  if(!opts.containsKey("out"))throw new IllegalArgumentException("Missing --out");
+  if(opts.containsKey("vm-nativeize-runtime")&&(!vmMode||!opts.containsKey("select")))throw new IllegalArgumentException("--vm-nativeize-runtime requires VM mode and --select");
+  Path input=canonical(Paths.get(opts.get("in"))), output=canonical(Paths.get(opts.get("out")));
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
-  Files.deleteIfExists(output);
-  Path work=Paths.get(opts.getOrDefault("work",output+"-work")).toAbsolutePath();
-  Files.createDirectories(work);Files.createDirectories(output.getParent());
+  Path workRoot=canonical(Paths.get(opts.getOrDefault("work",output+"-work")));
+  if(input.startsWith(workRoot)||output.startsWith(workRoot)||workRoot.startsWith(input)||workRoot.startsWith(output))
+   throw new IllegalArgumentException("Input, output and work must not alias or contain one another");
+  Files.createDirectories(workRoot);Files.createDirectories(output.getParent());
+  Path work=Files.createTempDirectory(workRoot,"run-");
+  System.out.println("[facet-native] work "+work);
+  Path candidate=Files.createTempFile(output.getParent(),"facet-native-",".tmp");
+  try {
   Path current=input;
   Set<String> vmInjected=Collections.emptySet();
   String vmInjectedPool=null;
@@ -47,7 +54,6 @@ public final class Main {
    Selection vmSel=opts.containsKey("vm-select")?Selection.read(Paths.get(opts.get("vm-select")),opts.containsKey("vm-mapping")?Paths.get(opts.get("vm-mapping")):null):new Selection();
    long seed=opts.containsKey("vm-seed")?Long.parseLong(opts.get("vm-seed")):new SecureRandom().nextLong();
    Path vmOut=work.resolve("vm-stage.jar");
-   Files.deleteIfExists(vmOut);
    VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed,
            !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime")).run(current.toString(),vmOut.toString());
    for(String s:r.skipped)System.out.println("[facet-vm] skipped "+s);
@@ -55,7 +61,9 @@ public final class Main {
    current=vmOut;vmInjected=r.injectedClasses;vmInjectedPool=r.poolClass;
   }
   if(!opts.containsKey("select")) {
-   Files.move(current,output,StandardCopyOption.REPLACE_EXISTING);
+   Files.copy(current,candidate,StandardCopyOption.REPLACE_EXISTING);
+   validateJar(candidate);
+   Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
    return;
   }
   Selection selection=Selection.read(Paths.get(opts.get("select")),opts.containsKey("mapping")?Paths.get(opts.get("mapping")):null);
@@ -66,8 +74,6 @@ public final class Main {
   for(Map.Entry<String,String> e:selection.resolved.entrySet())report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
   String toolHash=hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Paths.get(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()))));
   String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(Files.readAllBytes(current),report.toString().getBytes(StandardCharsets.UTF_8))));
-  Path candidate=Files.createTempFile(output.getParent(),"facet-native-",".tmp");
-  try {
    boolean natRt=opts.containsKey("vm-nativeize-runtime");
    JarRewriter rw=natRt
     ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
@@ -98,9 +104,22 @@ public final class Main {
    JarRewriter.addToJar(candidate.toString(),extras);
    try(JarFile jar=new JarFile(candidate.toFile())){for(String key:extras.keySet())if(jar.getEntry(key)==null)throw new IllegalStateException("Missing resource: "+key);}
    Files.writeString(work.resolve("conversion-report.txt"),"input-sha256="+hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(current)))+"\n"+report,StandardCharsets.UTF_8);
+   validateJar(candidate);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
    System.out.println("[facet-native] converted "+rw.stats().methodsConverted+" methods -> "+output);
   } finally {Files.deleteIfExists(candidate);}
+ }
+ private static Path canonical(Path path)throws IOException {
+  path=path.toAbsolutePath().normalize();
+  if(Files.exists(path))return path.toRealPath();
+  Path parent=path.getParent();
+  return parent==null?path:canonical(parent).resolve(path.getFileName());
+ }
+ private static void validateJar(Path path)throws IOException {
+  try(JarFile jar=new JarFile(path.toFile())) {
+   Enumeration<JarEntry> entries=jar.entries();byte[] buffer=new byte[8192];
+   while(entries.hasMoreElements())try(InputStream in=jar.getInputStream(entries.nextElement())){while(in.read(buffer)!=-1){}}
+  }
  }
  private static Map<String,byte[]> loaderClasses()throws Exception {
   Map<String,byte[]> out=new LinkedHashMap<>();File self=new File(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
