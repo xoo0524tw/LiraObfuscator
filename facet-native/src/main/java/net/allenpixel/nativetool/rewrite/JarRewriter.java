@@ -7,6 +7,7 @@ import net.allenpixel.nativetool.gen.CEmitter;
 import net.allenpixel.nativetool.serialize.Conversion;
 import net.allenpixel.nativetool.serialize.Serializer;
 import net.allenpixel.nativetool.CapabilityRejected;
+import net.allenpixel.nativetool.classfile.BytecodeGuard;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
@@ -44,6 +45,7 @@ public final class JarRewriter {
     private final java.util.Set<String> autoAllClasses; // nativize every eligible method of these classes
     private final java.util.Set<String> forceClinitPrefix; // classes needing loader init despite no natives
     private final java.util.Set<String> converted = new java.util.LinkedHashSet<>();
+    private final Map<String,byte[]> originalBodies = new LinkedHashMap<>();
 
     public JarRewriter(java.util.Collection<String> selected) { this(selected, java.util.Collections.emptySet()); }
 
@@ -59,12 +61,16 @@ public final class JarRewriter {
         this.forceClinitPrefix = new java.util.LinkedHashSet<>(forceClinitPrefix);
     }
     public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
+    public Map<String,byte[]> originalBodies() { return java.util.Collections.unmodifiableMap(originalBodies); }
 
     public Stats stats() { return stats; }
     public Conversion conversion() { return conv; }
     public List<CEmitter.ClassRec> classRecs() { return classRecs; }
 
     public void run(String inJar, String outJar) throws Exception {
+        try (BytecodeGuard.Scope scope = BytecodeGuard.input(inJar)) { runVerified(inJar, outJar); }
+    }
+    private void runVerified(String inJar, String outJar) throws Exception {
         Map<String, byte[]> out = new LinkedHashMap<>();
         try (JarFile jf = new JarFile(inJar)) {
             Enumeration<JarEntry> en = jf.entries();
@@ -134,16 +140,25 @@ public final class JarRewriter {
             if (!auto && !selected.contains(identity)) continue;
             if (!eligible(cf, m)) {
                 if (!auto) throw new IllegalArgumentException("Ineligible selection: " + identity);
+                stats.skipReasons.add(identity + ": INELIGIBLE_MEMBER");
                 continue;
             }
             int def = ser.nextDefIndex();
+            try { BytecodeGuard.verify(cf, m, "native"); }
+            catch (CapabilityRejected e) {
+                if (selected.contains(identity)) throw e;
+                stats.skipReasons.add(identity + ": " + e.code + ": " + e.getMessage());
+                continue;
+            }
             String reason = ser.scan(cf, m, m.code);
             if (reason != null) {
                 if (!auto) throw new CapabilityRejected("native", identity, CapabilityRejected.codeFor(reason), reason);
+                stats.skipReasons.add(identity + ": " + CapabilityRejected.codeFor(reason) + ": " + reason);
                 continue;
             }
             Integer[] d = conv.methodDefs.get(def);
             rec.natives.add(new Integer[]{d[1], d[2], def});
+            originalBodies.put(identity, m.code.code.clone());
             stripCode(m);
             if (!converted.add(identity)) throw new IllegalArgumentException("Duplicate selected method: " + identity);
             stats.methodsConverted++;

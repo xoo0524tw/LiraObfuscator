@@ -4,6 +4,8 @@ import net.allenpixel.nativetool.gen.CEmitter;
 import net.allenpixel.nativetool.pack.BlobPacker;
 import net.allenpixel.nativetool.rewrite.JarRewriter;
 import net.allenpixel.vmtool.VmRewriter;
+import net.allenpixel.nativetool.contract.ConversionReport;
+import net.allenpixel.nativetool.classfile.BytecodeGuard;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
@@ -15,17 +17,19 @@ public final class Main {
  public static void main(String[] args) throws Exception {
   Map<String,String> opts=new LinkedHashMap<>();
   Set<String> valid=new HashSet<>(Arrays.asList("in","out","select","mapping","targets","cc","work","merge",
-          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed","vm-no-shuffle","vm-no-fold","vm-nativeize-runtime"));
+          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed","vm-no-shuffle","vm-no-fold","vm-nativeize-runtime","policy","report","profile","classpath"));
   for(int i=0;i<args.length;i++) {
    if(args[i].equals("--help")){System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
-           + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]");return;}
-   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")||args[i].equals("--vm-suggest")){opts.put(args[i].substring(2),"1");continue;}
+           + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]"
+           + " [--classpath dependencies] [--policy bound-policy.json] [--profile protection-contract.json] [--report new-report.json]");return;}
+   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")||args[i].equals("--vm-suggest")){if(opts.put(args[i].substring(2),"1")!=null)throw new IllegalArgumentException("Duplicate argument: "+args[i]);continue;}
    if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
    String key=args[i].substring(2);if(opts.put(key,args[++i])!=null)throw new IllegalArgumentException("Duplicate argument: "+key);
   }
   if(opts.containsKey("vm-suggest")&&(opts.containsKey("vm-select")||opts.containsKey("vm-mapping")))
    throw new IllegalArgumentException("--vm-suggest only takes --vm-annotation; --vm-select/--vm-mapping are protect-mode flags and were ignored silently before — remove them or drop --vm-suggest");
   if(!opts.containsKey("in"))throw new IllegalArgumentException("Missing --in");
+  BytecodeGuard.dependencies(opts.getOrDefault("classpath",""));
   if(opts.containsKey("vm-suggest")) {
    Path in=Paths.get(opts.get("in")).toAbsolutePath().normalize();
    VmRewriter.Result r=new VmRewriter(Collections.emptySet(),opts.get("vm-annotation"),true,0L).run(in.toString(),in.resolveSibling("suggest-unused.jar").toString());
@@ -45,17 +49,27 @@ public final class Main {
   Files.createDirectories(workRoot);Files.createDirectories(output.getParent());
   Path work=Files.createTempDirectory(workRoot,"run-");
   System.out.println("[facet-native] work "+work);
+  Path reportPath=opts.containsKey("report")?canonical(Paths.get(opts.get("report"))):work.resolve("capability-report.json");
+  if(Files.exists(reportPath)||reportPath.equals(input)||reportPath.equals(output))throw new IllegalArgumentException("Report must be a new path distinct from input/output");
+  ConversionReport capability=new ConversionReport(input,output,reportPath);
   Path candidate=Files.createTempFile(output.getParent(),"facet-native-",".tmp");
   try {
+  if(opts.containsKey("vm-select"))capability.requestFile(Paths.get(opts.get("vm-select")),"java-vm");
+  if(opts.containsKey("select"))capability.requestFile(Paths.get(opts.get("select")),"legacy-native");
+  if(opts.containsKey("policy"))capability.policy(Paths.get(opts.get("policy")));
+  if(opts.containsKey("profile"))capability.profile(Paths.get(opts.get("profile")));
+  VmRewriter.Result vmResult=null;
   Path current=input;
   Set<String> vmInjected=Collections.emptySet();
   String vmInjectedPool=null;
   if(vmMode) {
    Selection vmSel=opts.containsKey("vm-select")?Selection.read(Paths.get(opts.get("vm-select")),opts.containsKey("vm-mapping")?Paths.get(opts.get("vm-mapping")):null):new Selection();
+   capability.request(vmSel,"java-vm");
    long seed=opts.containsKey("vm-seed")?Long.parseLong(opts.get("vm-seed")):new SecureRandom().nextLong();
    Path vmOut=work.resolve("vm-stage.jar");
    VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed,
            !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime")).run(current.toString(),vmOut.toString());
+   vmResult=r;
    for(String s:r.skipped)System.out.println("[facet-vm] skipped "+s);
    System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+") -> "+vmOut);
    current=vmOut;vmInjected=r.injectedClasses;vmInjectedPool=r.poolClass;
@@ -63,10 +77,12 @@ public final class Main {
   if(!opts.containsKey("select")) {
    Files.copy(current,candidate,StandardCopyOption.REPLACE_EXISTING);
    validateJar(candidate);
+   capability.verify(candidate,vmResult,null);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
    return;
   }
   Selection selection=Selection.read(Paths.get(opts.get("select")),opts.containsKey("mapping")?Paths.get(opts.get("mapping")):null);
+  capability.request(selection,"legacy-native");
   List<String> targets=Arrays.asList(opts.getOrDefault("targets","windows-x64,linux-x64,macos-x64").split(","));
   if(new HashSet<>(targets).size()!=targets.size())throw new IllegalArgumentException("Duplicate targets");
   for(String t:targets)Toolchain.validateTarget(t);
@@ -105,8 +121,12 @@ public final class Main {
    try(JarFile jar=new JarFile(candidate.toFile())){for(String key:extras.keySet())if(jar.getEntry(key)==null)throw new IllegalStateException("Missing resource: "+key);}
    Files.writeString(work.resolve("conversion-report.txt"),"input-sha256="+hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(current)))+"\n"+report,StandardCharsets.UTF_8);
    validateJar(candidate);
+   capability.verify(candidate,vmResult,rw);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
    System.out.println("[facet-native] converted "+rw.stats().methodsConverted+" methods -> "+output);
+  } catch(Exception failure) {
+   try {capability.failure(failure);}catch(Exception reportFailure){failure.addSuppressed(reportFailure);}
+   throw failure;
   } finally {Files.deleteIfExists(candidate);}
  }
  private static Path canonical(Path path)throws IOException {
