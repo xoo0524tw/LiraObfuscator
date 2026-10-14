@@ -5,6 +5,7 @@ import java.security.Principal;
 import java.security.cert.Certificate;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.HttpsURLConnection;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -175,7 +176,9 @@ public final class ProductScenarios {
         float pitch=((Number)invoke(value,"dev.tenacity.component.rotation.RotationController$Rotation","getPitch")).floatValue();
         require(Float.isFinite(yaw) && Float.isFinite(pitch) && Math.abs(pitch)<=90 && (yaw!=0 || pitch!=0),"rotation result");
         pass("world-rotation yawBits="+Float.floatToIntBits(yaw)+" pitchBits="+Float.floatToIntBits(pitch));
-        final AtomicInteger calls=new AtomicInteger();String protocolType="dev.tenacity.event.EventProtocol";
+        final AtomicInteger calls=new AtomicInteger(),others=new AtomicInteger();
+        final AtomicReference<Object> expectedEvent=new AtomicReference<Object>();
+        String protocolType="dev.tenacity.event.EventProtocol";
         Object protocol=invoke(client,TEN,"getEventProtocol");
         Class<?> listener=type("dev.tenacity.event.EventListener");
         Object proxy=java.lang.reflect.Proxy.newProxyInstance(listener.getClassLoader(),new Class<?>[]{listener},new InvocationHandler(){
@@ -183,14 +186,20 @@ public final class ProductScenarios {
                 String name=method.getName();
                 if(name.equals("equals"))return p==args[0]; if(name.equals("hashCode"))return System.identityHashCode(p);
                 if(method.getReturnType()==int.class)return 0;if(method.getReturnType()==boolean.class)return true;
-                if(method.getReturnType()==void.class){calls.incrementAndGet();return null;}return "scenario-listener";
+                if(method.getReturnType()==void.class){
+                    if(args!=null && args.length==1 && args[0]==expectedEvent.get())calls.incrementAndGet();
+                    else others.incrementAndGet();
+                    return null;
+                }return "scenario-listener";
             }
         });
         int before=((List<?>)get(protocol,protocolType,"listeners")).size();
         invoke(protocol,protocolType,"register",proxy);invoke(protocol,protocolType,"register",proxy);
         require(((List<?>)get(protocol,protocolType,"listeners")).size()==before+1,"listener idempotence");
         Object tick=type("dev.tenacity.event.impl.game.TickEvent").getConstructor(int.class).newInstance(123);
-        invoke(protocol,protocolType,"handleEvent",tick);require(calls.get()==1,"listener dispatch");
+        expectedEvent.set(tick);
+        invoke(protocol,protocolType,"handleEvent",tick);require(calls.get()==1,"listener dispatch count="+calls.get());
+        System.out.println("P0P1_SCENARIO INFO backgroundListenerEvents="+others.get());
         invoke(protocol,protocolType,"unregister",proxy);require(((List<?>)get(protocol,protocolType,"listeners")).size()==before,"listener cleanup");pass("listener-register-dispatch-unregister");
         Object config=invoke(client,TEN,"getConfigManager");String configType="dev.tenacity.config.ConfigManager";
         String json=(String)invoke(config,configType,"serialize");require(json.length()>100,"config serialization");
