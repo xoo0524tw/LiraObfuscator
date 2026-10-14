@@ -7,14 +7,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdatomic.h>
 
 /* ---------------- caches ---------------- */
 
 static unsigned char* g_code;
-static jclass* g_classes;      /* per StrTab index */
-static jmethodID* g_mids;      /* per method-ref slot */
-static jfieldID* g_fids;       /* per field-ref slot */
-static jstring* g_strings;     /* per StrTab index */
+static _Atomic(jclass)* g_classes;      /* per StrTab index */
+static _Atomic(jmethodID)* g_mids;      /* per method-ref slot */
+static _Atomic(jfieldID)* g_fids;       /* per field-ref slot */
+static _Atomic(jstring)* g_strings;     /* per StrTab index */
 static jclass g_boolArray;     /* [Z */
 static jclass g_reflectArray;  /* java/lang/reflect/Array */
 static jmethodID g_multiNew;
@@ -54,11 +55,15 @@ jint fnj_init(JNIEnv* env) {
         return -2;
     }
     g_code = blob;
-    g_classes = (jclass*)calloc((size_t)fnj_str_count, sizeof(jclass));
-    g_mids = (jmethodID*)calloc((size_t)fnj_mref_count, sizeof(jmethodID));
-    g_fids = (jfieldID*)calloc((size_t)fnj_fref_count, sizeof(jfieldID));
-    g_strings = (jstring*)calloc((size_t)fnj_str_count, sizeof(jstring));
+    g_classes = calloc((size_t)fnj_str_count, sizeof(*g_classes));
+    g_mids = calloc((size_t)fnj_mref_count, sizeof(*g_mids));
+    g_fids = calloc((size_t)fnj_fref_count, sizeof(*g_fids));
+    g_strings = calloc((size_t)fnj_str_count, sizeof(*g_strings));
     if (!g_classes || !g_mids || !g_fids || !g_strings) return -3;
+    { jint i;
+      for (i=0; i<fnj_str_count; i++) { atomic_init(&g_classes[i], NULL); atomic_init(&g_strings[i], NULL); }
+      for (i=0; i<fnj_mref_count; i++) atomic_init(&g_mids[i], NULL);
+      for (i=0; i<fnj_fref_count; i++) atomic_init(&g_fids[i], NULL); }
     g_boolArray = (*env)->FindClass(env, "[Z");
     if (!g_boolArray) (*env)->ExceptionClear(env);
     if (g_boolArray) g_boolArray = (*env)->NewGlobalRef(env, g_boolArray);
@@ -92,7 +97,7 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
         fnj_throw_by_name(env, "java/lang/InternalError", "fnj: class index out of range");
         return NULL;
     }
-    c = g_classes[strIdx];
+    c = atomic_load(&g_classes[strIdx]);
     if (c) return c;
     {
         static const char* prims[9] = {"int","void","long","double","float","boolean","byte","char","short"};
@@ -106,54 +111,65 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
             jfieldID tid;
             if (!box) return NULL;
             tid = (*env)->GetStaticFieldID(env, box, "TYPE", "Ljava/lang/Class;");
-            if (!tid) return NULL;
+            if (!tid) { (*env)->DeleteLocalRef(env, box); return NULL; }
             c = (jclass)(*env)->GetStaticObjectField(env, box, tid);
+            (*env)->DeleteLocalRef(env, box);
             if (!c) return NULL;
         } else {
             c = (*env)->FindClass(env, n);
             if (!c) return NULL;
         }
     }
-    c = (*env)->NewGlobalRef(env, c);
-    g_classes[strIdx] = c;
+    { jclass local = c;
+      c = (*env)->NewGlobalRef(env, local);
+      (*env)->DeleteLocalRef(env, local); }
+    { jclass expected = NULL;
+      if (!atomic_compare_exchange_strong(&g_classes[strIdx], &expected, c)) {
+          (*env)->DeleteGlobalRef(env, c); c = expected;
+      } }
     return c;
 }
 
 /* ---------------- helpers ---------------- */
 
 static jmethodID fnj_mid(JNIEnv* env, jint slot, const fnj_mref* r, jclass owner, jint wantStatic) {
-    jmethodID m = g_mids[slot];
+    jmethodID m = atomic_load(&g_mids[slot]);
     if (m) return m;
     m = wantStatic ? (*env)->GetStaticMethodID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr])
                    : (*env)->GetMethodID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr]);
     if (!m) return NULL;
-    g_mids[slot] = m;
+    { jmethodID expected = NULL; if (!atomic_compare_exchange_strong(&g_mids[slot], &expected, m)) m = expected; }
     return m;
 }
 
 static jfieldID fnj_fid(JNIEnv* env, jint slot, const fnj_fref* r, jclass owner, jint wantStatic) {
-    jfieldID f = g_fids[slot];
+    jfieldID f = atomic_load(&g_fids[slot]);
     if (f) return f;
     f = wantStatic ? (*env)->GetStaticFieldID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr])
                    : (*env)->GetFieldID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr]);
     if (!f) return NULL;
-    g_fids[slot] = f;
+    { jfieldID expected = NULL; if (!atomic_compare_exchange_strong(&g_fids[slot], &expected, f)) f = expected; }
     return f;
 }
 
 static jstring fnj_str_obj(JNIEnv* env, jint slot) {
-    jstring s = g_strings[slot];
+    jstring s = atomic_load(&g_strings[slot]);
     if (s) return s;
     s = (*env)->NewStringUTF(env, fnj_strs[slot]);
     if (!s) return NULL;
-    s = (*env)->NewGlobalRef(env, s);
-    g_strings[slot] = s;
+    { jstring local = s;
+      s = (*env)->NewGlobalRef(env, local);
+      (*env)->DeleteLocalRef(env, local); }
+    { jstring expected = NULL;
+      if (!atomic_compare_exchange_strong(&g_strings[slot], &expected, s)) {
+          (*env)->DeleteGlobalRef(env, s); s = expected;
+      } }
     return s;
 }
 
 static void fnj_throw_by_name(JNIEnv* env, const char* cls, const char* msg) {
     jclass c = (*env)->FindClass(env, cls);
-    if (c) (*env)->ThrowNew(env, c, msg);
+    if (c) { (*env)->ThrowNew(env, c, msg); (*env)->DeleteLocalRef(env, c); }
 }
 
 static jint fnj_find_handler(JNIEnv* env, const fnj_mdef* md, jint pc, jobject t) {
@@ -174,6 +190,17 @@ static jint fnj_find_handler(JNIEnv* env, const fnj_mdef* md, jint pc, jobject t
 
 static jint g4s(const unsigned char* d, int p) {
     return (jint)(((uint32_t)d[p] << 24) | ((uint32_t)d[p + 1] << 16) | ((uint32_t)d[p + 2] << 8) | (uint32_t)d[p + 3]);
+}
+
+static jint fnj_ishr(jint value, jint shift) {
+    uint32_t bits = (uint32_t)value;
+    shift &= 31;
+    return (jint)(shift == 0 ? bits : (bits >> shift) | ((value < 0 ? UINT32_MAX : 0) << (32 - shift)));
+}
+static jlong fnj_lshr(jlong value, jint shift) {
+    uint64_t bits = (uint64_t)value;
+    shift &= 63;
+    return (jlong)(shift == 0 ? bits : (bits >> shift) | ((value < 0 ? UINT64_MAX : 0) << (64 - shift)));
 }
 
 /* JVM f2i/f2l/d2i/d2l: NaN->0, clamp, truncate toward zero */
@@ -355,17 +382,39 @@ static void fnj_put_field(JNIEnv* env, jint slot, jobject obj, jint isStatic, fn
 }
 
 /* push a value produced by invoke/getfield, honoring its slot width */
-#define FNJ_PUSH_BY_KIND(slotv, kind) do { st[sp] = (slotv); sp += ((kind) == 6 || (kind) == 8) ? 2 : 1; } while (0)
+#define FNJ_PUSH_BY_KIND(slotv, kind) do { if ((kind) == 9) FNJ_OWN((slotv).l); st[sp] = (slotv); sp += ((kind) == 6 || (kind) == 8) ? 2 : 1; } while (0)
 
 /* ---------------- interpreter ---------------- */
 
 #define FNJ_MAX_SLOTS 256
+
+/* Own only local handles produced in this invocation. Parameters are borrowed and class /
+   string caches are global. Scan raw slot bytes conservatively: a primitive or a dead local
+   can retain a handle, but at most one per slot. Never compare Java object identity here:
+   aliases can be different JNI handles, and each owned handle must stay alive until its last
+   stack/local alias disappears. Sweeping only between bytecodes keeps temporary JNI args,
+   return values and exception dispatch roots alive through callbacks and handlers. */
+#define FNJ_REF_LIMIT (FNJ_MAX_SLOTS * 3)
+#define FNJ_OWN(ref) do { jobject own__ = (ref); if (own__) refs[refCount++] = own__; } while (0)
+static jint fnj_sweep(JNIEnv* env, jobject* refs, jint count,
+                      fnj_slot* stack, jint sp, fnj_slot* locals, jint nlocals) {
+    jint i, j, kept = 0;
+    for (i = 0; i < count; i++) {
+        int live = 0;
+        for (j = 0; j < sp && !live; j++) live = !memcmp(&stack[j], &refs[i], sizeof(jobject));
+        for (j = 0; j < nlocals && !live; j++) live = !memcmp(&locals[j], &refs[i], sizeof(jobject));
+        if (live) refs[kept++] = refs[i];
+        else (*env)->DeleteLocalRef(env, refs[i]);
+    }
+    return kept;
+}
 
 /* Check for a pending exception from the preceding JNI call and dispatch it. */
 #define FNJ_EXC_AT() do { \
     if ((*env)->ExceptionCheck(env)) { \
         jobject t__ = (*env)->ExceptionOccurred(env); \
         (*env)->ExceptionClear(env); \
+        FNJ_OWN(t__); \
         { jint h__ = fnj_find_handler(env, md, pcOp, t__); \
           if (h__ >= 0) { sp = 0; st[sp++].l = t__; pc = h__; goto next; } } \
         (*env)->Throw(env, t__); \
@@ -382,7 +431,9 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
     const fnj_mdef* md = &fnj_mdefs[defIdx];
     const unsigned char* code = g_code + md->codeOff;
     const jint* remap = fnj_remaps + md->remapBase;
-    fnj_slot st[FNJ_MAX_SLOTS], va[FNJ_MAX_SLOTS];
+    fnj_slot st[FNJ_MAX_SLOTS] = {{0}}, va[FNJ_MAX_SLOTS] = {{0}};
+    jobject refs[FNJ_REF_LIMIT + 2];
+    jint refCount = 0;
     jint sp = 0, pc = 0, pcOp = 0;
     jlong lw;
 
@@ -410,6 +461,8 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
         jint v, w, r;
         jint off;
         fnj_slot a;
+        if (refCount >= FNJ_REF_LIMIT)
+            refCount = fnj_sweep(env, refs, refCount, st, sp, va, md->maxLocals);
         pcOp = pc;
         {
             unsigned int op = code[pc++];
@@ -476,7 +529,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                 case 0x2F: { jlong t; (*env)->GetLongArrayRegion(env, arr, idx, 1, &t); st[sp].j = t; sp += 2; } break;
                 case 0x30: { jfloat t; (*env)->GetFloatArrayRegion(env, arr, idx, 1, &t); st[sp++].f = t; } break;
                 case 0x31: { jdouble t; (*env)->GetDoubleArrayRegion(env, arr, idx, 1, &t); st[sp].d = t; sp += 2; } break;
-                case 0x32: st[sp++].l = (*env)->GetObjectArrayElement(env, arr, idx); break;
+                case 0x32: st[sp++].l = (*env)->GetObjectArrayElement(env, arr, idx); FNJ_OWN(st[sp - 1].l); break;
                 case 0x33:
                     if ((*env)->IsInstanceOf(env, arr, g_boolArray)) { jboolean t; (*env)->GetBooleanArrayRegion(env, arr, idx, 1, &t); st[sp++].i = t; }
                     else { jbyte t; (*env)->GetByteArrayRegion(env, arr, idx, 1, &t); st[sp++].i = t; }
@@ -543,20 +596,20 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                          st[sp - 4] = v2; st[sp - 3] = v1; st[sp - 2] = v4; st[sp - 1] = v3; st[sp] = v2; st[sp + 1] = v1; sp += 2; } break;
             case 0x5F: a = st[sp - 1]; st[sp - 1] = st[sp - 2]; st[sp - 2] = a; break;
             /* int arithmetic */
-            case 0x60: st[sp - 2].i += st[sp - 1].i; sp--; break;
-            case 0x64: st[sp - 2].i -= st[sp - 1].i; sp--; break;
-            case 0x68: st[sp - 2].i *= st[sp - 1].i; sp--; break;
+            case 0x60: st[sp - 2].i = (jint)((uint32_t)st[sp - 2].i + (uint32_t)st[sp - 1].i); sp--; break;
+            case 0x64: st[sp - 2].i = (jint)((uint32_t)st[sp - 2].i - (uint32_t)st[sp - 1].i); sp--; break;
+            case 0x68: st[sp - 2].i = (jint)((uint32_t)st[sp - 2].i * (uint32_t)st[sp - 1].i); sp--; break;
             case 0x6C: w = st[--sp].i; v = st[sp - 1].i;
                 if (w == 0) FNJ_THROW_DISPATCH(fnj_throw_by_name(env, "java/lang/ArithmeticException", "/ by zero"));
                 st[sp - 1].i = fnj_idiv(v, w); break;
             case 0x70: w = st[--sp].i; v = st[sp - 1].i;
                 if (w == 0) FNJ_THROW_DISPATCH(fnj_throw_by_name(env, "java/lang/ArithmeticException", "/ by zero"));
                 st[sp - 1].i = fnj_irem(v, w); break;
-            case 0x74: st[sp - 1].i = -st[sp - 1].i; break;
+            case 0x74: st[sp - 1].i = (jint)(0 - (uint32_t)st[sp - 1].i); break;
             /* shifts: 0x78 ishl, 0x79 lshl, 0x7a ishr, 0x7b lshr, 0x7c iushr, 0x7d lushr */
-            case 0x78: w = st[--sp].i; st[sp - 1].i <<= (w & 31); break;
-            case 0x79: w = st[--sp].i; st[sp - 2].j <<= (w & 63); break;
-            case 0x7A: w = st[--sp].i; st[sp - 1].i >>= (w & 31); break;
+            case 0x78: w = st[--sp].i; st[sp - 1].i = (jint)((uint32_t)st[sp - 1].i << (w & 31)); break;
+            case 0x79: w = st[--sp].i; st[sp - 2].j = (jlong)((uint64_t)st[sp - 2].j << (w & 63)); break;
+            case 0x7A: w = st[--sp].i; st[sp - 1].i = fnj_ishr(st[sp - 1].i, w); break;
             /* logicals: 0x7e iand, 0x7f land, 0x80 ior, 0x81 lor, 0x82 ixor, 0x83 lxor */
             case 0x7E: st[sp - 2].i &= st[sp - 1].i; sp--; break;
             case 0x7F: st[sp - 4].j &= st[sp - 2].j; sp -= 2; break;
@@ -565,17 +618,17 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0x82: st[sp - 2].i ^= st[sp - 1].i; sp--; break;
             case 0x83: st[sp - 4].j ^= st[sp - 2].j; sp -= 2; break;
             /* long arithmetic (shift counts are ints) */
-            case 0x61: st[sp - 4].j += st[sp - 2].j; sp -= 2; break;
-            case 0x65: st[sp - 4].j -= st[sp - 2].j; sp -= 2; break;
-            case 0x69: st[sp - 4].j *= st[sp - 2].j; sp -= 2; break;
+            case 0x61: st[sp - 4].j = (jlong)((uint64_t)st[sp - 4].j + (uint64_t)st[sp - 2].j); sp -= 2; break;
+            case 0x65: st[sp - 4].j = (jlong)((uint64_t)st[sp - 4].j - (uint64_t)st[sp - 2].j); sp -= 2; break;
+            case 0x69: st[sp - 4].j = (jlong)((uint64_t)st[sp - 4].j * (uint64_t)st[sp - 2].j); sp -= 2; break;
             case 0x6D: lw = st[sp - 2].j;
                 if (lw == 0) FNJ_THROW_DISPATCH(fnj_throw_by_name(env, "java/lang/ArithmeticException", "/ by zero"));
                 st[sp - 4].j = fnj_ldiv(st[sp - 4].j, lw); sp -= 2; break;
             case 0x71: lw = st[sp - 2].j;
                 if (lw == 0) FNJ_THROW_DISPATCH(fnj_throw_by_name(env, "java/lang/ArithmeticException", "/ by zero"));
                 st[sp - 4].j = fnj_lrem(st[sp - 4].j, lw); sp -= 2; break;
-            case 0x75: st[sp - 2].j = -st[sp - 2].j; break;
-            case 0x7B: w = st[--sp].i; st[sp - 2].j >>= (w & 63); break;
+            case 0x75: st[sp - 2].j = (jlong)(0 - (uint64_t)st[sp - 2].j); break;
+            case 0x7B: w = st[--sp].i; st[sp - 2].j = fnj_lshr(st[sp - 2].j, w); break;
             case 0x7C: w = st[--sp].i; st[sp - 1].i = (jint)((uint32_t)st[sp - 1].i >> (w & 31)); break;
             case 0x7D: w = st[--sp].i; st[sp - 2].j = (jlong)((uint64_t)st[sp - 2].j >> (w & 63)); break;
             /* float arithmetic */
@@ -593,7 +646,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0x73: st[sp - 4].d = fmod(st[sp - 4].d, st[sp - 2].d); sp -= 2; break;
             case 0x77: st[sp - 2].d = -st[sp - 2].d; break;
             /* 0x84 iinc */
-            case 0x84: v = code[pc]; w = (jint)(signed char)code[pc + 1]; va[v].i += w; pc += 2; break;
+            case 0x84: v = code[pc]; w = (jint)(signed char)code[pc + 1]; va[v].i = (jint)((uint32_t)va[v].i + (uint32_t)w); pc += 2; break;
             /* 0x85-0x93 conversions */
             case 0x85: { jlong t = (jlong)st[sp - 1].i; sp--; st[sp].j = t; sp += 2; } break;         /* i2l */
             case 0x86: st[sp - 1].f = (jfloat)st[sp - 1].i; break;                                    /* i2f */
@@ -637,7 +690,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0xA5: case 0xA6: {
                 jobject y = st[--sp].l, x = st[--sp].l;
                 off = (int16_t)((code[pc] << 8) | code[pc + 1]);
-                if (op == 0xA5 ? (x == y) : (x != y)) pc = pcOp + off; else pc += 2;
+                if (op == 0xA5 ? (*env)->IsSameObject(env, x, y) : !(*env)->IsSameObject(env, x, y)) pc = pcOp + off; else pc += 2;
                 break;
             }
             /* 0xA7 goto */
@@ -730,7 +783,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0xBB: { r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 2;
                          { jclass owner = fnj_class(env, fnj_clss[r & 0x0FFFFFFF]);
                            if (!owner) goto dispatch;
-                           a.l = (*env)->AllocObject(env, owner); FNJ_EXC_AT(); st[sp++] = a; } } break;
+                           a.l = (*env)->AllocObject(env, owner); FNJ_EXC_AT(); FNJ_OWN(a.l); st[sp++] = a; } } break;
             /* 0xBC newarray */
             case 0xBC: { jint at = code[pc]; pc += 1; v = st[--sp].i;
                          if (v < 0) FNJ_THROW_DISPATCH(fnj_throw_by_name(env, "java/lang/NegativeArraySizeException", NULL));
@@ -745,13 +798,13 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                          case 11: a.l = (*env)->NewLongArray(env, v); break;
                          default: goto bad_stream;
                          }
-                         FNJ_EXC_AT(); st[sp++] = a; } break;
+                         FNJ_EXC_AT(); FNJ_OWN(a.l); st[sp++] = a; } break;
             /* 0xBD anewarray */
             case 0xBD: { r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 2; v = st[--sp].i;
                          if (v < 0) FNJ_THROW_DISPATCH(fnj_throw_by_name(env, "java/lang/NegativeArraySizeException", NULL));
                          { jclass comp = fnj_class(env, fnj_clss[r & 0x0FFFFFFF]);
                            if (!comp) goto dispatch;
-                           a.l = (*env)->NewObjectArray(env, v, comp, NULL); FNJ_EXC_AT(); st[sp++] = a; } } break;
+                           a.l = (*env)->NewObjectArray(env, v, comp, NULL); FNJ_EXC_AT(); FNJ_OWN(a.l); st[sp++] = a; } } break;
             /* 0xBE arraylength */
             case 0xBE: FNJ_NULL_CHECK(st[sp - 1].l); st[sp - 1].i = (*env)->GetArrayLength(env, st[sp - 1].l); break;
             /* 0xBF athrow */
@@ -794,7 +847,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                 case 0x39: sp -= 2; va[idx].d = st[sp].d; pc += 2; break;
                 case 0x3A: va[idx].l = st[--sp].l; pc += 2; break;
                 case 0x84: { jint cst = (jint)(int16_t)((code[pc + 2] << 8) | code[pc + 3]);
-                             va[idx].i += cst; pc += 4; } break;
+                             va[idx].i = (jint)((uint32_t)va[idx].i + (uint32_t)cst); pc += 4; } break;
                 default: goto bad_stream;   /* ret and anything else */
                 }
                 break;
@@ -820,6 +873,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                            }
                            for (di = 0; di < nd && comp; di++) {
                                jclass up = (jclass)(*env)->CallObjectMethod(env, comp, g_getComponentType);
+                               if (di > 0) (*env)->DeleteLocalRef(env, comp);
                                FNJ_EXC_AT();
                                comp = up;
                            }
@@ -828,11 +882,13 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                                goto dispatch;
                            }
                            { jintArray da = (*env)->NewIntArray(env, nd);
-                             if (!da) goto dispatch;
+                             if (!da) { (*env)->DeleteLocalRef(env, comp); goto dispatch; }
                              (*env)->SetIntArrayRegion(env, da, 0, nd, dims);
                              { jvalue margs[2]; margs[0].l = comp; margs[1].l = da;
                                a.l = (*env)->CallStaticObjectMethodA(env, g_reflectArray, g_multiNew, margs);
-                               FNJ_EXC_AT(); st[sp++] = a; } } } } break;
+                               (*env)->DeleteLocalRef(env, comp);
+                               (*env)->DeleteLocalRef(env, da);
+                               FNJ_EXC_AT(); FNJ_OWN(a.l); st[sp++] = a; } } } } break;
             /* 0xC6/0xC7 ifnull/ifnonnull */
             case 0xC6: case 0xC7: { jobject o = st[--sp].l;
                                     off = (int16_t)((code[pc] << 8) | code[pc + 1]);
@@ -852,6 +908,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
         jobject t = (*env)->ExceptionOccurred(env);
         if (t) {
             (*env)->ExceptionClear(env);
+            FNJ_OWN(t);
             {
                 jint h = fnj_find_handler(env, md, pcOp, t);
                 if (h >= 0) { sp = 0; st[sp++].l = t; pc = h; continue; }
