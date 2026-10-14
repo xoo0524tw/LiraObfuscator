@@ -1,5 +1,7 @@
 # Native／VM 效能與防護重構計劃
 
+2026-10-14 收尾複查：新增四類雙 JDK 語意反例，**P1 保持 partial**；接手先讀 [獨立複查與修正驗收](AUDIT-P0-P1-RECHECK-2026-10-14.md)。
+
 建立日期：2026-10-13。2026-10-14 本輪執行後，P0 completed、P1 partial。已修復獨立 audit 的新反例，交付 policy／capability／profile 初版、原子 output、正常 check、產品輸入及 66 個新 JMH 結果；生命週期、report 邊界與人工產品驗收仍待完成。最新入口為 [收尾結果](CLOSEOUT-RESULTS-2026-10-14.md) 與 [PROGRESS](PROGRESS.md)。
 
 [Astra 審查](REVIEW-2026-10-13.md)、[獨立 audit](AUDIT-P0-P1-2026-10-14.md) 與 [原 C1～C12 清單](P0-P1-CLOSEOUT-2026-10-14.md) 保留各自當時的事實。新的真實產品／基線決策見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)，不以歷史 2026-09 的 Phase 命名代替本計劃 P0～P10 狀態。

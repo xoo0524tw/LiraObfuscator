@@ -6,6 +6,8 @@
 
 **P0 completed；P1 partial。** 新增審核反例已修復，完成 20 fixture 三模式、同一批產物的 Java 8／17 復驗，以及 bridge 十 seed；P1 的生命週期、完整 report 邊界及人工遊戲驗收仍未全部完成。詳見 [本輪結果](CLOSEOUT-RESULTS-2026-10-14.md) 與 [C1～C12 原清單](P0-P1-CLOSEOUT-2026-10-14.md)。未進入 P2，沒有 release／promotion 候選。
 
+**收尾複查補充（HEAD `feacc03`）：P1 仍有四類已接受輸入的語意錯誤。** VM 介面欄位／繼承 default method 解析、共用父層 runtime 的 classloader 身份、Native class literal 的初始化時機、Native 繼承介面 static field 的初始化均已在 Java 8／17 重現。正常 check 與原矩陣仍通過，表示現有 corpus 覆蓋不足；不能因核心 tag 或封存完整而關閉 P1。見 [獨立複查](AUDIT-P0-P1-RECHECK-2026-10-14.md)。上段「新增審核反例已修復」只指上一輪反例。
+
 - 分支：`codex/native-optimize-project`；開工 HEAD `08c59b87ad1f8ba987837ba8408588d81d0ddd5c`。
 - 原 baseline `712fc5a`／`native-opt/baseline-2026-10-14` 保留不動；新的 corrected baseline tag 為 `native-opt/baseline-corrected-2026-10-14`，指向本輪收尾文件／證據提交，不覆寫舊標籤。
 - 主要 implementation SHA：`51ac0ebc4c630485f63d240a0a6561018742ecd0`；最後 check source／scoped last-function-good 為 `04771f88fd5688b3d646ff0e35f704f65d17ca14`。
@@ -36,6 +38,8 @@ function／performance／protection／promotion 分開判定。partial 表示完
 | P10 產品／promotion | planned | 全產品、跨平台／第二台機器、defaults／rollback |
 
 ## 接手時先處理
+
+先處理 [收尾複查 R1～R4](AUDIT-P0-P1-RECHECK-2026-10-14.md) 的合法輸入錯誤，再補以下既有缺口；新增正式 corpus，維持 strict／policy 契約，勿以限制揭露取代修復或有效拒絕。
 
 1. 從 [本輪收尾結果](CLOSEOUT-RESULTS-2026-10-14.md) 核對 scoped function-good、精確工具及 artifact hashes，不再把 Main 舊的提前刪除 output 或原始 bridge 串連錯誤當成未修。
 2. 補 T2 的剩餘 S8、classloader 卸載／共享 loader、native RSS、受控 volatile／同步 litmus 與更多例外解析順序；D1／D2 已有指定分支證據，但不是全面 memory-safety 證明。exceptions／tiny 的完整受控消融歸因仍待完成。
