@@ -24,6 +24,7 @@ public final class ProductScenarios {
     static int state;
     static String response;
     static int status=200;
+    static int imageStatus=200;
     static final AtomicInteger requests=new AtomicInteger(), images=new AtomicInteger();
     static byte[] png;
     static long worldStart;
@@ -79,7 +80,7 @@ public final class ProductScenarios {
         ImageIO.write(new BufferedImage(64,64,BufferedImage.TYPE_INT_ARGB),"png",out); png=out.toByteArray();
         URL.setURLStreamHandlerFactory(new URLStreamHandlerFactory() {
             public URLStreamHandler createURLStreamHandler(String protocol) {
-                return protocol.equals("https") ? new URLStreamHandler() {
+                return (protocol.equals("https") || protocol.equals("http")) ? new URLStreamHandler() {
                     protected URLConnection openConnection(URL url) throws IOException { return connection(url); }
                     protected URLConnection openConnection(URL url,java.net.Proxy proxy) throws IOException { return connection(url); }
                 } : null;
@@ -90,7 +91,11 @@ public final class ProductScenarios {
         if(!url.getHost().equals("api.senoe.win") && !url.getHost().equals("cdn.discordapp.com"))
             throw new IOException("isolated scenario rejects external HTTPS");
         final boolean image=url.getHost().equals("cdn.discordapp.com");
-        final byte[] body=image ? png : response.getBytes("UTF-8"); final int code=image?200:status;
+        String expected=url.toExternalForm();
+        require(expected.equals("https://api.senoe.win/discord/user/123456789") ||
+            expected.equals("https://cdn.discordapp.com/avatars/123456789/fixture-avatar.png?size=64") ||
+            expected.equals("https://cdn.discordapp.com/banners/123456789/fixture-banner.png?size=256"),"constructed fixture URL");
+        final byte[] body=image ? png : response.getBytes("UTF-8"); final int code=image?imageStatus:status;
         if(image)images.incrementAndGet(); else requests.incrementAndGet();
         return new HttpsURLConnection(url) {
             public void connect() {} public void disconnect() {} public boolean usingProxy(){return false;}
@@ -107,13 +112,16 @@ public final class ProductScenarios {
         response=json;status=code;invoke(null,BOOT,"downloadDiscordImages");return invoke(client,TEN,"getDiscordAccount");
     }
     static void image(Object account,String field) throws Exception {
+        image(account,field,true);
+    }
+    static void image(Object account,String field,boolean expected) throws Exception {
         Object resource=get(account,ACCOUNT,field);
         require(resource!=null,"missing "+field);
         Object manager=invoke(mc(),MC,"getTextureManager");
         Object texture=invoke(manager,"net.minecraft.client.renderer.texture.TextureManager","getTexture",resource);
         String td="net.minecraft.client.renderer.ThreadDownloadImageData";
         for(int i=0;i<100 && get(texture,td,"imageFound")==null;i++)Thread.sleep(20);
-        require(Boolean.TRUE.equals(get(texture,td,"imageFound")),"PNG decode "+field);
+        require(Boolean.valueOf(expected).equals(get(texture,td,"imageFound")),"PNG result "+field);
         invoke(texture,"net.minecraft.client.renderer.texture.AbstractTexture","getGlTextureId"); // upload using the actual GL texture path
     }
     static void menu() throws Exception {
@@ -132,6 +140,7 @@ public final class ProductScenarios {
         pass("modules="+modules.size()+" names="+hex);
         Object sentinel=type(ACCOUNT).newInstance(); invoke(client,TEN,"setDiscordAccount",sentinel);
         require(download("","{}",200)==sentinel && requests.get()==0,"empty Discord ID"); pass("discord-empty");
+        require(download(null,"{}",200)==sentinel && requests.get()==0,"null Discord ID");pass("discord-null-id");
         Object full=download("123456789","{\"avatar\":\"fixture-avatar\",\"banner\":\"fixture-banner\"}",200);
         require(full!=sentinel,"Discord success account");image(full,"discordAvatar");image(full,"discordBanner");
         require(images.get()==2,"image request count");pass("discord-avatar-banner-png");
@@ -139,8 +148,11 @@ public final class ProductScenarios {
         image(color,"discordAvatar");require("abcdef".equals(get(color,ACCOUNT,"bannerColor")),"banner color");pass("discord-banner-color");
         require(download("123456789","{\"avatar\":null}",200)==color,"null avatar returns");pass("discord-null-avatar");
         require(download("123456789","{}",503)==color,"HTTP error preserves account");pass("discord-http-error");
+        require(download("123456789","{}",304)==color,"non-200 response preserves account");pass("discord-non-200");
         boolean malformed=false;try{download("123456789","{broken",200);}catch(Exception expected){malformed=true;}
         require(malformed && invoke(client,TEN,"getDiscordAccount")==color,"malformed JSON");pass("discord-json-error");
+        imageStatus=404;Object failedImage=download("123456789","{\"avatar\":\"fixture-avatar\"}",200);
+        image(failedImage,"discordAvatar",false);imageStatus=200;pass("discord-image-error");
         Object blank=download("123456789","{\"banner\":null,\"banner_color\":null}",200);
         require("000000".equals(get(blank,ACCOUNT,"bannerColor")),"default color");pass("discord-default-color");
         Object account=invoke(client,TEN,"getIntentAccount");put(account,"dev.tenacity.external.intent.api.account.IntentAccount","discord_id","");
