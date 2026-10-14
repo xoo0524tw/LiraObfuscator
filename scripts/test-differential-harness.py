@@ -18,6 +18,11 @@ class HarnessCheck(unittest.TestCase):
         for a, b in [("a\n", "a \n"), ("a\r\n", "a\n"), (" a\n", "a\n"),
                      ("\udcff", "\\xff"), ("x\n", "x\n\n")]:
             self.assertNotEqual(d.normalize(a), d.normalize(b))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "raw.log"
+            original = b" space \r\nLF\nCR\r\xff\x00end"
+            d.write_output(path, original.decode("utf-8", errors="surrogateescape"))
+            self.assertEqual(path.read_bytes(), original)
 
     def test_oracle_event(self):
         fx = {"rejectCodes": {"vm": "JVM_MONITOR"}}
