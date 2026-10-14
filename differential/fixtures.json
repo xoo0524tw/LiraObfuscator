@@ -559,6 +559,44 @@
         "review/Semantics#newOrder#()Ljava/lang/String;"
       ],
       "timeoutSeconds": 120
+    },
+    {
+      "id": "class-initialization",
+      "title": "passive resolution versus actual declaring-type initialization, failures and retries",
+      "main": "diff.ClassInitialization",
+      "audit": "R3/R4 initialization contract",
+      "vmSelect": [
+        "diff/ClassInitialization#passive#(Ljava/lang/Object;)Ljava/lang/String;",
+        "diff/ClassInitialization#failingPassive#(Ljava/lang/Object;)Ljava/lang/String;",
+        "diff/ClassInitialization#interfaceRead#()I",
+        "diff/ClassInitialization#parentRead#()I",
+        "diff/ClassInitialization#parentCall#()I",
+        "diff/ClassInitialization#parentWrite#()I",
+        "diff/ClassInitialization#failingRead#()I",
+        "diff/ClassInitialization#badInterfaceRead#()I"
+      ],
+      "nativeSelect": [
+        "diff/ClassInitialization#passive#(Ljava/lang/Object;)Ljava/lang/String;",
+        "diff/ClassInitialization#failingPassive#(Ljava/lang/Object;)Ljava/lang/String;",
+        "diff/ClassInitialization#interfaceRead#()I",
+        "diff/ClassInitialization#parentRead#()I",
+        "diff/ClassInitialization#parentCall#()I",
+        "diff/ClassInitialization#parentWrite#()I",
+        "diff/ClassInitialization#failingRead#()I",
+        "diff/ClassInitialization#badInterfaceRead#()I"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "interface-caller",
+      "title": "original Lookup in Java 8 interface default/static bodies and interface super bridge",
+      "main": "diff.InterfaceCaller",
+      "audit": "R1/R2 original interface caller",
+      "vmSelect": [
+        "diff/InterfaceCaller$Child#call#()I",
+        "diff/InterfaceCaller$Child#number#()I"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }
