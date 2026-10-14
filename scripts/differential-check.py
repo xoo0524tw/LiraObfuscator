@@ -92,6 +92,12 @@ def normalize(text):
     return text
 
 
+def write_output(path, text):
+    # TextIO on Windows expands LF even when the input already contains CRLF.
+    # Encode reversibly and bypass that translation for raw process streams.
+    path.write_bytes(text.encode("utf-8", errors="surrogateescape"))
+
+
 def jni_diagnostics(text, allowed):
     """Classify complete HotSpot blocks; only explicitly permitted JDK origins are separated."""
     lines = text.splitlines(keepends=True)
@@ -147,7 +153,7 @@ def compile_fixture(fx_dir, classes_dir, log):
     cmd = [str(javac_exe()), "-encoding", "UTF-8", "--release", "8", "-nowarn",
            "-d", str(classes_dir)] + [str(s) for s in sources]
     code, out, _ = run(cmd, fx_dir, 300)
-    log.write_text(out, encoding="utf-8", errors="surrogateescape")
+    write_output(log, out)
     if code != 0:
         return False, "javac exited %s (see %s)" % (code, log.name)
     return True, None
@@ -158,7 +164,7 @@ def make_jar(classes_dir, jar_path, main_class, log):
     cmd = [str(jar_tool), "--create", "--file", str(jar_path),
            "--main-class", main_class, "-C", str(classes_dir), "."]
     code, out, _ = run(cmd, ROOT, 300)
-    log.write_text(out, encoding="utf-8", errors="surrogateescape")
+    write_output(log, out)
     if code != 0 or not jar_path.exists():
         return False, "jar exited %s (see %s)" % (code, log.name)
     return True, None
@@ -192,7 +198,7 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
     else:
         return False, "unknown mode " + mode, ""
     code, out, timed_out = run(cmd, ROOT, 900)
-    log.write_text(out, encoding="utf-8", errors="surrogateescape")
+    write_output(log, out)
     if timed_out:
         return "timeout", "conversion timed out", out
     if code != 0:
@@ -290,7 +296,7 @@ def run_jar(jar_path, main_class, args, jvm_args, work_dir, timeout, log, runtim
     cmd = [str(runtime_java or java_exe()), "-Dfile.encoding=UTF-8"] + list(jvm_args) + \
           ["-cp", str(jar_path), main_class] + list(args)
     code, out, timed_out = run(cmd, work_dir, timeout)
-    log.write_text(out, encoding="utf-8", errors="surrogateescape")
+    write_output(log, out)
     return code, out, timed_out
 
 
