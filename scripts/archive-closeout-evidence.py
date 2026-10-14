@@ -10,7 +10,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 SUFFIXES = {".jar", ".dll", ".so", ".dylib", ".bin", ".class", ".exe", ".tar", ".zip",
-            ".json", ".log", ".txt", ".md", ".csv", ".tsv", ".java", ".py", ".ps1", ".c", ".h", ".patch", ".gradle"}
+            ".json", ".log", ".txt", ".md", ".csv", ".tsv", ".java", ".py", ".ps1", ".c", ".h", ".patch", ".gradle", ".png"}
 SECRET = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|-----BEGIN CERTIFICATE-----|\b(?:api[_-]?key|password)\b[\"']?\s*[:=]\s*[\"']?[^\s\"',}]+", re.I)
 MAPPING_FIELD = re.compile(r"\t\t(?:private|protected|public) (?:(?:static|final|volatile|transient) )*[A-Za-z_$][A-Za-z0-9_.$]*(?:\[\])* (?:apiKey|password)\t=>\t[A-Za-z_$][A-Za-z0-9_$]*")
 
@@ -28,7 +28,7 @@ def collect(base):
         dirs[:] = [d for d in dirs if d not in {"zig-cache", ".zig-cache", ".git", "closeout-doc-drafts"}]
         if relative.parts and relative.parts[0] == "product-20261014" and relative.parts[-1] == "source":
             dirs[:] = []; continue  # source.tar binds tracked sources; keep private generated build trees out.
-        if relative.name == "game": dirs[:] = [d for d in dirs if d in {"logs", "crash-reports"}]; continue
+        if relative.name == "game": dirs[:] = [d for d in dirs if d in {"logs", "crash-reports", "screenshots"}]; continue
         for name in sorted(names):
             p = Path(directory)/name
             if p.suffix.lower() not in SUFFIXES: continue
@@ -54,7 +54,7 @@ def main():
         if before != sha(destination) or before != sha(p): raise RuntimeError("source/copy changed: "+str(p))
         records.append(dict(source=str(p), path=(Path("payload")/relative).as_posix(), bytes=p.stat().st_size, sha256=before))
     # Store the versioned conclusions alongside the original runs.
-    for base in [ROOT/"docs/Native-Optimize-Project", ROOT/"benchmark/results/2026-10-14"]:
+    for base in [ROOT/"docs/Native-Optimize-Project", ROOT/"benchmark/results/2026-10-14", ROOT/"benchmark/results/2026-10-15"]:
         for p in base.rglob("*"):
             if not p.is_file(): continue
             relative = Path("documents")/p.relative_to(ROOT); destination = output/relative
@@ -78,7 +78,7 @@ def main():
     git = subprocess.run(["git","rev-parse","HEAD"],cwd=ROOT,stdout=subprocess.PIPE,check=True).stdout.decode().strip()
     manifest = dict(schema="native-opt-closeout-archive/4", sourceHead=git, sourceRoot=str(source), files=records,
                     secretPatternHits=hits, mappingMetadataMatches=mapping_fields, secretScanSkippedLargeFiles=skipped, omitted=["Zig caches", "product source build tree (source.tar retained)", "product generated jnic_data.c", "sanitized game data except logs/crash reports"],
-                    historicalLimitations=["Original archive v1 is retained, not rewritten.", "Historical dac4c1c6b7aa and dirty development jars do not imply a reconstructible single source checkout; exact saved tool jars take precedence.", "Canonical measurement tool fc36978f and current tool ab2adc65 differ only in build provenance; see tool-logical-equivalence.json."])
+                    historicalLimitations=["Original archives are retained, not rewritten.", "Historical dac4c1c6b7aa and dirty development jars do not imply a reconstructible single source checkout; exact saved tool jars take precedence.", "Only the historical 2026-10-14 measurement tool fc36978f and that day's checkpoint ab2adc65 differ solely in provenance. This does not describe the 2026-10-15 runtime."])
     (output/"MANIFEST.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
     # Verify both ends once more after the complete copy, rather than trusting copy return codes.
     for row in records:
