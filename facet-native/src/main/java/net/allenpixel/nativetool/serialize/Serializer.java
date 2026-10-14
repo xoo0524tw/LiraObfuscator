@@ -10,8 +10,9 @@ import java.util.List;
 /**
  * Per-class scanner: walks method bodies, validates opcodes, records verbatim code into the
  * shared {@link Conversion} pools and builds this class's CP remap table
- * (remap[cpIndex] = (kind << 28) | slot). The interpreter executes the ORIGINAL opcode
- * stream; branches and switches keep their exact offsets.
+ * (remap[cpIndex] = (kind << 28) | slot). NativeSemantics first lowers initialization-sensitive
+ * operations to original-caller JVM helpers; this scanner preserves that lowered bytecode
+ * stream and its recomputed branch/switch/handler offsets exactly.
  */
 public final class Serializer {
     public static final int K_INT = 1, K_LONG = 2, K_FLOAT = 3, K_DOUBLE = 4,

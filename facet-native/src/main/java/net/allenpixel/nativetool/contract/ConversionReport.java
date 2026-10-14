@@ -103,6 +103,8 @@ public final class ConversionReport {
                 if (backend.equals("legacy-native")) {
                     if (!natives.contains(resolved) || !isNative) throw new IllegalStateException("Missing actual Native conversion: " + resolved);
                     row.put("evidence", "ACC_NATIVE/no-Code/registration");
+                    row.put("originalBodySha256", hash(nativePass.originalBodies().get(resolved)));
+                    row.put("serializedBodySha256", hash(nativePass.loweredBodies().get(resolved)));
                 } else {
                     if (vm == null || !vm.stubs.containsKey(resolved)) throw new IllegalStateException("Missing actual VM conversion: " + resolved);
                     if (!(natives.contains(resolved) && isNative) && (m.code == null || !Arrays.equals(m.code.code, vm.stubs.get(resolved))))
@@ -120,7 +122,21 @@ public final class ConversionReport {
             }
             if (nativePass != null && nativePass.classRecs().stream().mapToInt(r -> r.natives.size()).sum() != natives.size())
                 throw new IllegalStateException("Native registration count mismatch");
+            if (nativePass != null) for (Map<String,Object> bridge : nativePass.semanticsBridges()) {
+                String[] id = ((String)bridge.get("bridge")).split("#",-1);
+                if (!natives.contains(bridge.get("source"))) throw new IllegalStateException("Bridge source was not converted");
+                byte[] bytes;
+                try (var stream = jar.getInputStream(jar.getJarEntry(id[0]+".class"))) { bytes = stream.readAllBytes(); }
+                ClassFile cf = ClassReader.parse(bytes);
+                ClassFile.Member helper = cf.findMethod(id[1],id[2]);
+                if (helper == null || helper.code == null || (helper.access & ClassFile.ACC_NATIVE) != 0
+                        || (helper.access & (ClassFile.ACC_STATIC | 0x1000)) != (ClassFile.ACC_STATIC | 0x1000)
+                        || !hash(helper.code.code).equals(bridge.get("codeSha256")))
+                    throw new IllegalStateException("JVM semantics bridge mismatch: "+bridge.get("bridge"));
+            }
         }
+        root.put("nativeSemanticsBridges", nativePass == null ? List.of() : nativePass.semanticsBridges());
+        root.put("vmResolutionContext", vm == null ? null : "original-caller-Lookup/explicit-Pool/ClassValue");
         root.put("autoRuntimeRejected", nativePass == null ? List.of() : nativePass.stats().skipReasons);
         root.put("internalBodyCalls", false); root.put("synchronizedTargetCalls", "JVM-entry-only");
         root.put("requestedCount", methods.stream().filter(m -> m.get("selection").equals("explicit")).count());

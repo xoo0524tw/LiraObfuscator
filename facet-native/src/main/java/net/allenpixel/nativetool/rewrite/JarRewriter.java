@@ -46,6 +46,8 @@ public final class JarRewriter {
     private final java.util.Set<String> forceClinitPrefix; // classes needing loader init despite no natives
     private final java.util.Set<String> converted = new java.util.LinkedHashSet<>();
     private final Map<String,byte[]> originalBodies = new LinkedHashMap<>();
+    private final Map<String,byte[]> loweredBodies = new LinkedHashMap<>();
+    private final List<Map<String,Object>> semanticsBridges = new ArrayList<>();
 
     public JarRewriter(java.util.Collection<String> selected) { this(selected, java.util.Collections.emptySet()); }
 
@@ -62,6 +64,8 @@ public final class JarRewriter {
     }
     public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
     public Map<String,byte[]> originalBodies() { return java.util.Collections.unmodifiableMap(originalBodies); }
+    public Map<String,byte[]> loweredBodies() { return java.util.Collections.unmodifiableMap(loweredBodies); }
+    public List<Map<String,Object>> semanticsBridges() { return java.util.Collections.unmodifiableList(semanticsBridges); }
 
     public Stats stats() { return stats; }
     public Conversion conversion() { return conv; }
@@ -132,6 +136,18 @@ public final class JarRewriter {
         // selection diagnostics instead of aborting the whole runtime conversion.
         if (cf.isInterface() && auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
         if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new IllegalArgumentException("Unsupported native owner: " + name);
+        java.util.Set<String> supported = new java.util.LinkedHashSet<>();
+        Map<String,byte[]> sourceBodies = new LinkedHashMap<>();
+        for (ClassFile.Member m : cf.methods) {
+            String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
+            if ((!auto && !selected.contains(identity)) || !eligible(cf,m)) continue;
+            try { BytecodeGuard.verify(cf,m,"native"); }
+            catch (CapabilityRejected e) { if (selected.contains(identity)) throw e; else continue; }
+            if (new Serializer(new Conversion(),cf.cp.size()).scan(cf,m,m.code) == null) {
+                supported.add(identity); sourceBodies.put(identity,m.code.code.clone());
+            }
+        }
+        semanticsBridges.addAll(NativeSemantics.lower(cf, supported));
         Serializer ser = new Serializer(conv, cf.cp.size());
         CEmitter.ClassRec rec = new CEmitter.ClassRec();
         rec.nameStr = conv.str.add(cf.utfOfClass(cf.thisClass));
@@ -158,7 +174,8 @@ public final class JarRewriter {
             }
             Integer[] d = conv.methodDefs.get(def);
             rec.natives.add(new Integer[]{d[1], d[2], def});
-            originalBodies.put(identity, m.code.code.clone());
+            originalBodies.put(identity, sourceBodies.getOrDefault(identity,m.code.code).clone());
+            loweredBodies.put(identity, m.code.code.clone());
             stripCode(m);
             if (!converted.add(identity)) throw new IllegalArgumentException("Duplicate selected method: " + identity);
             stats.methodsConverted++;
