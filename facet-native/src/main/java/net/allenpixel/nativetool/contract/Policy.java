@@ -2,6 +2,7 @@ package net.allenpixel.nativetool.contract;
 
 import java.nio.file.Path;
 import java.util.*;
+import net.allenpixel.nativetool.CapabilityRejected;
 
 /** Original-input method/region contract. No IR provenance claims are made by this schema. */
 public final class Policy {
@@ -12,9 +13,14 @@ public final class Policy {
     private Policy(String profile) { this.profile = profile; }
 
     public static Policy read(Path path, String inputHash) throws Exception {
+        try { return parse(path,inputHash); }
+        catch (CapabilityRejected e) { throw e; }
+        catch (IllegalArgumentException e) { throw rejected("<policy>","POLICY_SCHEMA_INVALID",e.getMessage()); }
+    }
+    private static Policy parse(Path path,String inputHash) throws Exception {
         Map<String,Object> root = Json.object(Json.read(path), "schema", "inputSha256", "profile", "regions");
         if (!"facet-policy/1".equals(root.get("schema"))) throw new IllegalArgumentException("Unknown policy schema");
-        if (!inputHash.equals(Json.string(root.get("inputSha256")))) throw new IllegalArgumentException("Policy input hash mismatch");
+        if (!inputHash.equals(Json.string(root.get("inputSha256")))) throw rejected("<policy>","POLICY_INPUT_MISMATCH","Policy input hash mismatch");
         String profile = Json.string(root.get("profile"));
         if (!Set.of("legacy-validation", "protected", "critical").contains(profile)) throw new IllegalArgumentException("Unknown profile");
         Policy policy = new Policy(profile);
@@ -45,7 +51,7 @@ public final class Policy {
                 if (!methods.add(identity)) throw new IllegalArgumentException("Duplicate method in region: " + identity);
                 policy.allowed.computeIfAbsent(identity, k -> new LinkedHashSet<>(BACKENDS)).retainAll(backends);
                 policy.regions.computeIfAbsent(identity, k -> new LinkedHashSet<>()).add(id);
-                if (policy.allowed.get(identity).isEmpty()) throw new IllegalArgumentException("Conflicting requirements: " + identity);
+                if (policy.allowed.get(identity).isEmpty()) throw rejected(identity,"POLICY_CONFLICT","Conflicting requirements: " + identity);
             }
             if (methods.isEmpty()) throw new IllegalArgumentException("Empty region");
         }
@@ -55,8 +61,12 @@ public final class Policy {
     public void verify(Map<String,String> actual) {
         for (Map.Entry<String,Set<String>> e : allowed.entrySet()) {
             if (!e.getValue().contains(actual.get(e.getKey())))
-                throw new IllegalArgumentException("Policy coverage/backend violation: " + e.getKey() + " requires " + e.getValue() + ", actual=" + actual.get(e.getKey()));
+                throw rejected(e.getKey(),actual.containsKey(e.getKey()) ? "POLICY_BACKEND_MISMATCH" : "POLICY_MISSING_COVERAGE",
+                        "Policy coverage/backend violation: " + e.getKey() + " requires " + e.getValue() + ", actual=" + actual.get(e.getKey()));
         }
+    }
+    private static CapabilityRejected rejected(String identity,String code,String reason) {
+        return new CapabilityRejected("policy","policy",identity,code,reason);
     }
     public static void identity(String identity) {
         String[] p = identity.split("#", -1);

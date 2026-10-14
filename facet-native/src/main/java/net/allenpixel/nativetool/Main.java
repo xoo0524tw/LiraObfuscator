@@ -68,7 +68,8 @@ public final class Main {
    long seed=opts.containsKey("vm-seed")?Long.parseLong(opts.get("vm-seed")):new SecureRandom().nextLong();
    Path vmOut=work.resolve("vm-stage.jar");
    VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed,
-           !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime")).run(current.toString(),vmOut.toString());
+           !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime"))
+           .onRejection(capability::rejection).run(current.toString(),vmOut.toString());
    vmResult=r;
    for(String s:r.skipped)System.out.println("[facet-vm] skipped "+s);
    System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+") -> "+vmOut);
@@ -95,6 +96,7 @@ public final class Main {
     ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
         java.util.Collections.singleton(vmInjectedPool))
     :new JarRewriter(selection.resolved.values(),vmInjected);
+   capability.nativeStage(rw,vmResult);
    rw.run(current.toString(),candidate.toString());
    Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
    if(!opts.containsKey("merge")) {

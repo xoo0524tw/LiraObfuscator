@@ -18,9 +18,12 @@ public final class ConversionReport {
     private final Map<String,byte[]> inputClasses = new HashMap<>();
     private Policy policy;
     private boolean ownsReport;
+    private JarRewriter nativeStage;
+    private VmRewriter.Result vmStage;
+    public void nativeStage(JarRewriter stage,VmRewriter.Result vm) { nativeStage = stage; vmStage = vm; }
     public ConversionReport(Path input, Path output, Path report) throws Exception {
         this.input = input; this.output = output; this.report = report;
-        root.put("schema", "facet-conversion/1");
+        root.put("schema", "facet-conversion/2");
         root.put("inputSha256", hash(Files.readAllBytes(input)));
         root.put("input", input.toString()); root.put("output", output.toString());
         root.put("methods", methods); root.put("status", "incomplete");
@@ -39,10 +42,33 @@ public final class ConversionReport {
         root.put("policySha256", hash(Files.readAllBytes(path))); root.put("profile", policy.profile);
     }
     public void profile(Path path) throws Exception {
-        Map<String,Object> profile = ProtectionProfile.read(path);
-        if (policy == null || !policy.profile.equals(profile.get("policyProfile"))) throw new IllegalArgumentException("Protection contract must match bound policy");
+        Map<String,Object> profile;
+        try { profile = ProtectionProfile.read(path); }
+        catch (IllegalArgumentException e) { throw new CapabilityRejected("policy","profile","<profile>","PROFILE_SCHEMA_INVALID",e.getMessage()); }
+        if (policy == null || !policy.profile.equals(profile.get("policyProfile")))
+            throw new CapabilityRejected("policy","profile","<profile>","PROFILE_POLICY_MISMATCH","Protection contract must match bound policy");
         root.put("protectionProfile", profile.get("id")); root.put("protectionProfileVersion", profile.get("version"));
         root.put("protectionProfileSha256", hash(Files.readAllBytes(path))); root.put("profileContractStatus", "passed");
+    }
+    public void rejection(CapabilityRejected error) {
+        String backend = error.backend.equals("vm") ? "java-vm" : "legacy-native";
+        Map<String,Object> target = methods.stream().filter(row -> error.identity.equals(row.get("resolved"))
+                && backend.equals(row.get("requestedBackend"))).findFirst().orElse(null);
+        if (target == null) { target = row(error.identity,error.identity,backend,false); methods.add(target); }
+        markRejected(target,error);
+    }
+    private static void markRejected(Map<String,Object> row,CapabilityRejected error) {
+        if (error.phase.equals("policy")) {
+            row.put("policyCompliant",false); row.put("policyReasonCode",error.code);
+            if ("rejected".equals(row.get("status")) && Boolean.FALSE.equals(row.get("eligible"))) return;
+        }
+        if (Boolean.TRUE.equals(row.get("converted"))) {
+            row.put("candidateConverted",true); row.put("candidateBackend",row.get("actualBackend"));
+        }
+        row.put("status","rejected"); row.put("converted",false); row.put("phase",error.phase);
+        row.put("actualBackend",null);
+        if (error.phase.equals("eligibility")) row.put("eligible",false);
+        row.put("reasonCode",error.code);
     }
     public void request(Selection selection, String backend) {
         selection.resolved.forEach((original,resolved) -> {
@@ -66,6 +92,7 @@ public final class ConversionReport {
         Map<String,Object> row = new LinkedHashMap<>();
         row.put("requested", original); row.put("resolved", resolved); row.put("requestedBackend", backend);
         row.put("selection", explicit ? "explicit" : "discovery");
+        row.put("inputBinding","original-input");
         row.put("inputClassSha256", inputClasses.containsKey(resolved.split("#")[0]+".class") ? hash(inputClasses.get(resolved.split("#")[0]+".class")) : null);
         row.put("status", "incomplete"); row.put("eligible", null); row.put("converted", false);
         row.put("actualBackend", null); row.put("reasonCode", null);
@@ -74,11 +101,16 @@ public final class ConversionReport {
     public void verify(Path candidate, VmRewriter.Result vm, JarRewriter nativePass) throws Exception {
         Set<String> natives = nativePass == null ? Set.of() : nativePass.converted();
         if (vm != null) {
-            for (String id : vm.stubs.keySet()) if (methods.stream().noneMatch(m -> m.get("resolved").equals(id) && m.get("requestedBackend").equals("java-vm")))
+            for (String id : vm.stubs.keySet()) if (methods.stream().noneMatch(m -> id.equals(m.get("resolved")) && m.get("requestedBackend").equals("java-vm")))
                 methods.add(row(id, id, "java-vm", false));
         }
-        for (String id : natives) if (methods.stream().noneMatch(m -> m.get("resolved").equals(id) && m.get("requestedBackend").equals("legacy-native")))
-            methods.add(row(id, id, "legacy-native", false));
+        Set<String> auto = new HashSet<>();
+        if (nativePass != null) for (Map<String,Object> row : nativePass.autoMethods()) auto.add((String)row.get("resolved"));
+        for (String id : natives) if (methods.stream().noneMatch(m -> id.equals(m.get("resolved")) && m.get("requestedBackend").equals("legacy-native"))) {
+            Map<String,Object> row = row(id,id,"legacy-native",false);
+            if (auto.contains(id)) row.put("selection","auto-runtime");
+            methods.add(row);
+        }
         try (JarFile jar = new JarFile(candidate.toFile())) {
             byte[] actualPool = null;
             if (vm != null && !vm.stubs.isEmpty()) {
@@ -88,6 +120,7 @@ public final class ConversionReport {
                 verifyPool(vm, actualPool, nativePass);
             }
             for (Map<String,Object> row : methods) {
+                if ("rejected".equals(row.get("status")) && !"explicit".equals(row.get("selection"))) continue;
                 String resolved = (String)row.get("resolved");
                 String[] id = resolved.split("#", -1);
                 JarEntry entry = jar.getJarEntry(id[0] + ".class");
@@ -105,6 +138,10 @@ public final class ConversionReport {
                     row.put("evidence", "ACC_NATIVE/no-Code/registration");
                     row.put("originalBodySha256", hash(nativePass.originalBodies().get(resolved)));
                     row.put("serializedBodySha256", hash(nativePass.loweredBodies().get(resolved)));
+                    row.put("originalInputClassSha256",row.get("inputClassSha256"));
+                    row.put("inputClassSha256",nativePass.inputClassHashes().get(id[0]));
+                    row.put("inputBinding","native-pass-input");
+                    if (auto.contains(resolved)) origin(row,vm,resolved);
                 } else {
                     if (vm == null || !vm.stubs.containsKey(resolved)) throw new IllegalStateException("Missing actual VM conversion: " + resolved);
                     if (!(natives.contains(resolved) && isNative) && (m.code == null || !Arrays.equals(m.code.code, vm.stubs.get(resolved))))
@@ -136,19 +173,54 @@ public final class ConversionReport {
             }
         }
         root.put("nativeSemanticsBridges", nativePass == null ? List.of() : nativePass.semanticsBridges());
-        root.put("vmResolutionContext", vm == null ? null : "original-caller-Lookup/explicit-Pool/ClassValue");
+        root.put("vmResolutionContext", vm == null || vm.stubs.isEmpty() ? null : "original-caller-Lookup/explicit-Pool/ClassValue");
+        collectNative(nativePass,vm);
         root.put("autoRuntimeRejected", nativePass == null ? List.of() : nativePass.stats().skipReasons);
         root.put("internalBodyCalls", false); root.put("synchronizedTargetCalls", "JVM-entry-only");
-        root.put("requestedCount", methods.stream().filter(m -> m.get("selection").equals("explicit")).count());
-        root.put("convertedCount", methods.size());
+        counts();
         root.put("artifactSha256", hash(Files.readAllBytes(candidate)));
         if (policy != null) {
             if (!policy.profile.equals("legacy-validation") && !root.containsKey("protectionProfileSha256"))
-                throw new IllegalArgumentException("Protected/critical policy requires a fixed --profile contract");
+                throw new CapabilityRejected("policy","profile","<profile>","PROFILE_REQUIRED","Protected/critical policy requires a fixed --profile contract");
             policy.verify(actual); root.put("policyStatus", "passed");
         }
         root.put("status", "validated-candidate");
         write();
+    }
+    private void counts() {
+        root.put("requestedCount",methods.stream().filter(m -> m.get("selection").equals("explicit")).count());
+        root.put("discoveryCount",methods.stream().filter(m -> m.get("selection").equals("discovery")).count());
+        for (String status : List.of("converted","rejected","incomplete"))
+            root.put(status+"Count",methods.stream().filter(m -> m.get("status").equals(status)).count());
+    }
+    private void collectNative(JarRewriter stage,VmRewriter.Result vm) {
+        if (vm != null) {
+            root.put("vmRuntimeOrigins",vm.runtimeOrigins); root.put("vmProgramPoolClass",vm.poolClass);
+            root.put("vmProgramPoolSha256",vm.poolBytes == null ? null : hash(vm.poolBytes));
+        }
+        if (stage == null) return;
+        root.put("nativePassInputSha256",stage.inputSha256());
+        root.put("nativePassInputClasses",stage.inputClassHashes());
+        List<Map<String,Object>> rows = new ArrayList<>();
+        for (Map<String,Object> original : stage.autoMethods()) {
+            Map<String,Object> row = new LinkedHashMap<>(original);
+            origin(row,vm,(String)row.get("resolved")); rows.add(row);
+        }
+        root.put("autoRuntimeMethods",rows);
+    }
+    private static void origin(Map<String,Object> row,VmRewriter.Result vm,String identity) {
+        String[] id = identity.split("#",-1);
+        if (vm == null) throw new IllegalStateException("Auto runtime has no VM origin");
+        String owner = vm.runtimeOrigins.get(id[0]);
+        if (owner == null && id[0].equals(vm.poolClass)) {
+            owner = "<generated-program-pool>"; row.put("originKind","generated-program-pool");
+        } else if (owner != null) row.put("originKind","injected-runtime");
+        else throw new IllegalStateException("Unknown auto runtime origin: "+identity);
+        String descriptor = id[2];
+        List<String> names = new ArrayList<>(vm.runtimeOrigins.keySet());
+        names.sort(Comparator.comparingInt(String::length).reversed());
+        for (String name : names) descriptor = descriptor.replace(name,vm.runtimeOrigins.get(name));
+        row.put("originIdentity",owner+"#"+id[1]+"#"+descriptor);
     }
     private static void verifyPool(VmRewriter.Result vm, byte[] packed, JarRewriter nativePass) {
         ClassFile before = ClassReader.parse(vm.poolBytes), after = ClassReader.parse(packed);
@@ -170,16 +242,18 @@ public final class ConversionReport {
         }
     }
     public void failure(Exception error) throws Exception {
+        collectNative(nativeStage,vmStage);
         root.put("status", error instanceof CapabilityRejected ? "rejected" : "failed");
         root.put("failureType", error.getClass().getName()); root.put("failure", error.getMessage());
         if (error instanceof CapabilityRejected) {
             CapabilityRejected e = (CapabilityRejected)error;
-            for (Map<String,Object> row : methods) if (e.identity.equals(row.get("resolved"))) {
-                row.put("status", "rejected"); row.put("eligible", false); row.put("reasonCode", e.code);
-            }
+            root.put("phase",e.phase); root.put("reasonCode",e.code); root.put("rejectedIdentity",e.identity);
+            for (Map<String,Object> row : methods) if (e.identity.equals(row.get("resolved")) || e.identity.equals(row.get("requested")))
+                markRejected(row,e);
         }
         for (Map<String,Object> row : methods) if (row.get("status").equals("incomplete"))
             row.put("reasonCode", "pending".equals(row.get("resolution")) ? "UNRESOLVED_SELECTION" : "ABORTED_BY_FAILURE");
+        counts();
         write();
     }
     private void write() throws Exception {

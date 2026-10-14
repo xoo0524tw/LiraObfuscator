@@ -15,12 +15,12 @@ public final class Selection {
         for (String line : Files.readAllLines(list, StandardCharsets.UTF_8)) {
             line = line.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            if (line.split("#", -1).length != 3)
-                throw new IllegalArgumentException("Invalid selection (expected Class#name#desc): " + line);
+            try { net.allenpixel.nativetool.contract.Policy.identity(line); }
+            catch (IllegalArgumentException e) { throw rejected(line,"SELECTION_IDENTITY_INVALID",e.getMessage()); }
             if (requested.contains(line)) continue;   // exact duplicates are harmless — dedupe
             requested.add(line);
         }
-        if (requested.isEmpty()) throw new IllegalArgumentException("Empty native selection");
+        if (requested.isEmpty()) throw rejected("<selection>","SELECTION_EMPTY","Empty selection");
         if (mapping == null) {
             for (String s : requested) result.resolved.put(s, s);
             return result;
@@ -33,7 +33,7 @@ public final class Selection {
             String[] words = halves[0].trim().split("\\s+");
             String orig = words[words.length - 1];
             String dest = halves.length == 2 ? halves[1].trim().split("\\s+")[0] : orig;
-            if (classes.put(orig, dest) != null) throw new IllegalArgumentException("Duplicate class mapping: " + orig);
+            if (classes.put(orig, dest) != null) throw rejected(orig,"MAPPING_DUPLICATE_CLASS","Duplicate class mapping: " + orig);
         }
         String owner = null;
         boolean methods = false;
@@ -56,14 +56,17 @@ public final class Selection {
             if (!requested.contains(original)) continue;
             String newName = halves.length == 2 ? halves[1].substring(0, halves[1].indexOf('(')).trim() : name;
             String newOwner = classes.get(owner);
-            if (newOwner == null) throw new IllegalArgumentException("Missing class mapping: " + owner);
+            if (newOwner == null) throw rejected(original,"MAPPING_MISSING_CLASS","Missing class mapping: " + owner);
             String mappedDesc = mapDescriptor(desc, classes);
             String dest = newOwner.replace('.', '/') + "#" + newName + "#" + mappedDesc;
-            if (result.resolved.put(original, dest) != null) throw new IllegalArgumentException("Ambiguous method: " + original);
+            if (result.resolved.put(original, dest) != null) throw rejected(original,"MAPPING_AMBIGUOUS_METHOD","Ambiguous method: " + original);
         }
-        for (String s : requested) if (!result.resolved.containsKey(s)) throw new IllegalArgumentException("Unmatched selection: " + s);
-        if (new HashSet<>(result.resolved.values()).size() != requested.size()) throw new IllegalArgumentException("Non-unique mapping");
+        for (String s : requested) if (!result.resolved.containsKey(s)) throw rejected(s,"SELECTION_UNMATCHED","Unmatched selection: " + s);
+        if (new HashSet<>(result.resolved.values()).size() != requested.size()) throw rejected("<mapping>","MAPPING_NON_UNIQUE","Non-unique mapping");
         return result;
+    }
+    private static CapabilityRejected rejected(String identity,String code,String reason) {
+        return new CapabilityRejected("selection","selection",identity,code,reason);
     }
     private static String descriptor(String type) {
         if (type.endsWith("[]")) return "[" + descriptor(type.substring(0, type.length()-2));

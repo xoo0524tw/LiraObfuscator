@@ -260,7 +260,13 @@ def coverage(mode, out, identities, work, native_identities=None, artifact=None)
             if mode in ("vm", "vm-native"):
                 problems.extend(verify_receipt(artifact, receipts[0], "java-vm", identities))
             if mode == "native" or native_identities:
-                problems.extend(verify_receipt(artifact, receipts[0], "legacy-native", identities if mode == "native" else native_identities))
+                native_input = artifact.parent / "plain.jar"
+                if mode == "vm-native":
+                    stages = list(work.glob("run-*/vm-stage.jar"))
+                    if len(stages) != 1: raise ValueError("native intermediate input missing")
+                    native_input = stages[0]
+                problems.extend(verify_receipt(artifact, receipts[0], "legacy-native", identities if mode == "native" else native_identities,
+                                               native_input=native_input))
         except (ValueError, KeyError, OSError) as error:
             problems.append("invalid artifact receipt: " + str(error))
 

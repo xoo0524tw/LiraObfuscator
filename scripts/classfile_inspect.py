@@ -60,17 +60,65 @@ def methods(data):
     return members()
 
 
-def verify_receipt(jar_path, report_path, backend, identities):
+def verify_receipt(jar_path, report_path, backend, identities, native_input=None):
     report = json.loads(report_path.read_text(encoding="utf-8"))
     problems = []
-    if report.get("schema") != "facet-conversion/1" or report.get("status") != "validated-candidate":
+    if report.get("schema") not in ("facet-conversion/1", "facet-conversion/2") or report.get("status") != "validated-candidate":
         return ["missing validated conversion receipt"]
+    if report.get("schema") == "facet-conversion/2" and backend == "legacy-native":
+        if native_input is None:
+            problems.append("native pass input is required for a v2 receipt")
+        if not all(key in report for key in ("nativePassInputSha256", "nativePassInputClasses", "autoRuntimeMethods")):
+            problems.append("native pass binding metadata missing")
     if report.get("artifactSha256") != sha(jar_path.read_bytes()):
         return ["receipt belongs to a different artifact"]
     explicit = [r for r in report.get("methods", []) if r.get("selection") == "explicit" and r.get("requestedBackend") == backend]
     if set(identities) != {r.get("requested") for r in explicit} or len(explicit) != len(identities):
         problems.append("receipt requested denominator differs from selection")
     with zipfile.ZipFile(jar_path) as jar:
+        if native_input is not None and "nativePassInputSha256" in report:
+            if sha(native_input.read_bytes()) != report["nativePassInputSha256"]:
+                problems.append("native pass input hash mismatch")
+            with zipfile.ZipFile(native_input) as source:
+                auto = report.get("autoRuntimeMethods", [])
+                origins = report.get("vmRuntimeOrigins", {})
+                if auto and sha(source.read(report["vmProgramPoolClass"] + ".class")) != report.get("vmProgramPoolSha256"):
+                    problems.append("VM intermediate pool hash mismatch")
+                for row in [r for r in report.get("methods", []) if r.get("inputBinding") == "native-pass-input"] + auto:
+                    owner, name, desc = row["resolved"].split("#")
+                    data = source.read(owner + ".class")
+                    if sha(data) != row.get("inputClassSha256") or sha(data) != report["nativePassInputClasses"].get(owner):
+                        problems.append("native source class binding mismatch: " + row["resolved"])
+                for row in auto:
+                    owner, name, desc = row["resolved"].split("#")
+                    before = methods(source.read(owner + ".class")).get((name, desc))
+                    after = methods(jar.read(owner + ".class")).get((name, desc))
+                    if before is None or after is None:
+                        problems.append("auto runtime method missing: " + row["resolved"]); continue
+                    kind = row.get("originKind")
+                    origin = row.get("originIdentity", "")
+                    original_owner = origins.get(owner)
+                    if owner == report.get("vmProgramPoolClass"):
+                        original_owner = "<generated-program-pool>"
+                    original_desc = desc
+                    for renamed in sorted(origins, key=len, reverse=True):
+                        original_desc = original_desc.replace(renamed, origins[renamed])
+                    expected_origin = str(original_owner) + "#" + name + "#" + original_desc
+                    if ((kind == "injected-runtime" and not origin.startswith("net/allenpixel/vmrt/"))
+                            or (kind == "generated-program-pool" and not origin.startswith("<generated-program-pool>#"))
+                            or kind not in ("injected-runtime", "generated-program-pool") or origin != expected_origin):
+                        problems.append("auto runtime origin missing: " + row["resolved"])
+                    if row.get("status") == "converted" and row.get("converted") is True:
+                        if not after["flags"] & 0x100 or after["code"] is not None:
+                            problems.append("auto native conversion mismatch: " + row["resolved"])
+                    elif row.get("status") == "rejected" and row.get("converted") is False and row.get("reasonCode"):
+                        code = after["code"]
+                        preserved = (code == before["code"] or (name == "<clinit>" and code is not None
+                                     and before["code"] is not None and code.endswith(before["code"])))
+                        if not preserved or after["flags"] & 0x100:
+                            problems.append("auto refused body was changed: " + row["resolved"])
+                    else:
+                        problems.append("incomplete auto runtime accounting: " + row["resolved"])
         for row in explicit:
             if row.get("status") != "converted" or row.get("converted") is not True or row.get("actualBackend") != backend:
                 problems.append("incomplete conversion for " + str(row.get("requested"))); continue

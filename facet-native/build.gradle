@@ -121,3 +121,16 @@ tasks.register('verifyOutputTransaction', Exec) {
     }
 }
 tasks.named('check') { dependsOn 'verifyOutputTransaction' }
+
+tasks.register('verifyReportContracts', Exec) {
+    dependsOn 'verifyDifferential'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def source = tasks.named('verifyDifferential').get().evidenceDirectory
+        def destination = rootProject.file('.evidence/native-optimize/report-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-report-contracts.py', '--matrix', source.absolutePath,
+                '--out', destination.absolutePath
+    }
+}
+tasks.named('check') { dependsOn 'verifyReportContracts' }

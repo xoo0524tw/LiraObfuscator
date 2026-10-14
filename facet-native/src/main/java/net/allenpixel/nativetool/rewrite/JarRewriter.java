@@ -48,6 +48,9 @@ public final class JarRewriter {
     private final Map<String,byte[]> originalBodies = new LinkedHashMap<>();
     private final Map<String,byte[]> loweredBodies = new LinkedHashMap<>();
     private final List<Map<String,Object>> semanticsBridges = new ArrayList<>();
+    private final Map<String,String> inputClassHashes = new LinkedHashMap<>();
+    private final Map<String,Map<String,Object>> autoMethods = new LinkedHashMap<>();
+    private String inputSha256;
 
     public JarRewriter(java.util.Collection<String> selected) { this(selected, java.util.Collections.emptySet()); }
 
@@ -66,6 +69,9 @@ public final class JarRewriter {
     public Map<String,byte[]> originalBodies() { return java.util.Collections.unmodifiableMap(originalBodies); }
     public Map<String,byte[]> loweredBodies() { return java.util.Collections.unmodifiableMap(loweredBodies); }
     public List<Map<String,Object>> semanticsBridges() { return java.util.Collections.unmodifiableList(semanticsBridges); }
+    public Map<String,String> inputClassHashes() { return java.util.Collections.unmodifiableMap(inputClassHashes); }
+    public java.util.Collection<Map<String,Object>> autoMethods() { return java.util.Collections.unmodifiableCollection(autoMethods.values()); }
+    public String inputSha256() { return inputSha256; }
 
     public Stats stats() { return stats; }
     public Conversion conversion() { return conv; }
@@ -75,6 +81,7 @@ public final class JarRewriter {
         try (BytecodeGuard.Scope scope = BytecodeGuard.input(inJar)) { runVerified(inJar, outJar); }
     }
     private void runVerified(String inJar, String outJar) throws Exception {
+        inputSha256 = net.allenpixel.nativetool.contract.ConversionReport.hash(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(inJar)));
         Map<String, byte[]> out = new LinkedHashMap<>();
         try (JarFile jf = new JarFile(inJar)) {
             Enumeration<JarEntry> en = jf.entries();
@@ -86,6 +93,7 @@ public final class JarRewriter {
                 if (n.startsWith("META-INF/") && (n.endsWith(".SF") || n.endsWith(".RSA") || n.endsWith(".DSA"))) continue;
                 if (n.endsWith(".class") && !n.startsWith(LOADER_PKG + "/")) {
                     ClassFile cf = ClassReader.parse(data);
+                    inputClassHashes.put(cf.className(),net.allenpixel.nativetool.contract.ConversionReport.hash(data));
                     stats.classesScanned++;
                     CEmitter.ClassRec rec = process(cf);
                     if (rec != null) {
@@ -96,7 +104,8 @@ public final class JarRewriter {
                 out.put(n, data);
             }
         }
-        if (!autoAllClasses.isEmpty()) { java.util.Set<String> missing = new java.util.LinkedHashSet<>(selected); missing.removeAll(converted); if (!missing.isEmpty()) throw new IllegalArgumentException("Unconverted selections: " + missing); } else if (!converted.equals(selected)) { java.util.Set<String> missing = new java.util.LinkedHashSet<>(selected); missing.removeAll(converted); throw new IllegalArgumentException("Unconverted selections: " + missing); }
+        java.util.Set<String> missing = new java.util.LinkedHashSet<>(selected); missing.removeAll(converted);
+        if (!missing.isEmpty()) throw new CapabilityRejected("selection","native",missing.iterator().next(),"SELECTION_UNMATCHED","Unconverted selections: " + missing);
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(outJar))) {
             for (Map.Entry<String, byte[]> e : out.entrySet()) {
                 jos.putNextEntry(new JarEntry(e.getKey()));
@@ -131,11 +140,22 @@ public final class JarRewriter {
         if (skipClasses.contains(name) && !autoAllClasses.contains(name)) return null;
         boolean auto = autoAllClasses.contains(name);
         if (!auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
+        if (auto) for (ClassFile.Member m : cf.methods) {
+            String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("resolved",identity); row.put("inputClassSha256",inputClassHashes.get(name));
+            row.put("inputBinding","native-pass-input"); row.put("status","incomplete"); row.put("eligible",null);
+            row.put("converted",false); row.put("reasonCode","ABORTED_BY_FAILURE");
+            autoMethods.put(identity,row);
+        }
         // Runtime auto-selection also contains Pool, a Java interface. Interfaces
         // have no eligible native bodies; preserve them while retaining explicit
         // selection diagnostics instead of aborting the whole runtime conversion.
-        if (cf.isInterface() && auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
-        if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new IllegalArgumentException("Unsupported native owner: " + name);
+        if (cf.isInterface() && auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) {
+            for (ClassFile.Member m : cf.methods) autoState(name+"#"+m.name(cf)+"#"+m.desc(cf),false,"UNSUPPORTED_OWNER");
+            return null;
+        }
+        if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new CapabilityRejected("native",selected.stream().filter(s -> s.startsWith(name+"#")).findFirst().orElse(name),"UNSUPPORTED_OWNER","Unsupported native owner: " + name);
         java.util.Set<String> supported = new java.util.LinkedHashSet<>();
         Map<String,byte[]> sourceBodies = new LinkedHashMap<>();
         for (ClassFile.Member m : cf.methods) {
@@ -155,8 +175,9 @@ public final class JarRewriter {
             String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
             if (!auto && !selected.contains(identity)) continue;
             if (!eligible(cf, m)) {
-                if (!auto) throw new IllegalArgumentException("Ineligible selection: " + identity);
+                if (selected.contains(identity)) throw new CapabilityRejected("native",identity,"INELIGIBLE_MEMBER","Ineligible selection: " + identity);
                 stats.skipReasons.add(identity + ": INELIGIBLE_MEMBER");
+                autoState(identity,false,"INELIGIBLE_MEMBER");
                 continue;
             }
             int def = ser.nextDefIndex();
@@ -164,12 +185,14 @@ public final class JarRewriter {
             catch (CapabilityRejected e) {
                 if (selected.contains(identity)) throw e;
                 stats.skipReasons.add(identity + ": " + e.code + ": " + e.getMessage());
+                autoState(identity,false,e.code);
                 continue;
             }
             String reason = ser.scan(cf, m, m.code);
             if (reason != null) {
-                if (!auto) throw new CapabilityRejected("native", identity, CapabilityRejected.codeFor(reason), reason);
+                if (selected.contains(identity)) throw new CapabilityRejected("native", identity, CapabilityRejected.codeFor(reason), reason);
                 stats.skipReasons.add(identity + ": " + CapabilityRejected.codeFor(reason) + ": " + reason);
+                autoState(identity,false,CapabilityRejected.codeFor(reason));
                 continue;
             }
             Integer[] d = conv.methodDefs.get(def);
@@ -179,6 +202,7 @@ public final class JarRewriter {
             stripCode(m);
             if (!converted.add(identity)) throw new IllegalArgumentException("Duplicate selected method: " + identity);
             stats.methodsConverted++;
+            autoState(identity,true,null);
         }
         if (rec.natives.isEmpty()) {
             if (forceClinitPrefix.contains(name)) {
@@ -204,6 +228,12 @@ public final class JarRewriter {
         }
         classRecs.add(rec);
         return rec;
+    }
+    private void autoState(String identity,boolean converted,String reason) {
+        Map<String,Object> row = autoMethods.get(identity);
+        if (row == null) return; // generated semantics helpers are not original auto candidates
+        row.put("status",converted ? "converted" : "rejected"); row.put("eligible",converted);
+        row.put("converted",converted); row.put("reasonCode",reason);
     }
 
     private void rebuildClinit(ClassFile cf, ClassFile.Member clinit, int mref, int proxyRef) {

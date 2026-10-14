@@ -45,6 +45,7 @@ public final class VmRewriter {
         public byte[] poolBytes;
         public final Map<String,byte[]> stubs = new LinkedHashMap<>();
         public final Map<String,Integer> codeIds = new LinkedHashMap<>();
+        public final Map<String,String> runtimeOrigins = new LinkedHashMap<>();
     }
 
     private final Set<String> selected;
@@ -55,6 +56,10 @@ public final class VmRewriter {
     private final boolean nativeizeRuntime;
     private final Set<String> matched = new LinkedHashSet<>();
     private String poolName;
+    private java.util.function.Consumer<CapabilityRejected> rejectionObserver = e -> {};
+    public VmRewriter onRejection(java.util.function.Consumer<CapabilityRejected> observer) {
+        rejectionObserver = observer; return this;
+    }
 
     public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed) {
         this(selected, annotationFqcn, suggestOnly, seed, true, true, false);
@@ -121,11 +126,18 @@ public final class VmRewriter {
                                 System.err.println("  select " + identity + " byList=" + byList + " byAnno=" + byAnno
                                         + " mVeto=" + mVeto + " classAnno=" + classAnno);
                             if (!byList && !byAnno) continue;
-                            BytecodeGuard.verify(cf, m, "vm");
+                            try { BytecodeGuard.verify(cf, m, "vm"); }
+                            catch (CapabilityRejected e) {
+                                result.skipped.add(identity + ": " + e.getMessage()); rejectionObserver.accept(e);
+                                if (byList) explicitRejected.add(e);
+                                continue;
+                            }
                             String why = eligible(cf, m);
                             if (why != null) {
                                 result.skipped.add(identity + ": " + why);
-                                if (byList) explicitRejected.add(new CapabilityRejected("vm", identity, CapabilityRejected.codeFor(why), why));
+                                CapabilityRejected rejection = new CapabilityRejected("vm", identity, CapabilityRejected.codeFor(why), why);
+                                rejectionObserver.accept(rejection);
+                                if (byList) explicitRejected.add(rejection);
                                 continue;
                             }
                             try {
@@ -134,7 +146,9 @@ public final class VmRewriter {
                                 all.add(vm);
                             } catch (Lifter.LiftFail e) {
                                 result.skipped.add(identity + ": " + e.getMessage());
-                                if (byList) explicitRejected.add(new CapabilityRejected("vm", identity, CapabilityRejected.codeFor(e.getMessage()), e.getMessage()));
+                                CapabilityRejected rejection = new CapabilityRejected("vm", identity, CapabilityRejected.codeFor(e.getMessage()), e.getMessage());
+                                rejectionObserver.accept(rejection);
+                                if (byList) explicitRejected.add(rejection);
                             } catch (RuntimeException e) {
                                 throw new IllegalStateException("VM internal error on " + identity, e);
                             }
@@ -154,7 +168,8 @@ public final class VmRewriter {
         Set<String> unmatched = new LinkedHashSet<>(selected);
         unmatched.removeAll(matched);
         if (!unmatched.isEmpty())
-            throw new IllegalArgumentException("Unmatched vm selections (inner classes use $ in binary names): " + unmatched);
+            throw new CapabilityRejected("selection","vm",unmatched.iterator().next(),"SELECTION_UNMATCHED",
+                    "Unmatched vm selections (inner classes use $ in binary names): " + unmatched);
         if (!explicitRejected.isEmpty())
             throw explicitRejected.get(0);
         if (all.isEmpty()) {
@@ -201,6 +216,7 @@ public final class VmRewriter {
             String newName = ren.name(internal);
             outEntries.put(newName + ".class", ren.rename(e.getValue()));
             result.injectedClasses.add(newName);
+            result.runtimeOrigins.put(newName, internal);
         }
         result.injectedClasses.add(poolName);
 
