@@ -105,6 +105,9 @@ def main():
             try: proc.wait(timeout=15)
             except subprocess.TimeoutExpired: proc.kill();proc.wait(timeout=15)
         text=log.read_text(encoding="utf-8",errors="replace")
+        linkage_errors=sorted(set(re.findall(r"\b(?:NoClassDefFoundError|NoSuchMethodError|NoSuchFieldError|AbstractMethodError|IllegalAccessError|UnsatisfiedLinkError|VerifyError|ExceptionInInitializerError)\b",text)))
+        crashes=[str(p.relative_to(run)) for p in (game/"crash-reports").glob("*") if p.is_file()]
+        observed=observed and not linkage_errors and not crashes
         events=[dict(nano=int(n),event=e) for n,e in re.findall(r"P0P1_OBSERVER (\d+) ([^\r\n]+)",text)]
         passed_status="product-scenarios-passed" if args.scenarios else "menu-draw-return-observed"
         records.append(dict(mode=mode,status=passed_status if observed else "scenario-failed" if "P0P1_SCENARIO FAILED" in text else "exited-before-menu" if not terminated else "timeout-before-menu",
@@ -112,6 +115,7 @@ def main():
                             artifactSha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),events=events,
                             cacheControl="fresh JVM/gameDir; OS caches uncontrolled", observer="entry/exit instrumentation; exploratory cost, not uninstrumented latency",
                             scenarioResults=re.findall(r"P0P1_SCENARIO PASS ([^\r\n]+)",text),
+                            linkageErrors=linkage_errors,crashReports=crashes,
                             visualRendering="framebuffer-exported-for-review" if args.scenarios else "pending-manual",
                             worldAndRotation="automated-integrated-world" if observed and args.scenarios else "pending-manual",
                             discordPositiveBranch="controlled-HTTPS-PNG" if observed and args.scenarios else "not-covered"))

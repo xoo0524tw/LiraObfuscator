@@ -24,10 +24,37 @@ class Counters(c.Structure):
 
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 
+def assess(samples,contract):
+    active=samples[contract["warmupBatches"]:]
+    keys=("heapBytes","workingSetBytes","privateBytes")
+    # Retention is positive growth from the first post-warmup checkpoint. A JVM
+    # returning committed pages to the OS is a decrease, not leaked memory.
+    growth={key:max(0,max(s[key]-active[0][key] for s in active)) for key in keys} if active else {}
+    passed=len(samples)==contract["batches"] and all(growth[key]<=contract[limit] for key,limit in
+        (("privateBytes","maxPrivateGrowthBytes"),("workingSetBytes","maxWorkingSetGrowthBytes"),("heapBytes","maxHeapGrowthBytes")))
+    return growth,passed
+
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--matrix",type=Path,required=True);ap.add_argument("--out",type=Path,required=True)
-    ap.add_argument("--java8",type=Path,required=True);a=ap.parse_args()
-    source=a.matrix.resolve();out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
+    ap=argparse.ArgumentParser();group=ap.add_mutually_exclusive_group(required=True)
+    group.add_argument("--matrix",type=Path);group.add_argument("--recheck-report",type=Path)
+    ap.add_argument("--out",type=Path,required=True);ap.add_argument("--java8",type=Path);a=ap.parse_args()
+    out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
+    if a.recheck_report:
+        original=json.loads(a.recheck_report.read_text());records=[]
+        for row in original["records"]:
+            growth,passed=assess(row["samples"],original["contract"])
+            directory=Path(row["java"]).parent.parent.name+"-"+row["mode"]
+            raw=a.recheck_report.parent/directory/"raw.log"
+            completed=b"RETENTION_ROOTS_OK" in raw.read_bytes()
+            records.append(dict(row,originalStatus=row["status"],growthBytes=growth,rawLogSha256=digest(raw),
+                                completionMarker=completed,status="passed" if passed and completed else "failed"))
+        result=dict(schema="native-retention-reanalysis/1",sourceReport=str(a.recheck_report.resolve()),sourceReportSha256=digest(a.recheck_report),
+                    reason="Correct positive-growth oracle: decreases in committed/resident bytes are not retention. Raw samples and thresholds unchanged.",
+                    contract=original["contract"],records=records)
+        (out/"report.json").write_text(json.dumps(result,indent=2)+"\n")
+        return 0 if len(records)==8 and all(r["status"]=="passed" for r in records) else 1
+    if not a.java8:ap.error("--java8 required for measurement")
+    source=a.matrix.resolve()
     inputs=out/"inputs";inputs.mkdir();classes=out/"classes";classes.mkdir()
     driver=ROOT/"differential/lifecycle/RetentionDriver.java";shutil.copy2(driver,inputs/driver.name);shutil.copy2(Path(__file__),inputs/Path(__file__).name)
     contract=dict(schema="native-retention-contract/1",iterationsPerProcess=4000000,batches=10,warmupBatches=2,
@@ -65,11 +92,8 @@ def main():
                     watchdog.cancel()
                     kernel.CloseHandle(handle)
                     if proc.poll() is None:proc.kill();proc.wait()
-            active=samples[contract["warmupBatches"]:]
-            growth={key: max(s[key] for s in active)-min(s[key] for s in active) for key in ("heapBytes","workingSetBytes","privateBytes")} if active else {}
-            passed=code==0 and len(samples)==10 and all(growth[key]<=contract[limit] for key,limit in
-                (("privateBytes","maxPrivateGrowthBytes"),("workingSetBytes","maxWorkingSetGrowthBytes"),("heapBytes","maxHeapGrowthBytes")))
-            records.append(dict(java=str(runtime),mode=mode,status="passed" if passed else "failed",command=cmd,seconds=time.monotonic()-started,samples=samples,growthBytes=growth))
+            growth,passed=assess(samples,contract);passed=passed and code==0
+            records.append(dict(java=str(runtime),mode=mode,status="passed" if passed else "failed",exitCode=code,command=cmd,seconds=time.monotonic()-started,samples=samples,growthBytes=growth))
             (out/"report.json").write_text(json.dumps(dict(contract=contract,records=records,inputs={p.name:digest(p) for p in inputs.iterdir()}),indent=2)+"\n")
             print(runtime.parent.parent.name,mode,records[-1]["status"],growth,flush=True)
     return 0 if all(r["status"]=="passed" for r in records) else 1

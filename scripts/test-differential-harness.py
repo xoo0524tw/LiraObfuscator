@@ -14,6 +14,16 @@ spec.loader.exec_module(d)
 
 
 class HarnessCheck(unittest.TestCase):
+    def test_retention_growth_does_not_count_released_pages(self):
+        spec=importlib.util.spec_from_file_location("retention",Path(__file__).with_name("check-native-retention.py"))
+        module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+        contract=dict(batches=3,warmupBatches=0,maxPrivateGrowthBytes=10,maxWorkingSetGrowthBytes=10,maxHeapGrowthBytes=10)
+        def sample(n):return dict(heapBytes=n,privateBytes=n,workingSetBytes=n)
+        growth,passed=module.assess([sample(100),sample(10),sample(10)],contract)
+        self.assertTrue(passed);self.assertEqual(growth["privateBytes"],0)
+        self.assertFalse(module.assess([sample(10),sample(20),sample(21)],contract)[1])
+        self.assertFalse(module.assess([sample(10)],contract)[1])
+
     def test_only_explicit_jdk_diagnostics_are_separated(self):
         header="WARNING in native method: JNI call made without checking exceptions when required to from CallStaticVoidMethod\n"
         jdk=header+"\tat java.lang.ClassLoader.findBootstrapClass(Native Method)\n\tat example.Test.main(Test.java:1)\n"
