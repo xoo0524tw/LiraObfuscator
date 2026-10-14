@@ -668,6 +668,23 @@
         "JDK8_BOOTSTRAP_EXCEPTION_CHECK"
       ],
       "timeoutSeconds": 180
+    },
+    {
+      "id": "error-observation",
+      "main": "diff.ErrorObservation",
+      "title": "actual ClassCastException and user exception messages, reference/array casts and null",
+      "audit": "P1 S8 observable errors",
+      "vmSelect": [
+        "diff/ErrorObservation#cast#(Ljava/lang/Object;)Ljava/lang/String;",
+        "diff/ErrorObservation#arrayCast#(Ljava/lang/Object;)[Ljava/lang/String;",
+        "diff/ErrorObservation#own#(Z)Ljava/lang/String;"
+      ],
+      "nativeSelect": [
+        "diff/ErrorObservation#cast#(Ljava/lang/Object;)Ljava/lang/String;",
+        "diff/ErrorObservation#arrayCast#(Ljava/lang/Object;)[Ljava/lang/String;",
+        "diff/ErrorObservation#own#(Z)Ljava/lang/String;"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }

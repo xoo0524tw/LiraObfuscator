@@ -159,9 +159,13 @@ public final class ConversionReport {
             }
             if (nativePass != null && nativePass.classRecs().stream().mapToInt(r -> r.natives.size()).sum() != natives.size())
                 throw new IllegalStateException("Native registration count mismatch");
-            if (nativePass != null) for (Map<String,Object> bridge : nativePass.semanticsBridges()) {
+            List<Map<String,Object>> bridges = new ArrayList<>();
+            if (nativePass != null) bridges.addAll(nativePass.semanticsBridges());
+            if (vm != null) bridges.addAll(vm.semanticsBridges);
+            for (Map<String,Object> bridge : bridges) {
                 String[] id = ((String)bridge.get("bridge")).split("#",-1);
-                if (!natives.contains(bridge.get("source"))) throw new IllegalStateException("Bridge source was not converted");
+                if (!natives.contains(bridge.get("source")) && (vm == null || !vm.stubs.containsKey(bridge.get("source"))))
+                    throw new IllegalStateException("Bridge source was not converted");
                 byte[] bytes;
                 try (var stream = jar.getInputStream(jar.getJarEntry(id[0]+".class"))) { bytes = stream.readAllBytes(); }
                 ClassFile cf = ClassReader.parse(bytes);
@@ -173,6 +177,7 @@ public final class ConversionReport {
             }
         }
         root.put("nativeSemanticsBridges", nativePass == null ? List.of() : nativePass.semanticsBridges());
+        root.put("vmSemanticsBridges", vm == null ? List.of() : vm.semanticsBridges);
         root.put("vmResolutionContext", vm == null || vm.stubs.isEmpty() ? null : "original-caller-Lookup/explicit-Pool/ClassValue");
         collectNative(nativePass,vm);
         root.put("autoRuntimeRejected", nativePass == null ? List.of() : nativePass.stats().skipReasons);
