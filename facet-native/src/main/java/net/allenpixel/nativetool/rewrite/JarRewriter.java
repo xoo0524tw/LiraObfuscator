@@ -6,6 +6,7 @@ import net.allenpixel.nativetool.classfile.ClassReader;
 import net.allenpixel.nativetool.gen.CEmitter;
 import net.allenpixel.nativetool.serialize.Conversion;
 import net.allenpixel.nativetool.serialize.Serializer;
+import net.allenpixel.nativetool.CapabilityRejected;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
@@ -138,7 +139,7 @@ public final class JarRewriter {
             int def = ser.nextDefIndex();
             String reason = ser.scan(cf, m, m.code);
             if (reason != null) {
-                if (!auto) throw new IllegalArgumentException(identity + ": " + reason);
+                if (!auto) throw new CapabilityRejected("native", identity, CapabilityRejected.codeFor(reason), reason);
                 continue;
             }
             Integer[] d = conv.methodDefs.get(def);
