@@ -18,6 +18,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--matrix", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--quick", action="store_true", help="existing-output gates without native compilation; full matrix is the milestone check")
     args = ap.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -60,6 +61,8 @@ def main():
     sync = ["diff/MonitorIdentity#holdLock#(Ljava/lang/Object;J)V"]
     badmh = ["diff/MethodHandleCall#addExact#(II)I"]
     for existing in (True, False):
+        if args.quick and not existing:
+            continue
         suffix = "old" if existing else "new"
         check("vm-monitor-"+suffix, monitor, vm=sync, existing=existing)
         check("vm-s9-"+suffix, mh, vm=badmh, existing=existing)
@@ -69,10 +72,12 @@ def main():
         check("combined-compiler-"+suffix, plain, vm=good, native=["diff/SuperRetarget$Sub#warm#()Ljava/lang/String;"], extra=["--cc", str(out / "missing-compiler"), "--targets", "windows-x64"], existing=existing)
         check("resource-"+suffix, plain, native=good, extra=["--merge", str(out / "missing-resources"), "--targets", "windows-x64"], existing=existing)
         check("vm-success-"+suffix, plain, vm=good, extra=["--vm-seed", "42"], success=True, existing=existing)
-        check("native-success-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
-        check("combined-success-"+suffix, plain, vm=good, native=["diff/SuperRetarget$Sub#warm#()Ljava/lang/String;"], extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
+        if not args.quick:
+            check("native-success-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
+            check("combined-success-"+suffix, plain, vm=good, native=["diff/SuperRetarget$Sub#warm#()Ljava/lang/String;"], extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
         check("late-report-vm-"+suffix, plain, vm=good, extra=["--report", str(out / "absent-parent" / (suffix+"-vm.json"))], existing=existing)
-        check("late-report-native-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64", "--report", str(out / "absent-parent" / (suffix+"-native.json"))], existing=existing)
+        if not args.quick:
+            check("late-report-native-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64", "--report", str(out / "absent-parent" / (suffix+"-native.json"))], existing=existing)
     report = dict(toolSha256=digest(tool), cases=cases)
     (out / "report.json").write_text(json.dumps(report, indent=2)+"\n")
     for case in cases:

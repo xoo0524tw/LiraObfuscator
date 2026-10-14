@@ -96,6 +96,7 @@ tasks.register('verifyDifferential', Exec) {
     environment 'JAVA_HOME', System.getProperty('java.home')
     doFirst {
         def destination = rootProject.file('.evidence/native-optimize/check-'+java.time.Instant.now().toEpochMilli())
+        ext.evidenceDirectory = destination
         commandLine 'python', 'scripts/differential-check.py', '--fixtures',
                 'super-retarget,monitor-identity,method-handle-call,reference-roots',
                 '--modes', 'vm,native', '--out', destination.absolutePath
@@ -108,3 +109,15 @@ tasks.register('verifyHarness', Exec) {
     commandLine 'python', 'scripts/test-differential-harness.py'
 }
 tasks.named('check') { dependsOn 'verifyDifferential', 'verifyHarness' }
+tasks.register('verifyOutputTransaction', Exec) {
+    dependsOn 'verifyDifferential'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def source = tasks.named('verifyDifferential').get().evidenceDirectory
+        def destination = rootProject.file('.evidence/native-optimize/output-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-output-transaction.py', '--matrix', source.absolutePath,
+                '--out', destination.absolutePath, '--quick'
+    }
+}
+tasks.named('check') { dependsOn 'verifyOutputTransaction' }
