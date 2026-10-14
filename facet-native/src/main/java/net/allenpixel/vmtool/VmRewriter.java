@@ -46,6 +46,7 @@ public final class VmRewriter {
         public final Map<String,byte[]> stubs = new LinkedHashMap<>();
         public final Map<String,Integer> codeIds = new LinkedHashMap<>();
         public final Map<String,String> runtimeOrigins = new LinkedHashMap<>();
+        public final List<Map<String,Object>> semanticsBridges = new ArrayList<>();
     }
 
     private final Set<String> selected;
@@ -112,6 +113,7 @@ public final class VmRewriter {
                         suggest(cf, result.candidates);
                     } else {
                         List<VmMethod> vms = new ArrayList<>();
+                        List<ClassFile.Member> castHelpers = new ArrayList<>();
                         boolean classAnno = selfAnnoDesc != null && hasAnnotation(cf, cf.attributes, selfAnnoDesc);
                         boolean classVeto = hasAnnotation(cf, cf.attributes, vetoDesc);
                         for (ClassFile.Member m : cf.methods) {
@@ -141,7 +143,9 @@ public final class VmRewriter {
                                 continue;
                             }
                             try {
+                                List<Map<String,Object>> bridges = lowerCheckedCasts(cf,m,castHelpers);
                                 VmMethod vm = Lifter.lift(cf, m, new Random(rnd.nextLong()));
+                                result.semanticsBridges.addAll(bridges);
                                 vms.add(vm);
                                 all.add(vm);
                             } catch (Lifter.LiftFail e) {
@@ -153,6 +157,7 @@ public final class VmRewriter {
                                 throw new IllegalStateException("VM internal error on " + identity, e);
                             }
                         }
+                        cf.methods.addAll(castHelpers);
                         if (!vms.isEmpty()) {
                             owners.put(cf.className(), cf);
                             perOwner.put(cf.className(), vms);
@@ -293,6 +298,38 @@ public final class VmRewriter {
     }
 
     // ---------------------------------------------------------------- stubs & bridges
+
+    /** Execute checkcast in the original caller so access checks and JVM-generated
+     * ClassCastException messages survive. A same-width static call preserves every
+     * original PC, handler and StackMapTable entry, including skipped Java methods. */
+    private static List<Map<String,Object>> lowerCheckedCasts(ClassFile cf,ClassFile.Member source,List<ClassFile.Member> helpers) {
+        List<Map<String,Object>> records = new ArrayList<>();
+        for (Bytecode.Insn in : Bytecode.decode(source.code.code).insns) {
+            if (in.op != 0xc0) continue;
+            String target = cf.cp.get(cf.cp.get(in.a).i1).utf8Text();
+            String descriptor = "(Ljava/lang/Object;)" + (target.startsWith("[") ? target : "L"+target+";");
+            String name = "__fvm_cast$"+helpers.size();
+            while (hasMethodName(cf,helpers,name)) name += "$";
+            ClassFile.Member helper = new ClassFile.Member();
+            helper.access = (cf.isInterface() ? ClassFile.ACC_PUBLIC : ClassFile.ACC_PRIVATE) | ClassFile.ACC_STATIC | ACC_SYNTHETIC;
+            helper.nameIdx = cf.addUtf8(name); helper.descIdx = cf.addUtf8(descriptor);
+            helper.code = new ClassFile.CodeAttr(); helper.code.maxStack=1; helper.code.maxLocals=1;
+            helper.code.code = new byte[]{0x2a,(byte)0xc0,(byte)(in.a>>>8),(byte)in.a,(byte)0xb0};
+            helper.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"),new byte[0],"Code")); helpers.add(helper);
+            int ref = cf.addMemberRef(cf.isInterface() ? Cp.IFACEMETHODREF : Cp.METHODREF,cf.thisClass,helper.nameIdx,helper.descIdx);
+            source.code.code[in.pc]=(byte)0xb8;source.code.code[in.pc+1]=(byte)(ref>>>8);source.code.code[in.pc+2]=(byte)ref;
+            Map<String,Object> row=new LinkedHashMap<>();
+            row.put("source",cf.className()+"#"+source.name(cf)+"#"+source.desc(cf));row.put("pc",in.pc);row.put("opcode",0xc0);
+            row.put("bridge",cf.className()+"#"+name+"#"+descriptor);row.put("execution","java-original-caller-single-op");
+            row.put("codeSha256",net.allenpixel.nativetool.contract.ConversionReport.hash(helper.code.code));records.add(row);
+        }
+        return records;
+    }
+    private static boolean hasMethodName(ClassFile cf,List<ClassFile.Member> pending,String name) {
+        for (ClassFile.Member m:cf.methods)if(m.name(cf).equals(name))return true;
+        for (ClassFile.Member m:pending)if(m.name(cf).equals(name))return true;
+        return false;
+    }
 
     private String addLookupBridge(ClassFile cf) {
         // Java 8 interfaces cannot have private methods. Their stubs stay Java (the

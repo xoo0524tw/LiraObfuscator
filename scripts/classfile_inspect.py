@@ -139,13 +139,13 @@ def verify_receipt(jar_path, report_path, backend, identities, native_input=None
                     problems.append("VM codeId missing")
                 if sha(jar.read(row["poolClass"] + ".class")) != row.get("poolSha256"):
                     problems.append("VM program pool mismatch")
-        for bridge in report.get("nativeSemanticsBridges", []):
+        for bridge in report.get("nativeSemanticsBridges", []) + report.get("vmSemanticsBridges", []):
             owner, name, desc = bridge["bridge"].split("#")
             helper = methods(jar.read(owner + ".class")).get((name, desc))
             if (helper is None or helper["code"] is None or helper["flags"] & 0x100 or helper["flags"] & 0x1008 != 0x1008
                     or sha(helper["code"]) != bridge.get("codeSha256")):
                 problems.append("JVM semantics bridge mismatch: " + bridge["bridge"])
             if not any(r.get("resolved") == bridge.get("source") and r.get("converted")
-                       and r.get("requestedBackend") == "legacy-native" for r in report.get("methods", [])):
+                       and r.get("requestedBackend") == ("java-vm" if bridge in report.get("vmSemanticsBridges", []) else "legacy-native") for r in report.get("methods", [])):
                 problems.append("JVM semantics bridge source was not converted")
     return problems

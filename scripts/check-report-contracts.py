@@ -57,12 +57,18 @@ def main():
         return report, output, receipt
 
     discovery = ["--vm-annotation", "report.Mark"]
-    report, transformed, _ = case("discovery", discovery)
+    report, transformed, discovery_receipt = case("discovery", discovery)
     rows = {r["resolved"]: r for r in report["methods"]}
     assert report["requestedCount"] == 0 and report["discoveryCount"] == 4 and report["convertedCount"] == 1
     assert {r["reasonCode"] for r in rows.values() if r["status"] == "rejected"} == {
         "JVM_MONITOR", "INVOKEDYNAMIC", "CALLER_SENSITIVE"}
     assert all(r["selection"] == "discovery" for r in rows.values())
+    assert report["vmSemanticsBridges"]
+    assert not d.verify_receipt(transformed,discovery_receipt,"java-vm",[])
+    false_vm=json.loads(json.dumps(report));false_vm["vmSemanticsBridges"][0]["codeSha256"]="0"*64
+    false_vm_path=out/"discovery/false-vm-helper.json";false_vm_path.write_text(json.dumps(false_vm))
+    assert any("JVM semantics bridge mismatch" in p for p in d.verify_receipt(transformed,false_vm_path,"java-vm",[]))
+    results.append(dict(case="false-vm-helper-hash",status="passed"))
     runtimes = [java] + ([str(a.java8)] if a.java8 else [])
     for index, runtime in enumerate(runtimes):
         for mode, artifact in (("plain", plain), ("vm", transformed)):
@@ -91,6 +97,16 @@ def main():
     case("policy-schema", discovery + ["--policy", str(bad_schema)], "POLICY_SCHEMA_INVALID", "policy")
     critical = policy("critical", ok, profile="critical")
     case("profile-required", discovery + ["--policy", str(critical)], "PROFILE_REQUIRED", "policy")
+    profile_path=inputs/"profile.json";shutil.copy2(ROOT/"docs/Native-Optimize-Project/profiles/p1-static-inspection-v2.json",profile_path)
+    invalid_profile=inputs/"invalid-profile.json";invalid_profile.write_text('{"schema":"unknown"}')
+    case("profile-schema",discovery+["--policy",str(critical),"--profile",str(invalid_profile)],"PROFILE_SCHEMA_INVALID","policy")
+    case("profile-mismatch",discovery+["--policy",str(critical),"--profile",str(profile_path)],"PROFILE_POLICY_MISMATCH","policy")
+    critical_profile=json.loads(profile_path.read_text());critical_profile["policyProfile"]="critical"
+    critical_profile_path=inputs/"critical-profile.json";critical_profile_path.write_text(json.dumps(critical_profile))
+    case("critical-with-contract",discovery+["--policy",str(critical),"--profile",str(critical_profile_path)],"POLICY_BACKEND_MISMATCH","policy")
+    valid_policy=policy("valid-profile-policy",ok)
+    case("profile-contract-success",discovery+["--policy",str(valid_policy),"--profile",str(profile_path)])
+    case("missing-profile-file",discovery+["--policy",str(critical),"--profile",str(inputs/"absent-profile.json")],infrastructure=True)
     for name, content, reason in (("selection-invalid", "bad\n", "SELECTION_IDENTITY_INVALID"),
                                   ("selection-empty", "", "SELECTION_EMPTY"),
                                   ("selection-unmatched", "report/Subject#absent#()I\n", "SELECTION_UNMATCHED")):
