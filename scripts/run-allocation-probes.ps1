@@ -30,7 +30,10 @@ foreach ($runtime in $metadata.runtimes.Keys) {
         $workloads = if($immediate){@('immediates')}elseif($arithmetic){@('tiny','loop','array','exceptions')}else{@('tiny','loop','invoke','array','strings','authorization','exceptions')}
         foreach($workload in $workloads) {
             $path = Join-Path $ResultDirectory "java-$runtime-$mode-$workload-allocation-probe.txt"
-            $probeArguments = if($arithmetic){@($workload,'native-arithmetic')}else{@($workload)}
+            # A scalar string splatted into a native command is enumerated as characters.
+            # Keep the single-workload branch an actual argument array as well.
+            [string[]]$probeArguments = @($workload)
+            if ($arithmetic) { $probeArguments += 'native-arithmetic' }
             & $java @($metadata.jvmArguments) -cp $classpath $probeMain @probeArguments *> $path
             if ($LASTEXITCODE -ne 0) { throw "Allocation probe failed: $runtime $mode $workload" }
             $probe = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
