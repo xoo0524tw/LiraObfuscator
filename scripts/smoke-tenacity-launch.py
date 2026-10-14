@@ -55,7 +55,8 @@ def main():
         plain=mode=="plain"
         menu="dev/tenacity/ui/mainmenu/CustomMainMenu" if plain else mappings["dev.tenacity.ui.mainmenu.CustomMainMenu"].replace(".","/")
         watches=[("dev/tenacity/bootstrap/ProtectedLaunch#start#()V" if plain else start_mapped,"ProtectedLaunch.start"),
-                 (menu+"#initGui#()V","CustomMainMenu.initGui"),(menu+"#drawScreen#(IIF)V","CustomMainMenu.drawScreen")]
+                 (menu+"#initGui#()V","CustomMainMenu.initGui"),(menu+"#drawScreen#(IIF)V","CustomMainMenu.drawScreen"),
+                 ("net/allenpixel/nativeloader/NativeLoader#load0#()V","NativeLoader.load0")]
         for row in converted:
             watches.append((row["requested"] if plain else row["resolved"],row["requested"].split("#")[0].split("/")[-1]+"."+row["requested"].split("#")[1]))
         config=run/"observer.txt";config.write_text("".join(identity+"\t"+label+"\n" for identity,label in watches))
@@ -81,6 +82,7 @@ def main():
         records.append(dict(mode=mode,status="menu-draw-return-observed" if observed else "exited-before-menu" if not terminated else "timeout-before-menu",
                             command=cmd,exitCode=proc.returncode,terminatedByHarness=terminated,processSeconds=time.perf_counter()-started,
                             artifactSha256=hashlib.sha256(artifact.read_bytes()).hexdigest(),events=events,
+                            cacheControl="fresh JVM/gameDir; OS caches uncontrolled", observer="entry/exit instrumentation; exploratory cost, not uninstrumented latency",
                             visualRendering="pending-manual",worldAndRotation="pending-manual",discordPositiveBranch="not-covered"))
         (out/"report.json").write_text(json.dumps(dict(schema="tenacity-launch-smoke/1",observerSha256=hashlib.sha256(agent.read_bytes()).hexdigest(),records=records),indent=2)+"\n")
         print(mode,records[-1]["status"],flush=True)
