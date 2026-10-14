@@ -1087,7 +1087,8 @@ public final class Lifter {
         int cpIdx;
         if (kind == Isa.CALL_SUPER) {
             String bridge = "v$" + out.superBridges.size();
-            out.superBridges.add(new String[]{refClass(in.a), methodName(in.a), desc, bridge});
+            out.superBridges.add(new String[]{refClass(in.a), methodName(in.a), desc, bridge,
+                    cf.cp.get(in.a).tag == Cp.IFACEMETHODREF ? "interface" : "class"});
             cpIdx = out.addMethod(kind, out.owner, bridge, desc);
         } else {
             cpIdx = out.addMethod(kind, refClass(in.a), methodName(in.a), desc);

@@ -178,9 +178,10 @@ public final class VmRewriter {
 
         for (Map.Entry<String, ClassFile> e : owners.entrySet()) {
             ClassFile cf = e.getValue();
+            String lookupBridge = addLookupBridge(cf);
             for (VmMethod vm : perOwner.get(e.getKey())) {
                 ClassFile.Member target = findMethod(cf, vm);
-                replaceWithStub(cf, target, vm, ren);
+                replaceWithStub(cf, target, vm, ren, lookupBridge);
                 String identity = vm.owner + "#" + vm.name + "#" + vm.desc;
                 result.stubs.put(identity, target.code.code.clone());
                 result.codeIds.put(identity, vm.codeId);
@@ -277,7 +278,29 @@ public final class VmRewriter {
 
     // ---------------------------------------------------------------- stubs & bridges
 
-    private void replaceWithStub(ClassFile cf, ClassFile.Member m, VmMethod vm, Renamer ren) {
+    private String addLookupBridge(ClassFile cf) {
+        // Java 8 interfaces cannot have private methods. Their stubs stay Java (the
+        // Native pass rejects interface owners), so lookup can execute directly there.
+        if (cf.isInterface()) return null;
+        String name = "v$lookup";
+        Set<String> taken = new LinkedHashSet<>();
+        for (ClassFile.Member m : cf.methods) taken.add(m.name(cf));
+        while (taken.contains(name)) name += "$";
+        Asm a = new Asm(cf);
+        a.invokestatic(a.cpMethodRef("java/lang/invoke/MethodHandles", "lookup", "()Ljava/lang/invoke/MethodHandles$Lookup;"));
+        a.op(Asm.ARETURN);
+        ClassFile.Member method = new ClassFile.Member();
+        method.nameIdx = cf.addUtf8(name);
+        method.descIdx = cf.addUtf8("()Ljava/lang/invoke/MethodHandles$Lookup;");
+        method.access = ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ACC_SYNTHETIC;
+        method.code = new ClassFile.CodeAttr(); method.code.maxStack = 1; method.code.maxLocals = 0;
+        method.code.code = a.toByteArray();
+        method.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
+        cf.methods.add(method);
+        return name;
+    }
+
+    private void replaceWithStub(ClassFile cf, ClassFile.Member m, VmMethod vm, Renamer ren, String lookupBridge) {
         String frame = ren.name(RUNTIME_PREFIX + "Frame");
         String vmt = ren.name(RUNTIME_PREFIX + "VM");
         Asm a = new Asm(cf);
@@ -314,7 +337,12 @@ public final class VmRewriter {
         }
         a.pushInt(vm.codeId);
         a.aload(frameSlot);
-        a.invokestatic(a.cpMethodRef(vmt, "run", "(IL" + frame + ";)V"));
+        a.getstatic(a.cpFieldRef(poolName, "INSTANCE", "L" + poolName + ";"));
+        // The synthetic Java helper stays Java even when this stub is nativeized.
+        a.invokestatic(a.cpMethodRef(lookupBridge == null ? "java/lang/invoke/MethodHandles" : cf.className(),
+                lookupBridge == null ? "lookup" : lookupBridge, "()Ljava/lang/invoke/MethodHandles$Lookup;"));
+        a.invokestatic(a.cpMethodRef(vmt, "run", "(IL" + frame + ";L" + ren.name(RUNTIME_PREFIX + "Pool")
+                + ";Ljava/lang/invoke/MethodHandles$Lookup;)V"));
         char ret = vm.desc.charAt(vm.desc.indexOf(')') + 1);
         // Typed return paths: primitive returns read the raw-bits slot directly — no
         // boxed value is ever allocated for the hand-off.
@@ -409,7 +437,8 @@ public final class VmRewriter {
                 else a.iload(slot);
                 slot += (k == 6 || k == 8) ? 2 : 1;
             }
-            a.invokespecial(a.cpMethodRef(b[0], b[1], b[2]));
+            a.invokespecial(cf.addMemberRef(b.length > 4 && b[4].equals("interface") ? Cp.IFACEMETHODREF : Cp.METHODREF,
+                    a.cpClass(b[0]), cf.addUtf8(b[1]), cf.addUtf8(b[2])));
             char ret = b[2].charAt(b[2].indexOf(')') + 1);
             switch (ret) {
                 case 'V': a.op(Asm.VRETURN); break;
@@ -420,7 +449,7 @@ public final class VmRewriter {
                 default: a.op(Asm.IRETURN);
             }
             ClassFile.Member m = new ClassFile.Member();
-            m.access = ClassFile.ACC_PRIVATE | ACC_SYNTHETIC;
+            m.access = (cf.isInterface() ? ClassFile.ACC_PUBLIC : ClassFile.ACC_PRIVATE) | ACC_SYNTHETIC;
             m.nameIdx = cf.addUtf8(b[3]);
             m.descIdx = cf.addUtf8(b[2]);
             ClassFile.CodeAttr code = new ClassFile.CodeAttr();

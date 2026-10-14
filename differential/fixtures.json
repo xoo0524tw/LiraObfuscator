@@ -453,6 +453,112 @@
         "diff/ConcurrentCallback#nested#(I)I"
       ],
       "timeoutSeconds": 180
+    },
+    {
+      "id": "shared-runtime-loaders",
+      "title": "original caller contexts, shared parent runtime, callback/concurrency and unload",
+      "main": "diff.SharedRuntimeLoaders",
+      "audit": "R2 shared runtime loader isolation",
+      "vmSelect": [
+        "diff/SharedRuntimeLoaders$Payload#read#()I",
+        "diff/SharedRuntimeLoaders$Payload#kind#()Ljava/lang/Class;",
+        "diff/SharedRuntimeLoaders$Payload#roundTrip#(Ljava/util/concurrent/Callable;)I"
+      ],
+      "vmNativeSelect": [
+        "diff/SharedRuntimeLoaders$Payload#read#()I",
+        "diff/SharedRuntimeLoaders$Payload#kind#()Ljava/lang/Class;",
+        "diff/SharedRuntimeLoaders$Payload#roundTrip#(Ljava/util/concurrent/Callable;)I"
+      ],
+      "nativeRuntimeSelect": [
+        "diff/SharedRuntimeLoaders#marker#()I"
+      ],
+      "jvmArgs": [
+        "-Xmx64m",
+        "-XX:+UseSerialGC",
+        "-Xcheck:jni"
+      ],
+      "timeoutSeconds": 180,
+      "allowJvmDiagnostics": [
+        "JDK8_NETWORKINTERFACE_LOCAL_REFS"
+      ]
+    },
+    {
+      "id": "member-resolution",
+      "title": "interface field order, diamond/default/override/Object and descriptor resolution",
+      "main": "diff.MemberResolution",
+      "audit": "R1/R4 JVM symbolic member resolution",
+      "vmSelect": [
+        "diff/MemberResolution#interfaceField#()I",
+        "diff/MemberResolution#superclassField#()I",
+        "diff/MemberResolution#inheritedDefault#()I",
+        "diff/MemberResolution#specific#()I",
+        "diff/MemberResolution#override#()I",
+        "diff/MemberResolution#objectMethod#(Ldiff/MemberResolution$ObjectView;)Ljava/lang/String;",
+        "diff/MemberResolution#overloads#(Ldiff/MemberResolution$Overloads;)Ljava/lang/String;",
+        "diff/MemberResolution#covariant#(Ldiff/MemberResolution$Covariant;)Ljava/lang/Object;"
+      ],
+      "nativeSelect": [
+        "diff/MemberResolution#interfaceField#()I",
+        "diff/MemberResolution#superclassField#()I",
+        "diff/MemberResolution#inheritedDefault#()I",
+        "diff/MemberResolution#specific#()I",
+        "diff/MemberResolution#override#()I",
+        "diff/MemberResolution#objectMethod#(Ldiff/MemberResolution$ObjectView;)Ljava/lang/String;",
+        "diff/MemberResolution#overloads#(Ldiff/MemberResolution$Overloads;)Ljava/lang/String;",
+        "diff/MemberResolution#covariant#(Ldiff/MemberResolution$Covariant;)Ljava/lang/Object;"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "member-linkage",
+      "title": "valid callers with replaced dependencies: linkage errors, wrong kind, access, field descriptor and conflicting defaults",
+      "main": "diff.MemberLinkage",
+      "audit": "R1 resolution and linkage errors",
+      "vmSelect": [
+        "diff/MemberLinkage#missingField#()I",
+        "diff/MemberLinkage#missingMethod#()I",
+        "diff/MemberLinkage#fieldKind#()I",
+        "diff/MemberLinkage#methodKind#()I",
+        "diff/MemberLinkage#fieldAccess#()I",
+        "diff/MemberLinkage#methodAccess#()I",
+        "diff/MemberLinkage#descriptor#()I",
+        "diff/MemberLinkage#conflict#(Ldiff/link/Types$Diamond;)I",
+        "diff/MemberLinkage#abstractTarget#(Ldiff/link/Types$FormerDefault;)I"
+      ],
+      "vmNativeSelect": [
+        "diff/MemberLinkage#missingField#()I",
+        "diff/MemberLinkage#missingMethod#()I",
+        "diff/MemberLinkage#fieldKind#()I",
+        "diff/MemberLinkage#methodKind#()I",
+        "diff/MemberLinkage#fieldAccess#()I",
+        "diff/MemberLinkage#methodAccess#()I",
+        "diff/MemberLinkage#descriptor#()I",
+        "diff/MemberLinkage#conflict#(Ldiff/link/Types$Diamond;)I",
+        "diff/MemberLinkage#abstractTarget#(Ldiff/link/Types$FormerDefault;)I"
+      ],
+      "nativeRuntimeSelect": [
+        "diff/MemberLinkage#marker#()I"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "review-recheck",
+      "title": "unchanged independent R1 R3 R4 counterexample",
+      "main": "review.Semantics",
+      "audit": "AUDIT-P0-P1-RECHECK R1 R3 R4",
+      "vmSelect": [
+        "review/Semantics#interfaceField#()I",
+        "review/Semantics#inheritedDefault#()I",
+        "review/Semantics#classLiteral#()Ljava/lang/String;",
+        "review/Semantics#newOrder#()Ljava/lang/String;"
+      ],
+      "nativeSelect": [
+        "review/Semantics#interfaceField#()I",
+        "review/Semantics#inheritedDefault#()I",
+        "review/Semantics#classLiteral#()Ljava/lang/String;",
+        "review/Semantics#newOrder#()Ljava/lang/String;"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }
