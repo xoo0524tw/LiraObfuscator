@@ -226,9 +226,12 @@ public final class VM {
                         int n = code[base++];
                         Object[] s = (Object[]) cp[i];
                         MethodHandle mh;
-                        if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-                        else { mh = resolveCall(s, n); s[0] = mh; }
-                        int[] pks = (int[]) s[4];
+                        int[] pks;
+                        synchronized (s) {
+                            if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
+                            else { mh = resolveCall(s, n); s[0] = mh; }
+                            pks = (int[]) s[4];
+                        }
                         Object[] args = new Object[n];
                         for (int k = 0; k < n; k++) {
                             int rg = code[base + k];
@@ -517,8 +520,10 @@ public final class VM {
         if (!(c instanceof Object[])) throw new IllegalStateException("bad field constant");
         Object[] s = (Object[]) c;
         MethodHandle mh;
-        if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-        else { mh = resolveField(s, false); s[0] = mh; }
+        synchronized (s) {
+            if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
+            else { mh = resolveField(s, false); s[0] = mh; }
+        }
         return mh.invoke(recv);
     }
 
@@ -527,8 +532,10 @@ public final class VM {
         if (!(c instanceof Object[])) throw new IllegalStateException("bad field constant");
         Object[] s = (Object[]) c;
         MethodHandle mh;
-        if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-        else { mh = resolveField(s, true); s[0] = mh; }
+        synchronized (s) {
+            if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
+            else { mh = resolveField(s, true); s[0] = mh; }
+        }
         mh.invoke(recv, v);
     }
 

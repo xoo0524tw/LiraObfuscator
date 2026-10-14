@@ -324,7 +324,10 @@
       "nativeSelect": [
         "diff/LocalRefs#totalLength#(Ljava/util/List;I)I"
       ],
-      "timeoutSeconds": 180
+      "timeoutSeconds": 180,
+      "allowJvmDiagnostics": [
+        "JDK8_NETWORKINTERFACE_LOCAL_REFS"
+      ]
     },
     {
       "id": "method-handle-call",
@@ -354,6 +357,102 @@
         "native": "SIGNATURE_POLYMORPHIC",
         "vm-native": "SIGNATURE_POLYMORPHIC"
       }
+    },
+    {
+      "id": "reference-roots",
+      "title": "owned JNI handles: borrowed roots, aliases, handler, return, pop, callback, GC, UTF-16",
+      "main": "diff.ReferenceRoots",
+      "audit": "C4/C5 reference lifecycle",
+      "jvmArgs": [
+        "-Xcheck:jni",
+        "-Xmx64m"
+      ],
+      "vmSelect": [
+        "diff/ReferenceRoots#roots#(Ljava/lang/Object;I)Ljava/lang/Object;",
+        "diff/ReferenceRoots#identity#(Ljava/lang/Object;)Ljava/lang/Object;",
+        "diff/ReferenceRoots#callback#(Ldiff/ReferenceRoots$Callback;Ljava/lang/Object;)Ljava/lang/Object;",
+        "diff/ReferenceRoots#text#(Ljava/lang/String;)I"
+      ],
+      "nativeSelect": [
+        "diff/ReferenceRoots#roots#(Ljava/lang/Object;I)Ljava/lang/Object;",
+        "diff/ReferenceRoots#identity#(Ljava/lang/Object;)Ljava/lang/Object;",
+        "diff/ReferenceRoots#callback#(Ldiff/ReferenceRoots$Callback;Ljava/lang/Object;)Ljava/lang/Object;",
+        "diff/ReferenceRoots#text#(Ljava/lang/String;)I"
+      ],
+      "timeoutSeconds": 180,
+      "allowJvmDiagnostics": [
+        "JDK8_NETWORKINTERFACE_LOCAL_REFS"
+      ]
+    },
+    {
+      "id": "exception-fields",
+      "main": "diff.ExceptionFields",
+      "title": "exception ordering, partial side effects, catch types, nested finally, volatile/reference fields",
+      "audit": "C5 semantics",
+      "vmSelect": [
+        "diff/ExceptionFields#side#(I)I",
+        "diff/ExceptionFields#order#()I",
+        "diff/ExceptionFields#nested#(I)I",
+        "diff/ExceptionFields#fields#(Ldiff/ExceptionFields;Ljava/lang/Object;)J"
+      ],
+      "nativeSelect": [
+        "diff/ExceptionFields#side#(I)I",
+        "diff/ExceptionFields#order#()I",
+        "diff/ExceptionFields#nested#(I)I",
+        "diff/ExceptionFields#fields#(Ldiff/ExceptionFields;Ljava/lang/Object;)J"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "isolated-loaders",
+      "main": "diff.IsolatedLoaders",
+      "title": "same binary name in two isolated loaders",
+      "audit": "C5 semantics",
+      "vmSelect": [
+        "diff/IsolatedLoaders$Payload#step#()I"
+      ],
+      "nativeSelect": [
+        "diff/IsolatedLoaders$Payload#step#()I"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "caller-sensitive",
+      "main": "diff.CallerSensitive",
+      "title": "caller identity cannot silently become the VM runtime",
+      "audit": "C5 semantics",
+      "vmSelect": [
+        "diff/CallerSensitive#caller#()Ljava/lang/String;"
+      ],
+      "nativeSelect": [
+        "diff/CallerSensitive#caller#()Ljava/lang/String;"
+      ],
+      "timeoutSeconds": 120,
+      "expect": {
+        "vm": "reject",
+        "native": "reject",
+        "vm-native": "reject"
+      },
+      "rejectCodes": {
+        "vm": "CALLER_SENSITIVE",
+        "native": "CALLER_SENSITIVE",
+        "vm-native": "CALLER_SENSITIVE"
+      }
+    },
+    {
+      "id": "concurrent-callback",
+      "title": "six concurrent workers, volatile fields, first-use caches and native/Java callback reentry",
+      "main": "diff.ConcurrentCallback",
+      "audit": "C5 concurrency/callback",
+      "vmSelect": [
+        "diff/ConcurrentCallback#work#(Ldiff/ConcurrentCallback$Box;Ldiff/ConcurrentCallback$Callback;I)I",
+        "diff/ConcurrentCallback#nested#(I)I"
+      ],
+      "nativeSelect": [
+        "diff/ConcurrentCallback#work#(Ldiff/ConcurrentCallback$Box;Ldiff/ConcurrentCallback$Callback;I)I",
+        "diff/ConcurrentCallback#nested#(I)I"
+      ],
+      "timeoutSeconds": 180
     }
   ]
 }
