@@ -1,0 +1,84 @@
+package net.allenpixel.nativetool;
+
+import net.allenpixel.nativetool.contract.*;
+import net.allenpixel.nativetool.classfile.BytecodeGuard;
+import net.allenpixel.nativetool.classfile.ClassFile;
+import org.objectweb.asm.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** Contract counterexamples, intentionally malformed original bodies, and downgrade attempts. */
+public final class ContractCheck {
+    private static int count;
+    interface Action { void run() throws Exception; }
+    private static void refuses(Action action) throws Exception {
+        try { action.run(); } catch (IllegalArgumentException e) { count++; return; }
+        throw new AssertionError("Invalid contract accepted");
+    }
+    public static void main(String[] args) throws Exception {
+        Path dir = Files.createTempDirectory("facet-contract-");
+        try {
+            for (String json : List.of("{\"a\":1,\"a\":2}", "{\"a\":1,}", "[1,]", "01", "{\"a\":\"\n\"}", "true false", "[", "{", "\"\\uZZZZ\""))
+                refuses(() -> Json.parse(json));
+            String hash = "a".repeat(64), method = "sample/Owner#m#()I";
+            Map<String,Object> region = new LinkedHashMap<>(Map.of("id", "r1", "methods", List.of(method), "minimum", "java-vm", "allowedBackends", List.of("java-vm", "native-vm")));
+            Map<String,Object> root = new LinkedHashMap<>(Map.of("schema", "facet-policy/1", "inputSha256", hash, "profile", "legacy-validation", "regions", List.of(region)));
+            Path policyPath = dir.resolve("policy.json");
+            Action write = () -> Files.writeString(policyPath, Json.write(root));
+            write.run(); Policy policy = Policy.read(policyPath, hash); policy.verify(Map.of(method,"java-vm")); count++;
+            refuses(() -> policy.verify(Map.of()));
+            refuses(() -> policy.verify(Map.of(method,"legacy-native")));
+            refuses(() -> Policy.read(policyPath, "b".repeat(64)));
+            root.put("unknown", true); write.run(); refuses(() -> Policy.read(policyPath, hash)); root.remove("unknown");
+            root.put("schema", "facet-policy/99"); write.run(); refuses(() -> Policy.read(policyPath, hash)); root.put("schema", "facet-policy/1");
+            root.put("regions", List.of(region, region)); write.run(); refuses(() -> Policy.read(policyPath, hash));
+            Map<String,Object> other = new LinkedHashMap<>(region); other.put("id", "r2"); other.put("minimum", "native"); other.put("allowedBackends", List.of("legacy-native"));
+            root.put("regions", List.of(region, other)); write.run(); refuses(() -> Policy.read(policyPath, hash));
+            root.put("regions", List.of(region)); root.put("profile", "critical"); write.run();
+            Policy critical = Policy.read(policyPath, hash); refuses(() -> critical.verify(Map.of(method,"java-vm")));
+            critical.verify(Map.of(method,"native-vm")); count++;
+            for (String identity : List.of("C#m#()Igarbage", "C#*#()V", "C#m#bad", "C#m#(I", "C#m#(V)V", "C#m#()[V", "C#m#()L;")) refuses(() -> Policy.identity(identity));
+            for (String kind : List.of("underflow", "max-stack", "local", "wrong-kind", "bad-branch", "bad-handler")) {
+                byte[] bytes = malformed(kind);
+                ClassFile cf = net.allenpixel.nativetool.classfile.ClassReader.parse(bytes);
+                for (String backend : List.of("vm", "native")) {
+                    try { BytecodeGuard.verify(cf, cf.findMethod("m","()I"), backend); }
+                    catch (CapabilityRejected e) { if (!e.code.equals("INVALID_BYTECODE")) throw e; count++; continue; }
+                    throw new AssertionError("Accepted malformed " + kind + " on " + backend);
+                }
+            }
+            Path profilePath = dir.resolve("profile.json");
+            Map<String,Object> profile = profile(hash);
+            Files.writeString(profilePath, Json.write(profile)); ProtectionProfile.read(profilePath); count++;
+            profile.put("toolsUsed", List.of("undeclared")); Files.writeString(profilePath, Json.write(profile)); refuses(() -> ProtectionProfile.read(profilePath));
+            profile.put("toolsUsed", List.of("javap")); profile.put("holdoutSeeds", List.of(1L, 2L)); Files.writeString(profilePath, Json.write(profile)); refuses(() -> ProtectionProfile.read(profilePath));
+            profile.put("holdoutSeeds", List.of(9L)); Files.writeString(profilePath, Json.write(profile)); refuses(() -> ProtectionProfile.read(profilePath));
+            profile.put("holdoutSeeds", List.of(9L,10L)); profile.put("status", "passed"); Files.writeString(profilePath, Json.write(profile)); refuses(() -> ProtectionProfile.read(profilePath));
+            System.out.println("Contract checks passed: " + count);
+        } finally {
+            try (var paths = Files.walk(dir)) { for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p); }
+        }
+    }
+    private static Map<String,Object> profile(String hash) {
+        Map<String,Object> p = new LinkedHashMap<>();
+        p.put("schema","facet-protection-profile/1"); p.put("id","static-contract-v1"); p.put("version",1L); p.put("policyProfile","legacy-validation");
+        p.put("tools",List.of(Map.of("id","javap","version","17", "sha256",hash,"capabilities",List.of("java-bytecode")))); p.put("toolsUsed",List.of("javap"));
+        p.put("trainingSeeds",List.of(1L,2L,3L,4L,5L,6L,7L,8L)); p.put("holdoutSeeds",List.of(9L,10L));
+        p.put("wallSeconds",600L); p.put("cpuSeconds",600L); p.put("humanMinutes",30L);
+        p.put("oracle",Map.of("id","differential/fixtures.json","sha256",hash,"success","independent-reconstruction-passes-heldout-corpus"));
+        p.put("failureCriteria",List.of("missing-requested-coverage","policy-downgrade","accepted-invalid-input","accepted-tamper","holdout-reconstruction-within-budget","infrastructure-is-inconclusive"));
+        p.put("status","not-evaluated"); return p;
+    }
+    private static byte[] malformed(String kind) {
+        ClassWriter cw = new ClassWriter(0); cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "sample/Owner", null, "java/lang/Object", null);
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC|Opcodes.ACC_STATIC,"m","()I",null,null); mv.visitCode();
+        Label start = new Label(), end = new Label(); mv.visitLabel(start);
+        if (kind.equals("local")) mv.visitVarInsn(Opcodes.ILOAD,10);
+        else if (kind.equals("wrong-kind")) mv.visitInsn(Opcodes.ACONST_NULL);
+        else if (kind.equals("bad-branch")) mv.visitJumpInsn(Opcodes.GOTO,end);
+        else if (!kind.equals("underflow")) mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitInsn(Opcodes.IRETURN); mv.visitLabel(end);
+        if (kind.equals("bad-handler")) mv.visitTryCatchBlock(end,start,end,"java/lang/Exception");
+        mv.visitMaxs(kind.equals("max-stack")?0:1,0); mv.visitEnd(); cw.visitEnd(); return cw.toByteArray();
+    }
+}
