@@ -6,6 +6,7 @@ import net.allenpixel.nativetool.classfile.ClassWriter;
 import net.allenpixel.nativetool.classfile.Cp;
 import net.allenpixel.nativetool.classfile.SignaturePolymorphic;
 import net.allenpixel.nativetool.CapabilityRejected;
+import net.allenpixel.nativetool.classfile.BytecodeGuard;
 import net.allenpixel.nativetool.serialize.Descriptor;
 import net.allenpixel.vmrt.Isa;
 
@@ -41,6 +42,9 @@ public final class VmRewriter {
         public final List<String> skipped = new ArrayList<>();
         public final List<String> candidates = new ArrayList<>();
         public String poolClass;
+        public byte[] poolBytes;
+        public final Map<String,byte[]> stubs = new LinkedHashMap<>();
+        public final Map<String,Integer> codeIds = new LinkedHashMap<>();
     }
 
     private final Set<String> selected;
@@ -71,6 +75,9 @@ public final class VmRewriter {
     private static String descOf(String fqcn) { return "L" + fqcn.replace('.', '/') + ";"; }
 
     public Result run(String inJar, String outJar) throws Exception {
+        try (BytecodeGuard.Scope scope = BytecodeGuard.input(inJar)) { return runVerified(inJar, outJar); }
+    }
+    private Result runVerified(String inJar, String outJar) throws Exception {
         Random rnd = new Random(seed);
         Renamer ren = new Renamer(rnd);
         poolName = ren.pkg + "/" + randIdent(rnd, 4, 10);
@@ -114,6 +121,7 @@ public final class VmRewriter {
                                 System.err.println("  select " + identity + " byList=" + byList + " byAnno=" + byAnno
                                         + " mVeto=" + mVeto + " classAnno=" + classAnno);
                             if (!byList && !byAnno) continue;
+                            BytecodeGuard.verify(cf, m, "vm");
                             String why = eligible(cf, m);
                             if (why != null) {
                                 result.skipped.add(identity + ": " + why);
@@ -173,6 +181,9 @@ public final class VmRewriter {
             for (VmMethod vm : perOwner.get(e.getKey())) {
                 ClassFile.Member target = findMethod(cf, vm);
                 replaceWithStub(cf, target, vm, ren);
+                String identity = vm.owner + "#" + vm.name + "#" + vm.desc;
+                result.stubs.put(identity, target.code.code.clone());
+                result.codeIds.put(identity, vm.codeId);
                 result.methodsVm++;
             }
             addBridges(cf, perOwner.get(e.getKey()));
@@ -180,7 +191,8 @@ public final class VmRewriter {
         }
 
         VmEncoder enc = new VmEncoder(rnd);
-        outEntries.put(poolName + ".class", CodePoolGen.generate(poolName, all, ren, enc, rnd));
+        result.poolBytes = CodePoolGen.generate(poolName, all, ren, enc, rnd);
+        outEntries.put(poolName + ".class", result.poolBytes);
 
         Map<String, byte[]> runtime = runtimeClasses();
         for (Map.Entry<String, byte[]> e : runtime.entrySet()) {

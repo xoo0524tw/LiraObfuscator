@@ -48,6 +48,12 @@ def main():
         (case / "cli.log").write_bytes(result.stdout)
         after = digest(output)
         passed = (result.returncode == 0 and after and after != before) if success else (result.returncode != 0 and before == after)
+        if success and passed:
+            baseline = subprocess.run([java, "-cp", str(src), "diff.SuperRetarget"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            protected = subprocess.run([java, "-cp", str(output), "diff.SuperRetarget"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            (case / "plain-run.log").write_bytes(baseline.stdout)
+            (case / "protected-run.log").write_bytes(protected.stdout)
+            passed = baseline.returncode == protected.returncode == 0 and baseline.stdout == protected.stdout
         cases.append(dict(name=name, passed=bool(passed), command=cmd, exitCode=result.returncode, before=before, after=after))
 
     good = ["diff/SuperRetarget$Bare#warm#()Ljava/lang/String;", "diff/SuperRetarget$Bare#both#()Ljava/lang/String;"]
@@ -64,6 +70,9 @@ def main():
         check("resource-"+suffix, plain, native=good, extra=["--merge", str(out / "missing-resources"), "--targets", "windows-x64"], existing=existing)
         check("vm-success-"+suffix, plain, vm=good, extra=["--vm-seed", "42"], success=True, existing=existing)
         check("native-success-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
+        check("combined-success-"+suffix, plain, vm=good, native=["diff/SuperRetarget$Sub#warm#()Ljava/lang/String;"], extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
+        check("late-report-vm-"+suffix, plain, vm=good, extra=["--report", str(out / "absent-parent" / (suffix+"-vm.json"))], existing=existing)
+        check("late-report-native-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64", "--report", str(out / "absent-parent" / (suffix+"-native.json"))], existing=existing)
     report = dict(toolSha256=digest(tool), cases=cases)
     (out / "report.json").write_text(json.dumps(report, indent=2)+"\n")
     for case in cases:

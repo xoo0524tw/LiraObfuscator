@@ -21,7 +21,9 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
+from classfile_inspect import verify_receipt
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE_ROOT = ROOT / "differential" / "fixtures"
@@ -90,6 +92,30 @@ def normalize(text):
     return text
 
 
+def jni_diagnostics(text, allowed):
+    """Classify complete HotSpot blocks; only explicitly permitted JDK origins are separated."""
+    lines = text.splitlines(keepends=True)
+    keep, events = [], []
+    i = 0
+    while i < len(lines):
+        warning = re.fullmatch(r"WARNING: JNI local refs: (\d+), exceeds capacity: (\d+)\s*", lines[i])
+        if not warning:
+            keep.append(lines[i]); i += 1; continue
+        start = i
+        i += 1
+        while i < len(lines) and (lines[i].startswith("\tat ") or lines[i].startswith("\t- ")):
+            i += 1
+        frames = lines[start+1:i]
+        jdk = bool(frames and frames[0].strip() == "at java.net.NetworkInterface.getAll(Native Method)")
+        code = "JDK8_NETWORKINTERFACE_LOCAL_REFS" if jdk else "APPLICATION_LOCAL_REFS"
+        separate = code in allowed and jdk
+        events.append({"code": code, "localRefs": int(warning[1]), "capacity": int(warning[2]),
+                       "firstFrame": frames[0].strip() if frames else "", "separated": separate})
+        if not separate:
+            keep.extend(lines[start:i])
+    return "".join(keep), events
+
+
 REJECT_RE = re.compile(r"^Exception in thread \"main\" net\.allenpixel\.nativetool\.CapabilityRejected: "
                        r"\[capability-reject\] phase=eligibility backend=(vm|native) "
                        r"code=([A-Z_]+) identity=(\S+) reason=([^\r\n]+)", re.M)
@@ -102,6 +128,15 @@ def expected_rejection(fx, mode, output, identities, artifact):
     if not event or not code or artifact.exists():
         return False
     return event[1] == backend and event[2] == code and event[3] in identities
+
+
+def receipt_rejection(fx, mode, work):
+    receipts = list(work.glob("run-*/capability-report.json"))
+    if len(receipts) != 1: return False
+    report = json.loads(receipts[0].read_text(encoding="utf-8"))
+    return report.get("status") == "rejected" and any(
+        r.get("status") == "rejected" and r.get("reasonCode") == fx.get("rejectCodes", {}).get(mode)
+        for r in report.get("methods", []))
 
 
 def compile_fixture(fx_dir, classes_dir, log):
@@ -189,7 +224,7 @@ def converted_identities(work):
     return {m[0] for m in REPORT_LINE_RE.findall(report.read_text(encoding="utf-8", errors="surrogateescape"))}
 
 
-def coverage(mode, out, identities, work, native_identities=None):
+def coverage(mode, out, identities, work, native_identities=None, artifact=None):
     """Compare the tool's own accounting against what the fixture asked for.
 
     The tool exits 0 and merely logs `[facet-vm] skipped ...` when the lifter rejects a
@@ -200,6 +235,17 @@ def coverage(mode, out, identities, work, native_identities=None):
     skipped = [{"identity": m[0], "reason": m[1]} for m in SKIPPED_RE.findall(out)]
     problems = []
     counts = {}
+    receipts = list(work.glob("run-*/capability-report.json"))
+    if len(receipts) != 1 or artifact is None:
+        problems.append("one machine-readable receipt and artifact required")
+    else:
+        try:
+            if mode in ("vm", "vm-native"):
+                problems.extend(verify_receipt(artifact, receipts[0], "java-vm", identities))
+            if mode == "native" or native_identities:
+                problems.extend(verify_receipt(artifact, receipts[0], "legacy-native", identities if mode == "native" else native_identities))
+        except (ValueError, KeyError, OSError) as error:
+            problems.append("invalid artifact receipt: " + str(error))
 
     if mode in ("vm", "vm-native"):
         m = VM_COUNT_RE.search(out)
@@ -259,6 +305,8 @@ def load_fixtures(only):
     seen = set()
     for entry in data["fixtures"]:
         fid = entry["id"]
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", fid):
+            die("unsafe fixture id: " + str(fid))
         if fid in seen:
             die("duplicate fixture id " + fid)
         seen.add(fid)
@@ -283,7 +331,7 @@ def selection_for(fx, mode):
 
 
 def main():
-    global TOOL_JAR
+    global TOOL_JAR, MANIFEST, FIXTURE_ROOT
     ap = argparse.ArgumentParser()
     ap.add_argument("--modes", default="vm,native",
                     help="comma list of vm, native, vm-native")
@@ -291,9 +339,15 @@ def main():
     ap.add_argument("--out", default="", help="artifact directory (default differential/build/<ts>)")
     ap.add_argument("--vm-seed", type=int, default=20261012)
     ap.add_argument("--runtime-java", default="", help="payload JVM; tool/compiler remain JAVA_HOME")
+    ap.add_argument("--tool-jar", default="", help="exact archived tool for reproducing failures")
+    ap.add_argument("--manifest", default="", help="fixture manifest for reproducer/minimizer")
+    ap.add_argument("--fixture-root", default="", help="source root for reproducer/minimizer")
     ap.add_argument("--keep", action="store_true", help="keep intermediate jars and work dirs")
     ap.add_argument("--report", default="", help="JSON report path (default <out>/report.json)")
     args = ap.parse_args()
+    if args.tool_jar: TOOL_JAR = Path(args.tool_jar).resolve()
+    if args.manifest: MANIFEST = Path(args.manifest).resolve()
+    if args.fixture_root: FIXTURE_ROOT = Path(args.fixture_root).resolve()
 
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     for m in modes:
@@ -327,6 +381,10 @@ def main():
     if sha256(original_tool) != sha256(TOOL_JAR):
         die("tool changed while freezing")
     shutil.copy2(MANIFEST, frozen / "fixtures.json")
+    for script in Path(__file__).parent.glob("*.py"):
+        shutil.copy2(script, frozen / script.name)
+    with zipfile.ZipFile(TOOL_JAR) as tool:
+        build_provenance = json.loads(tool.read("nativetool/build-provenance.json")) if "nativetool/build-provenance.json" in tool.namelist() else {"status": "unavailable"}
     for fx in fixtures:
         dst = frozen / fx["id"]
         shutil.copytree(fx["_dir"], dst)
@@ -416,7 +474,7 @@ def main():
             ok, cerr, cout = convert(mode, plain_jar, variant_jar, work, sel, args.vm_seed,
                                      fx_out / ("%s-convert.log" % mode), marker)
             if ok is True:
-                cov = coverage(mode, cout, identities, work, marker_ids)
+                cov = coverage(mode, cout, identities, work, marker_ids, variant_jar)
                 per_mode[mode] = {"coverage": cov}
                 if expect == "reject":
                     per_mode[mode].update({"status": "convert-rejected", "exitCode": 0,
@@ -437,7 +495,7 @@ def main():
                 code, out, timed_out = run_jar(variant_jar, main_class, fx.get("args", []),
                                                fx.get("jvmArgs", []), rdir, timeout,
                                                fx_out / ("run-%s.log" % mode), runtime_java)
-                got = normalize(out)
+                got, diagnostics = jni_diagnostics(out, fx.get("allowJvmDiagnostics", []))
                 (fx_out / (mode + ".normalized.txt")).write_text(got, encoding="utf-8", errors="surrogateescape")
                 crashed = code is not None and code != 0 and (
                     "SIGSEGV" in out or "EXCEPTION_ACCESS_VIOLATION" in out
@@ -454,6 +512,7 @@ def main():
                 else:
                     status = "mismatch"
                 per_mode[mode].update({"status": status, "exitCode": code,
+                                       "strictOutputMatch": out == pout, "jniDiagnostics": diagnostics,
                                        "plainExitCode": pcode, "timedOut": timed_out})
                 if status != "match":
                     per_mode[mode]["diff"] = unified_diff(oracle, got, mode)
@@ -464,7 +523,7 @@ def main():
                 worst = worse(worst, "timeout")
                 print("  %-9s convert TIMEOUT" % mode, flush=True)
             else:
-                if expect == "reject" and expected_rejection(fx, mode, cout, identities, variant_jar):
+                if expect == "reject" and expected_rejection(fx, mode, cout, identities, variant_jar) and receipt_rejection(fx, mode, work):
                     per_mode[mode] = {"status": "reject", "reason": "rejected as expected: " + str(cerr)}
                     print("  %-9s reject (expected)" % mode, flush=True)
                 else:
@@ -477,9 +536,11 @@ def main():
                         "audit": fx.get("audit", ""), "modes": per_mode,
                         "oracleExitCode": pcode})
         if not args.keep:
-            shutil.rmtree(fx_out / "classes", ignore_errors=True)
-            for mode in modes:
-                shutil.rmtree(fx_out / ("%s-work" % mode), ignore_errors=True)
+            # Keep receipts, compiler logs, generated input, class files and all exact jars.
+            # Only disposable Zig caches are removed, after proving their resolved scope.
+            for cache in list(fx_out.glob("*-work/run-*/*/zig-cache")) + list(fx_out.glob("*-work/run-*/*/.zig-cache")):
+                cache.resolve().relative_to(out_root)
+                shutil.rmtree(cache)
 
     counts = {}
     for r in results:
@@ -493,6 +554,7 @@ def main():
                      "version": compiler_version.strip(), "flags": ["--release", "8", "-encoding", "UTF-8", "-nowarn"]},
         "source": {"head": source_sha.strip(), "status": dirty, "patch": str(frozen / "source.patch"),
                    "note": "run-time source snapshot; tool build provenance is recorded separately"},
+        "toolBuild": build_provenance,
         "toolJar": str(TOOL_JAR),
         "toolJarSha256": sha256(TOOL_JAR),
         "vmSeed": args.vm_seed,
