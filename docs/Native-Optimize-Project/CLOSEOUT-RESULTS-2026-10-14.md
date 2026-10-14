@@ -58,7 +58,7 @@ general 56 點、immediate 10 點的表格及 99.9% CI 見 [general](../../bench
 
 本地原始根為 `.evidence/native-optimize/`，主要 run 為 `final-matrix-51ac0eb-j17`、`final-matrix-51ac0eb-j17-raw`、`final-matrix-51ac0eb-j8`、`seed-20261001…10-*`、`final-output-transactions-51ac0eb`、`product-matrix-51ac0eb`、`product-launch-dll-51ac0eb`、`baseline-general-51ac0eb-20261014`、`baseline-immediate-51ac0eb-20261014`。
 
-外部副本位於 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261014/`。逐來源／副本 SHA-256 與核對結果為該目錄的 `MANIFEST.json`／`VERIFICATION.json`；不把 copy 命令成功當成 hash 驗證。Zig caches 不封存，精確工具、plain／variants、Native DLL、raw data 及失敗反例保留。產品 source.tar 取代龐大的 build tree，generated key-bearing C 不納入公開文字報告。
+外部副本位於 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261014-r2/`。逐來源／副本 SHA-256 與核對結果為該目錄的 `MANIFEST.json`／`VERIFICATION.json`；不把 copy 命令成功當成 hash 驗證。Zig caches 不封存，精確工具、plain／variants、Native DLL、raw data 及失敗反例保留。產品 source.tar 取代龐大的 build tree，generated key-bearing C 不納入公開文字報告。
 
 原 v1 manifest 及 `dac4c1c6b7aa` 的不完整 dirty-source provenance 保留原狀；另有補充說明，不聲稱所有中間 jar 可由單一 checkout 重建。新的全矩陣原 Python log 曾做 Windows LF expansion，原檔不改寫，另保存可逆還原與 manifest；Java 8／17 的 accepted artifacts 均以新 byte writer 再執行，原始輸出完整保存。
 
@@ -69,3 +69,5 @@ general 56 點、immediate 10 點的表格及 99.9% CI 見 [general](../../bench
 3. C9 的視覺／世界／rotation／listener/config 人工驗收，以及受控 Discord 正向與 error 分支。主選單返回不代表整個產品功能已通過。
 
 P1 保持 partial；performance acceptance／protection／promotion 均未通過或未評估。後續先補這些門檻，不提前進 P2、不降低 critical 要求、不建立 last-release-good。
+
+封存第一版 `closeout-20261014` 的 hash 核對全相符；文字掃描標出兩份 mapping 的四行欄位改名記錄，經完整 declaration→identifier 格式核對為 metadata，未含憑證值。該次原報告保留；r2 另列 mappingMetadataMatches，不刪除命中紀錄或放寬一般 credential 掃描。

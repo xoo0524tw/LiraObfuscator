@@ -14,7 +14,7 @@
 - performance evidence：general source `b5f5872`、immediate source `d2f4ea1`，皆乾淨；66 個 Full JMH 結果與 typed／UTF-16／allocation crosscheck。這是新基線交付，不是性能目標達標。見 [general](../../benchmark/results/2026-10-14/general/report.md)、[immediate](../../benchmark/results/2026-10-14/immediate/report.md)。
 - protection：profile-contract passed；runtime protection not-evaluated。last-release-good SHA／artifact 未建立。core function tag 為 `native-opt/p1-core-function-verified-2026-10-14`，只代表上述範圍，不代表 P1 全部完成。
 - 產品：Tenacity `b72f8d6` 隔離快照 fresh Maven Java 8 plain／Facet inputs，VM 6／Native 2 原選取維持。五模式觀察到正常 start／main-menu draw 返回；視覺、世界／rotation、listener/config 與 Discord 正向／error 分支仍 pending。正式輸入與預算見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)。
-- 原 P0／T1／audit 封存保留。新本地證據為 `.evidence/native-optimize/`，外部副本為 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261014/`，逐檔 hash 與核對輸出見 MANIFEST.json／VERIFICATION.json。
+- 原 P0／T1／audit 封存保留。新本地證據為 `.evidence/native-optimize/`，外部副本為 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261014-r2/`，逐檔 hash 與核對輸出見 MANIFEST.json／VERIFICATION.json。
 
 ## 階段表
 

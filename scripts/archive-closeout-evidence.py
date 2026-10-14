@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SUFFIXES = {".jar", ".dll", ".so", ".dylib", ".bin", ".class", ".exe", ".tar", ".zip",
             ".json", ".log", ".txt", ".md", ".csv", ".tsv", ".java", ".py", ".ps1", ".c", ".h", ".patch", ".gradle"}
 SECRET = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|-----BEGIN CERTIFICATE-----|\b(?:api[_-]?key|password)\b[\"']?\s*[:=]\s*[\"']?[^\s\"',}]+", re.I)
+MAPPING_FIELD = re.compile(r"\t\t(?:private|protected|public) (?:(?:static|final|volatile|transient) )*[A-Za-z_$][A-Za-z0-9_.$]*(?:\[\])* (?:apiKey|password)\t=>\t[A-Za-z_$][A-Za-z0-9_$]*")
 
 
 def sha(path):
@@ -61,15 +62,22 @@ def main():
             records.append(dict(source=str(p),path=relative.as_posix(),bytes=p.stat().st_size,sha256=sha(p)))
     archive_script = output/"archive-closeout-evidence.py"; shutil.copy2(Path(__file__),archive_script)
     records.append(dict(source=str(Path(__file__).resolve()),path=archive_script.name,bytes=archive_script.stat().st_size,sha256=sha(archive_script)))
-    skipped = []
+    skipped, mapping_fields = [], []
     for row in records:
         p = output/row["path"]
         if p.suffix not in {".json", ".log", ".md", ".txt"}: continue
         if p.stat().st_size >= 8*1024*1024: skipped.append(row["path"]); continue
-        if SECRET.search(p.read_text(encoding="utf-8-sig", errors="replace")): hits.append(row["path"])
+        for number, line in enumerate(p.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
+            if not SECRET.search(line): continue
+            # A complete Facet member declaration followed by a renamed Java identifier is
+            # mapping metadata, not an assigned credential. Keep every classification visible.
+            if p.name == "mapping.txt" and MAPPING_FIELD.fullmatch(line):
+                mapping_fields.append(dict(path=row["path"], line=number, sha256=row["sha256"],
+                                           classification="field declaration -> renamed identifier; no assigned value"))
+            elif row["path"] not in hits: hits.append(row["path"])
     git = subprocess.run(["git","rev-parse","HEAD"],cwd=ROOT,stdout=subprocess.PIPE,check=True).stdout.decode().strip()
-    manifest = dict(schema="native-opt-closeout-archive/3", sourceHead=git, sourceRoot=str(source), files=records,
-                    secretPatternHits=hits, secretScanSkippedLargeFiles=skipped, omitted=["Zig caches", "product source build tree (source.tar retained)", "product generated jnic_data.c", "sanitized game data except logs/crash reports"],
+    manifest = dict(schema="native-opt-closeout-archive/4", sourceHead=git, sourceRoot=str(source), files=records,
+                    secretPatternHits=hits, mappingMetadataMatches=mapping_fields, secretScanSkippedLargeFiles=skipped, omitted=["Zig caches", "product source build tree (source.tar retained)", "product generated jnic_data.c", "sanitized game data except logs/crash reports"],
                     historicalLimitations=["Original archive v1 is retained, not rewritten.", "Historical dac4c1c6b7aa and dirty development jars do not imply a reconstructible single source checkout; exact saved tool jars take precedence.", "Canonical measurement tool fc36978f and current tool ab2adc65 differ only in build provenance; see tool-logical-equivalence.json."])
     (output/"MANIFEST.json").write_text(json.dumps(manifest,indent=2)+"\n",encoding="utf-8")
     # Verify both ends once more after the complete copy, rather than trusting copy return codes.
@@ -77,7 +85,8 @@ def main():
         if sha(Path(row["source"])) != row["sha256"] or sha(output/row["path"]) != row["sha256"]:
             raise RuntimeError("final archive verification failed: "+row["path"])
     result = dict(archive=str(output), files=len(records), bytes=sum(r["bytes"] for r in records),
-                  sourceAndCopyHashMismatches=0, secretPatternHits=hits, secretScanSkippedLargeFiles=skipped, manifestSha256=sha(output/"MANIFEST.json"))
+                  sourceAndCopyHashMismatches=0, secretPatternHits=hits, mappingMetadataMatches=mapping_fields,
+                  secretScanSkippedLargeFiles=skipped, manifestSha256=sha(output/"MANIFEST.json"))
     (output/"VERIFICATION.json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
     print(json.dumps(result))
     return 0 if not hits else 1
