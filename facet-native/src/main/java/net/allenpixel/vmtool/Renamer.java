@@ -24,13 +24,15 @@ public final class Renamer {
             p.append(randIdent(rnd, 2, 6, true));
         }
         pkg = p.toString();
-        for (String cls : new String[]{"Isa", "Pool", "Frame", "VM"}) {
+        for (String cls : new String[]{"Isa", "Pool", "Frame", "VM", "Context"}) {
             map.put("net/allenpixel/vmrt/" + cls, pkg + "/" + randIdent(rnd, 3, 8, false));
         }
     }
 
     public String name(String internal) {
         String n = map.get(internal);
+        if (n == null) for (Map.Entry<String, String> e : map.entrySet())
+            if (internal.startsWith(e.getKey() + "$")) return e.getValue() + internal.substring(e.getKey().length());
         return n != null ? n : internal;
     }
 

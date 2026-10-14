@@ -4,7 +4,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Array;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
@@ -20,34 +19,32 @@ import java.util.concurrent.locks.ReentrantLock;
  * path. Program opcodes are permuted per build and mapped through {@code rmap} at fetch.
  */
 public final class VM {
-    private static Pool pool;
-    private static int xkey;          // opcode word XOR key (per build)
-    private static int tick;          // integrity probe counter
-    private static final Map<String, Class<?>> CLASSES =
-            Collections.synchronizedMap(new HashMap<String, Class<?>>());
+    private static int tick;
+    private static final ClassValue<java.util.concurrent.atomic.AtomicReference<Context>> CONTEXTS =
+            new ClassValue<java.util.concurrent.atomic.AtomicReference<Context>>() {
+                protected java.util.concurrent.atomic.AtomicReference<Context> computeValue(Class<?> type) {
+                    return new java.util.concurrent.atomic.AtomicReference<Context>();
+                }
+            };
     private static final Map<Object, ReentrantLock> MONITORS =
             Collections.synchronizedMap(new WeakHashMap<Object, ReentrantLock>());
     private static volatile Object unsafeAlloc;
 
     private VM() {}
 
-    public static void install(Pool p, int key) {
-        pool = p;
-        xkey = key;
-    }
-
-    public static void run(int codeId, Frame f) {
-        Pool p = pool;
-        if (p == null) throw new IllegalStateException("facet-vm not installed");
+    public static void run(int codeId, Frame f, Pool p, MethodHandles.Lookup lookup) {
+        java.util.concurrent.atomic.AtomicReference<Context> slot = CONTEXTS.get(lookup.lookupClass());
+        Context ctx = slot.get();
+        if (ctx == null) { slot.compareAndSet(null, new Context(lookup)); ctx = slot.get(); }
         int[] code = p.code(codeId);
-        Object[] cp = p.consts(codeId);
+        Object[] cp = ctx.constants(p, codeId);
         int[] pcs = p.pcMap(codeId);
         if ((tick++ & 0x3F) == 0 && Isa.streamSum(code) != p.checksum(codeId))
             throw new IllegalStateException("vm integrity check failed");
         boolean debug = Boolean.getBoolean("fvm.debug");
         long[] w = f.w;
         Object[] r = f.r;
-        int xk = xkey;
+        int xk = p.opcodeKey();
         int vpc = 0;
         int cur = 0;
         while (!f.returned) {
@@ -68,7 +65,7 @@ public final class VM {
                         if (i < 0) { r[d] = null; break; }
                         Object c = cp[i];
                         if (c instanceof char[]) { c = decrypt(new String((char[]) c), p.key(codeId), i); cp[i] = c; }
-                        else if (c instanceof String[]) { c = classFor(((String[]) c)[0]); cp[i] = c; }
+                        else if (c instanceof String[]) { c = classFor(ctx, ((String[]) c)[0]); cp[i] = c; }
                         r[d] = c;
                         break;
                     }
@@ -198,26 +195,26 @@ public final class VM {
                         vpc = res;
                         break;
                     }
-                    case Isa.GETF_I: { Object v = fieldGet(cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = unbox(v); vpc += 4; break; }
-                    case Isa.GETF_J: { Object v = fieldGet(cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = ((Number) v).longValue(); vpc += 4; break; }
-                    case Isa.GETF_F: { Object v = fieldGet(cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = (long) Float.floatToRawIntBits(((Float) v).floatValue()); vpc += 4; break; }
-                    case Isa.GETF_D: { Object v = fieldGet(cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = Double.doubleToRawLongBits(((Double) v).doubleValue()); vpc += 4; break; }
-                    case Isa.GETF_A: { r[code[vpc + 2]] = fieldGet(cp, code[vpc + 1], r[code[vpc + 3]]); vpc += 4; break; }
-                    case Isa.PUTF_I: fieldPut(cp, code[vpc + 1], r[code[vpc + 3]], boxPrim(w[code[vpc + 2]], fieldKind(cp, code[vpc + 1]))); vpc += 4; break;
-                    case Isa.PUTF_J: fieldPut(cp, code[vpc + 1], r[code[vpc + 3]], (Object) Long.valueOf(w[code[vpc + 2]])); vpc += 4; break;
-                    case Isa.PUTF_F: fieldPut(cp, code[vpc + 1], r[code[vpc + 3]], (Object) Float.valueOf(Float.intBitsToFloat((int) w[code[vpc + 2]]))); vpc += 4; break;
-                    case Isa.PUTF_D: fieldPut(cp, code[vpc + 1], r[code[vpc + 3]], (Object) Double.valueOf(Double.longBitsToDouble(w[code[vpc + 2]]))); vpc += 4; break;
-                    case Isa.PUTF_A: fieldPut(cp, code[vpc + 1], r[code[vpc + 3]], r[code[vpc + 2]]); vpc += 4; break;
-                    case Isa.GETS_I: { Object v = fieldGet(cp, code[vpc + 1], null); w[code[vpc + 2]] = unbox(v); vpc += 3; break; }
-                    case Isa.GETS_J: { Object v = fieldGet(cp, code[vpc + 1], null); w[code[vpc + 2]] = ((Number) v).longValue(); vpc += 3; break; }
-                    case Isa.GETS_F: { Object v = fieldGet(cp, code[vpc + 1], null); w[code[vpc + 2]] = (long) Float.floatToRawIntBits(((Float) v).floatValue()); vpc += 3; break; }
-                    case Isa.GETS_D: { Object v = fieldGet(cp, code[vpc + 1], null); w[code[vpc + 2]] = Double.doubleToRawLongBits(((Double) v).doubleValue()); vpc += 3; break; }
-                    case Isa.GETS_A: { r[code[vpc + 2]] = fieldGet(cp, code[vpc + 1], null); vpc += 3; break; }
-                    case Isa.PUTS_I: fieldPut(cp, code[vpc + 1], null, boxPrim(w[code[vpc + 2]], fieldKind(cp, code[vpc + 1]))); vpc += 3; break;
-                    case Isa.PUTS_J: fieldPut(cp, code[vpc + 1], null, (Object) Long.valueOf(w[code[vpc + 2]])); vpc += 3; break;
-                    case Isa.PUTS_F: fieldPut(cp, code[vpc + 1], null, (Object) Float.valueOf(Float.intBitsToFloat((int) w[code[vpc + 2]]))); vpc += 3; break;
-                    case Isa.PUTS_D: fieldPut(cp, code[vpc + 1], null, (Object) Double.valueOf(Double.longBitsToDouble(w[code[vpc + 2]]))); vpc += 3; break;
-                    case Isa.PUTS_A: fieldPut(cp, code[vpc + 1], null, r[code[vpc + 2]]); vpc += 3; break;
+                    case Isa.GETF_I: { Object v = fieldGet(ctx, cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = unbox(v); vpc += 4; break; }
+                    case Isa.GETF_J: { Object v = fieldGet(ctx, cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = ((Number) v).longValue(); vpc += 4; break; }
+                    case Isa.GETF_F: { Object v = fieldGet(ctx, cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = (long) Float.floatToRawIntBits(((Float) v).floatValue()); vpc += 4; break; }
+                    case Isa.GETF_D: { Object v = fieldGet(ctx, cp, code[vpc + 1], r[code[vpc + 3]]); w[code[vpc + 2]] = Double.doubleToRawLongBits(((Double) v).doubleValue()); vpc += 4; break; }
+                    case Isa.GETF_A: { r[code[vpc + 2]] = fieldGet(ctx, cp, code[vpc + 1], r[code[vpc + 3]]); vpc += 4; break; }
+                    case Isa.PUTF_I: fieldPut(ctx, cp, code[vpc + 1], r[code[vpc + 3]], boxPrim(w[code[vpc + 2]], fieldKind(cp, code[vpc + 1]))); vpc += 4; break;
+                    case Isa.PUTF_J: fieldPut(ctx, cp, code[vpc + 1], r[code[vpc + 3]], (Object) Long.valueOf(w[code[vpc + 2]])); vpc += 4; break;
+                    case Isa.PUTF_F: fieldPut(ctx, cp, code[vpc + 1], r[code[vpc + 3]], (Object) Float.valueOf(Float.intBitsToFloat((int) w[code[vpc + 2]]))); vpc += 4; break;
+                    case Isa.PUTF_D: fieldPut(ctx, cp, code[vpc + 1], r[code[vpc + 3]], (Object) Double.valueOf(Double.longBitsToDouble(w[code[vpc + 2]]))); vpc += 4; break;
+                    case Isa.PUTF_A: fieldPut(ctx, cp, code[vpc + 1], r[code[vpc + 3]], r[code[vpc + 2]]); vpc += 4; break;
+                    case Isa.GETS_I: { Object v = fieldGet(ctx, cp, code[vpc + 1], null); w[code[vpc + 2]] = unbox(v); vpc += 3; break; }
+                    case Isa.GETS_J: { Object v = fieldGet(ctx, cp, code[vpc + 1], null); w[code[vpc + 2]] = ((Number) v).longValue(); vpc += 3; break; }
+                    case Isa.GETS_F: { Object v = fieldGet(ctx, cp, code[vpc + 1], null); w[code[vpc + 2]] = (long) Float.floatToRawIntBits(((Float) v).floatValue()); vpc += 3; break; }
+                    case Isa.GETS_D: { Object v = fieldGet(ctx, cp, code[vpc + 1], null); w[code[vpc + 2]] = Double.doubleToRawLongBits(((Double) v).doubleValue()); vpc += 3; break; }
+                    case Isa.GETS_A: { r[code[vpc + 2]] = fieldGet(ctx, cp, code[vpc + 1], null); vpc += 3; break; }
+                    case Isa.PUTS_I: fieldPut(ctx, cp, code[vpc + 1], null, boxPrim(w[code[vpc + 2]], fieldKind(cp, code[vpc + 1]))); vpc += 3; break;
+                    case Isa.PUTS_J: fieldPut(ctx, cp, code[vpc + 1], null, (Object) Long.valueOf(w[code[vpc + 2]])); vpc += 3; break;
+                    case Isa.PUTS_F: fieldPut(ctx, cp, code[vpc + 1], null, (Object) Float.valueOf(Float.intBitsToFloat((int) w[code[vpc + 2]]))); vpc += 3; break;
+                    case Isa.PUTS_D: fieldPut(ctx, cp, code[vpc + 1], null, (Object) Double.valueOf(Double.longBitsToDouble(w[code[vpc + 2]]))); vpc += 3; break;
+                    case Isa.PUTS_A: fieldPut(ctx, cp, code[vpc + 1], null, r[code[vpc + 2]]); vpc += 3; break;
                     case Isa.INVOKE_V: case Isa.INVOKE_A: case Isa.INVOKE_W: {
                         int base = vpc + 1;
                         int ukind = op == Isa.INVOKE_W ? code[base++] : 0;
@@ -229,7 +226,7 @@ public final class VM {
                         int[] pks;
                         synchronized (s) {
                             if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-                            else { mh = resolveCall(s, n); s[0] = mh; }
+                            else { mh = resolveCall(ctx, s, n); s[0] = mh; }
                             pks = (int[]) s[4];
                         }
                         Object[] args = new Object[n];
@@ -275,7 +272,7 @@ public final class VM {
                     case Isa.APUT_D: ((double[]) r[code[vpc + 1]])[(int) w[code[vpc + 2]]] = Double.longBitsToDouble(w[code[vpc + 3]]); vpc += 4; break;
                     case Isa.APUT_A: ((Object[]) r[code[vpc + 1]])[(int) w[code[vpc + 2]]] = r[code[vpc + 3]]; vpc += 4; break;
                     case Isa.ALEN: w[code[vpc + 1]] = (long) Array.getLength(r[code[vpc + 2]]); vpc += 3; break;
-                    case Isa.NEWARR: r[code[vpc + 1]] = Array.newInstance(classAt(cp, code[vpc + 3]), (int) w[code[vpc + 2]]); vpc += 4; break;
+                    case Isa.NEWARR: r[code[vpc + 1]] = Array.newInstance(classAt(ctx, cp, code[vpc + 3]), (int) w[code[vpc + 2]]); vpc += 4; break;
                     case Isa.MULTINEWARR: {
                         int base = vpc + 3;
                         int d = code[vpc + 1], i = code[vpc + 2], nd = code[base];
@@ -285,14 +282,14 @@ public final class VM {
                         // the component type. multianewarray allocates only the leading nd
                         // dimensions, so nd can be less than the array's total dimensionality;
                         // stripping exactly nd levels is correct in both cases.
-                        Class<?> comp = classAt(cp, i);
+                        Class<?> comp = classAt(ctx, cp, i);
                         for (int k = 0; k < nd; k++) comp = comp.getComponentType();
                         r[d] = Array.newInstance(comp, dims);
                         vpc = base + 1 + nd;
                         break;
                     }
                     case Isa.NEW: {
-                        r[code[vpc + 1]] = allocate(classAt(cp, code[vpc + 2]));
+                        r[code[vpc + 1]] = allocate(classAt(ctx, cp, code[vpc + 2]));
                         vpc += 3;
                         break;
                     }
@@ -301,12 +298,12 @@ public final class VM {
                         int cpi = code[vpc + 2];   // read the operand BEFORE advancing vpc
                         vpc += 3;
                         if (o != null) {
-                            Class<?> k = classAt(cp, cpi);
+                            Class<?> k = classAt(ctx, cp, cpi);
                             if (!k.isInstance(o)) throw new ClassCastException(o.getClass().getName());
                         }
                         break;
                     }
-                    case Isa.INSTANCEOF: w[code[vpc + 1]] = classAt(cp, code[vpc + 3]).isInstance(r[code[vpc + 2]]) ? 1L : 0L; vpc += 4; break;
+                    case Isa.INSTANCEOF: w[code[vpc + 1]] = classAt(ctx, cp, code[vpc + 3]).isInstance(r[code[vpc + 2]]) ? 1L : 0L; vpc += 4; break;
                     case Isa.MENTER: {
                         ReentrantLock l;
                         synchronized (MONITORS) {
@@ -343,10 +340,10 @@ public final class VM {
                 }
             } catch (Throwable t) {
                 if (f.returned) break;
-                Pool pp = pool;
+                Pool pp = p;
                 int[] handlers = pp.handlers(codeId);
                 int excReg = pp.excReg(codeId);
-                int h = handlers.length > 0 ? findHandler(handlers, pcs[cur], t, cp) : -1;
+                int h = handlers.length > 0 ? findHandler(ctx, handlers, pcs[cur], t, cp) : -1;
                 if (h < 0) { drain(f); rethrow(t); }
                 r[excReg] = t;
                 vpc = h;
@@ -354,17 +351,18 @@ public final class VM {
         }
     }
 
-    private static Class<?> classAt(Object[] cp, int i) {
+    private static Class<?> classAt(Context ctx, Object[] cp, int i) {
         Object c = cp[i];
         if (c instanceof Class) return (Class<?>) c;
-        if (c instanceof String[]) { Class<?> k = classFor(((String[]) c)[0]); cp[i] = k; return k; }
+        if (c instanceof String[]) { Class<?> k = classFor(ctx, ((String[]) c)[0]); cp[i] = k; return k; }
         throw new IllegalStateException("bad class constant at cp[" + i + "]: "
                 + (c == null ? "null" : c.getClass().getName() + " " + c));
     }
 
-    static Class<?> classFor(String desc) {
+    static Class<?> classFor(Context ctx, String desc) {
         String dotted = desc.replace('/', '.');
-        Class<?> k = CLASSES.get(dotted);
+        Class<?> k;
+        synchronized (ctx.classes) { k = ctx.classes.get(dotted); }
         if (k != null) return k;
         if (dotted.length() == 1) {
             switch (dotted.charAt(0)) {
@@ -381,14 +379,14 @@ public final class VM {
             }
         } else {
             try {
-                k = Class.forName(dotted, false, VM.class.getClassLoader());
+                k = Class.forName(dotted, false, ctx.lookup.lookupClass().getClassLoader());
             } catch (ClassNotFoundException e) {
                 NoClassDefFoundError err = new NoClassDefFoundError(dotted);
                 err.initCause(e);
                 throw err;
             }
         }
-        CLASSES.put(dotted, k);
+        synchronized (ctx.classes) { ctx.classes.put(dotted, k); }
         return k;
     }
 
@@ -399,7 +397,7 @@ public final class VM {
         return new String(out);
     }
 
-    private static int findHandler(int[] h, int origPc, Throwable t, Object[] cp) {
+    private static int findHandler(Context ctx, int[] h, int origPc, Throwable t, Object[] cp) {
         for (int i = 0; i + 3 < h.length; i += 4) {
             if (origPc >= h[i] && origPc < h[i + 1]) {
                 int ci = h[i + 3];
@@ -407,7 +405,7 @@ public final class VM {
                 Object c = cp[ci];
                 Class<?> k;
                 if (c instanceof Class) k = (Class<?>) c;
-                else if (c instanceof String[]) { k = classFor(((String[]) c)[0]); cp[ci] = k; }
+                else if (c instanceof String[]) { k = classFor(ctx, ((String[]) c)[0]); cp[ci] = k; }
                 else throw new IllegalStateException("bad catch type");
                 if (k.isInstance(t)) return h[i + 2];
             }
@@ -434,107 +432,102 @@ public final class VM {
 
     private static <T extends Throwable> void throwIt(Throwable t) throws T { throw (T) t; }
 
-    /** spec: {Integer kind | MethodHandle, owner, name, desc, int[] paramKinds}. */
-    private static MethodHandle resolveCall(Object[] spec, int n) {
+    /** Resolve in the original caller's Lookup. The JVM performs recursive interface
+     * resolution, maximally-specific default selection, access checks and dispatch. */
+    private static MethodHandle resolveCall(Context ctx, Object[] spec, int n) {
+        Class<?> owner = classFor(ctx, (String) spec[1]);
+        String name = (String) spec[2], desc = (String) spec[3];
+        int kind = ((Integer) spec[0]).intValue();
+        MethodType type = MethodType.fromMethodDescriptorString(desc, ctx.lookup.lookupClass().getClassLoader());
         try {
-            Class<?> owner = classFor((String) spec[1]);
-            String name = (String) spec[2], desc = (String) spec[3];
+            if (kind == Isa.CALL_ITF && !owner.isInterface())
+                throw new IncompatibleClassChangeError(owner.getName() + " is not an interface");
+            if (kind == Isa.CALL_VIRTUAL && owner.isInterface())
+                throw new IncompatibleClassChangeError(owner.getName() + " is not a class");
             MethodHandle mh;
-            if (((Integer) spec[0]).intValue() == Isa.CALL_NEW) {
-                Constructor<?> ctor = owner.getDeclaredConstructor(paramClasses(desc));
-                ctor.setAccessible(true);
-                mh = MethodHandles.lookup().unreflectConstructor(ctor);
-            } else {
-                Method m = findMethod(owner, name, desc);
-                m.setAccessible(true);
-                mh = MethodHandles.lookup().unreflect(m);
-            }
-            int kind = ((Integer) spec[0]).intValue();
+            if (kind == Isa.CALL_NEW) mh = ctx.lookup.findConstructor(owner, type);
+            else if (kind == Isa.CALL_STATIC) mh = ctx.lookup.findStatic(owner, name, type);
+            else if (kind == Isa.CALL_PRIVATE || kind == Isa.CALL_SUPER)
+                mh = ctx.lookup.findSpecial(owner, name, type, ctx.lookup.lookupClass());
+            else mh = ctx.lookup.findVirtual(owner, name, type);
             int[] pks = paramKinds(desc);
             if (kind != Isa.CALL_NEW && kind != Isa.CALL_STATIC) {
-                // instance calls carry the receiver as args[0] — pad the kind table so
-                // pks[k] always describes args[k] (wide params box with the right type)
-                int[] with = new int[pks.length + 1];
-                with[0] = 9;
-                System.arraycopy(pks, 0, with, 1, pks.length);
-                pks = with;
+                int[] with = new int[pks.length + 1]; with[0] = 9;
+                System.arraycopy(pks, 0, with, 1, pks.length); pks = with;
             }
             spec[4] = pks;
             return mh.asSpreader(Object[].class, n).asType(MethodType.methodType(Object.class, Object[].class));
-        } catch (Throwable t) {
-            rethrow(t);
-            return null;
-        }
-    }
-
-    private static Method findMethod(Class<?> owner, String name, String desc) {
-        for (Class<?> k = owner; k != null; k = k.getSuperclass()) {
-            Method m = search(k.getDeclaredMethods(), name, desc);
-            if (m != null) return m;
-        }
-        for (Class<?> k = owner; k != null; k = k.getSuperclass()) {
-            for (Class<?> ifc : k.getInterfaces()) {
-                Method m = search(ifc.getDeclaredMethods(), name, desc);
-                if (m != null) return m;
+        } catch (NoSuchMethodException e) {
+            NoSuchMethodError error = new NoSuchMethodError(owner.getName() + '.' + name + desc);
+            error.initCause(e); throw error;
+        } catch (IllegalAccessException e) {
+            // Lookup uses a checked access exception for an opcode's static/instance
+            // mismatch too. If the accessible opposite-kind member resolves, report ICCE.
+            if (kind == Isa.CALL_STATIC || kind == Isa.CALL_VIRTUAL || kind == Isa.CALL_ITF) {
+                boolean opposite = false;
+                try {
+                    if (kind == Isa.CALL_STATIC) ctx.lookup.findVirtual(owner, name, type);
+                    else ctx.lookup.findStatic(owner, name, type);
+                    opposite = true;
+                } catch (ReflectiveOperationException ignored) { }
+                if (opposite) throw new IncompatibleClassChangeError(owner.getName() + '.' + name + desc);
             }
+            IllegalAccessError error = new IllegalAccessError(e.getMessage()); error.initCause(e); throw error;
         }
-        throw new NoSuchMethodError(owner.getName() + '.' + name + desc);
     }
 
-    private static Method search(Method[] all, String name, String desc) {
-        for (Method m : all) {
-            if (m.getName().equals(name)
-                    && MethodType.methodType(m.getReturnType(), m.getParameterTypes()).toMethodDescriptorString().equals(desc)) return m;
-        }
-        return null;
-    }
-
-    /** spec: {Integer kind | MethodHandle, owner, name, desc}. Static accessors take a
-     *  dropped leading null receiver so both variants share the (Object[,Object]) shape. */
-    private static MethodHandle resolveField(Object[] spec, boolean put) {
+    /** Field lookup uses name AND descriptor, with the JVM's interface-before-superclass
+     * order. Static handles initialize the actual declaring class/interface on invocation. */
+    private static MethodHandle resolveField(Context ctx, Object[] spec, boolean put) {
+        Class<?> owner = classFor(ctx, (String) spec[1]);
+        String name = (String) spec[2], desc = (String) spec[3];
+        int kind = ((Integer) spec[0]).intValue();
+        boolean stat = kind == Isa.SFLD_GET || kind == Isa.SFLD_PUT;
+        Class<?> type = MethodType.fromMethodDescriptorString("()" + desc,
+                ctx.lookup.lookupClass().getClassLoader()).returnType();
         try {
-            Class<?> owner = classFor((String) spec[1]);
-            String name = (String) spec[2];
-            Field fld = null;
-            for (Class<?> k = owner; k != null && fld == null; k = k.getSuperclass()) {
-                try { fld = k.getDeclaredField(name); } catch (NoSuchFieldException ignored) { }
-            }
-            if (fld == null) throw new NoSuchFieldError(owner.getName() + '.' + name);
-            fld.setAccessible(true);
-            MethodHandles.Lookup lk = MethodHandles.lookup();
-            MethodHandle mh = put ? lk.unreflectSetter(fld) : lk.unreflectGetter(fld);
-            int kind = ((Integer) spec[0]).intValue();
-            boolean stat = kind == Isa.SFLD_GET || kind == Isa.SFLD_PUT;
+            MethodHandle mh = stat
+                    ? (put ? ctx.lookup.findStaticSetter(owner, name, type) : ctx.lookup.findStaticGetter(owner, name, type))
+                    : (put ? ctx.lookup.findSetter(owner, name, type) : ctx.lookup.findGetter(owner, name, type));
             if (stat) mh = MethodHandles.dropArguments(mh, 0, Object.class);
             return put
                     ? mh.asType(MethodType.methodType(void.class, Object.class, Object.class))
                     : mh.asType(MethodType.methodType(Object.class, Object.class));
-        } catch (Throwable t) {
-            rethrow(t);
-            return null;
+        } catch (NoSuchFieldException e) {
+            NoSuchFieldError error = new NoSuchFieldError(owner.getName() + '.' + name + ':' + desc);
+            error.initCause(e); throw error;
+        } catch (IllegalAccessException e) {
+            boolean opposite = false;
+            try {
+                if (stat) ctx.lookup.findGetter(owner, name, type);
+                else ctx.lookup.findStaticGetter(owner, name, type);
+                opposite = true;
+            } catch (ReflectiveOperationException ignored) { }
+            if (opposite) throw new IncompatibleClassChangeError(owner.getName() + '.' + name + ':' + desc);
+            IllegalAccessError error = new IllegalAccessError(e.getMessage()); error.initCause(e); throw error;
         }
     }
 
-    private static Object fieldGet(Object[] cp, int i, Object recv) throws Throwable {
+    private static Object fieldGet(Context ctx, Object[] cp, int i, Object recv) throws Throwable {
         Object c = cp[i];
         if (!(c instanceof Object[])) throw new IllegalStateException("bad field constant");
         Object[] s = (Object[]) c;
         MethodHandle mh;
         synchronized (s) {
             if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-            else { mh = resolveField(s, false); s[0] = mh; }
+            else { mh = resolveField(ctx, s, false); s[0] = mh; }
         }
         return mh.invoke(recv);
     }
 
-    private static void fieldPut(Object[] cp, int i, Object recv, Object v) throws Throwable {
+    private static void fieldPut(Context ctx, Object[] cp, int i, Object recv, Object v) throws Throwable {
         Object c = cp[i];
         if (!(c instanceof Object[])) throw new IllegalStateException("bad field constant");
         Object[] s = (Object[]) c;
         MethodHandle mh;
         synchronized (s) {
             if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-            else { mh = resolveField(s, true); s[0] = mh; }
+            else { mh = resolveField(ctx, s, true); s[0] = mh; }
         }
         mh.invoke(recv, v);
     }
@@ -588,7 +581,7 @@ public final class VM {
         }
     }
 
-    private static Class<?>[] paramClasses(String desc) {
+    private static Class<?>[] paramClasses(Context ctx, String desc) {
         java.util.List<Class<?>> out = new java.util.ArrayList<>();
         int i = 1;
         while (desc.charAt(i) != ')') {
@@ -610,7 +603,7 @@ public final class VM {
                 end = i;
                 name = desc.substring(i, end + 1);
             }
-            out.add(classFor(name));
+            out.add(classFor(ctx, name));
             i = end + 1;
         }
         return out.toArray(new Class<?>[0]);

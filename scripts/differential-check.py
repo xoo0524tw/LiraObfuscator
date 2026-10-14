@@ -156,6 +156,17 @@ def compile_fixture(fx_dir, classes_dir, log):
     write_output(log, out)
     if code != 0:
         return False, "javac exited %s (see %s)" % (code, log.name)
+    # Compile callers against one API, then replace only runtime dependencies. This
+    # produces valid JVM linkage negatives without corrupting caller bytecode.
+    runtime_sources = sorted((fx_dir / "runtime-src").rglob("*.java"))
+    if runtime_sources:
+        cmd = [str(javac_exe()), "-encoding", "UTF-8", "--release", "8", "-nowarn",
+               "-cp", str(classes_dir), "-d", str(classes_dir)] + [str(s) for s in runtime_sources]
+        code, out, timed_out = run(cmd, fx_dir, 300)
+        runtime_log = log.with_name(log.stem + "-runtime" + log.suffix)
+        write_output(runtime_log, out)
+        if code != 0 or timed_out:
+            return False, "runtime dependency javac failed (see %s)" % runtime_log.name
     return True, None
 
 
@@ -333,6 +344,8 @@ def load_fixtures(only):
 def selection_for(fx, mode):
     if mode == "vm":
         return fx.get("vmSelect")
+    if mode == "vm-native" and "vmNativeSelect" in fx:
+        return fx["vmNativeSelect"]
     return fx.get("nativeSelect")
 
 

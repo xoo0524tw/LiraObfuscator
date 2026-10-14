@@ -37,8 +37,6 @@ public final class CodePoolGen {
         String vmName = ren.name("net/allenpixel/vmrt/VM");
         int unpack = cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8(ren.name("net/allenpixel/vmrt/Isa"))),
                 cf.addUtf8("unpack"), cf.addUtf8("([Ljava/lang/String;II)[I"));
-        int install = cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8(vmName)),
-                cf.addUtf8("install"), cf.addUtf8("(L" + ren.name("net/allenpixel/vmrt/Pool") + ";I)V"));
 
         int n = methods.size();
 
@@ -72,11 +70,6 @@ public final class CodePoolGen {
             cl.invokestatic(cf.addMemberRef(Cp.METHODREF, cf.thisClass,
                     cf.addUtf8("init" + k++), cf.addUtf8("()V")));
         }
-        cl.pushInt(enc.xorKey());
-        cl.getstatic(cf.addMemberRef(Cp.FIELDREF, cf.thisClass,
-                cf.addUtf8("INSTANCE"), cf.addUtf8(selfDesc)));
-        cl.op(0x5F);                                   // swap: (instance, key)
-        cl.invokestatic(install);
         cl.op(Asm.VRETURN);
         addMethod(cf, "<clinit>", "()V", ClassFile.ACC_STATIC, cl, 12, 3);
 
@@ -110,6 +103,9 @@ public final class CodePoolGen {
         addPoolMethod(cf, "excReg", "(I)I", "EXCREG", "[I", 1);
         addPoolMethod(cf, "key", "(I)I", "KEYS", "[I", 1);
         addPoolMethod(cf, "checksum", "(I)I", "CHECKSUMS", "[I", 1);
+        Asm opcodeKey = new Asm(cf);
+        opcodeKey.pushInt(enc.xorKey()); opcodeKey.op(Asm.IRETURN);
+        addMethod(cf, "opcodeKey", "()I", ClassFile.ACC_PUBLIC, opcodeKey, 1, 1);
 
         return ClassWriter.write(cf);
     }
