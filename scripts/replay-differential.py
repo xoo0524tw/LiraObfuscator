@@ -30,6 +30,7 @@ def main():
         for mode,state in result["modes"].items():
             if mode=="plain":continue
             if state.get("status")=="reject":rows.append(dict(fixture=fid,mode=mode,status="expected-reject-no-runtime-artifact"));continue
+            if state.get("status")=="skip":rows.append(dict(fixture=fid,mode=mode,status="not-selected-no-runtime-artifact"));continue
             if state.get("status")!="match":rows.append(dict(fixture=fid,mode=mode,status="source-run-not-passed"));continue
             artifact=source/fid/(mode+".jar")
             if d.sha256(artifact)!=hashes[fid+"/"+mode+".jar"]:raise RuntimeError("variant changed")
@@ -43,7 +44,7 @@ def main():
             print(fid,mode,rows[-1]["status"],flush=True)
     (out/"report.json").write_text(json.dumps(dict(sourceRun=str(source),java=str(a.java),javaVersion=version,rows=rows,
            artifacts={p.relative_to(out).as_posix():d.sha256(p) for p in out.rglob("*.jar")}),indent=2)+"\n")
-    return 0 if all(r["status"] in ("match","expected-reject-no-runtime-artifact") for r in rows) else 1
+    return 0 if all(r["status"] in ("match","expected-reject-no-runtime-artifact","not-selected-no-runtime-artifact") for r in rows) else 1
 
 
 if __name__=="__main__":raise SystemExit(main())

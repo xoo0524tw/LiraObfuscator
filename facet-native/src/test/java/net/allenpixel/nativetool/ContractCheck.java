@@ -15,6 +15,14 @@ public final class ContractCheck {
         try { action.run(); } catch (IllegalArgumentException e) { count++; return; }
         throw new AssertionError("Invalid contract accepted");
     }
+    private static void refuses(String phase,String code,Action action) throws Exception {
+        try { action.run(); }
+        catch (CapabilityRejected e) {
+            if (!phase.equals(e.phase) || !code.equals(e.code)) throw new AssertionError("Wrong typed rejection",e);
+            count++; return;
+        }
+        throw new AssertionError("Expected "+phase+"/"+code);
+    }
     public static void main(String[] args) throws Exception {
         Path dir = Files.createTempDirectory("facet-contract-");
         try {
@@ -26,6 +34,15 @@ public final class ContractCheck {
             Path policyPath = dir.resolve("policy.json");
             Action write = () -> Files.writeString(policyPath, Json.write(root));
             write.run(); Policy policy = Policy.read(policyPath, hash); policy.verify(Map.of(method,"java-vm")); count++;
+            refuses("policy","POLICY_MISSING_COVERAGE",() -> policy.verify(Map.of()));
+            refuses("policy","POLICY_BACKEND_MISMATCH",() -> policy.verify(Map.of(method,"legacy-native")));
+            refuses("policy","POLICY_INPUT_MISMATCH",() -> Policy.read(policyPath,"b".repeat(64)));
+            Path selection = dir.resolve("selection.txt");
+            Files.writeString(selection,"wrong\n"); refuses("selection","SELECTION_IDENTITY_INVALID",() -> Selection.read(selection,null));
+            Files.writeString(selection,""); refuses("selection","SELECTION_EMPTY",() -> Selection.read(selection,null));
+            Files.writeString(selection,method+"\n");
+            Path mapping = dir.resolve("mapping.txt"); Files.writeString(mapping,"");
+            refuses("selection","SELECTION_UNMATCHED",() -> Selection.read(selection,mapping));
             refuses(() -> policy.verify(Map.of()));
             refuses(() -> policy.verify(Map.of(method,"legacy-native")));
             refuses(() -> Policy.read(policyPath, "b".repeat(64)));
