@@ -8,7 +8,7 @@ import java.util.Set;
 /**
  * Signature-polymorphic methods (JVMS 2.9.3). javac emits a call site whose descriptor is the
  * shape of that particular invocation, and only the JVM's special linking rule can resolve it:
- * the declared method always has descriptor ([Ljava/lang/Object;)Ljava/lang/Object;.
+ * MethodHandle declares an Object return; VarHandle access modes may return primitives or void.
  *
  * Both backends resolve calls by (name, descriptor) instead. The native interpreter asks JNI for
  * GetMethodID with the call-site descriptor, which fails with NoSuchMethodError; when the
