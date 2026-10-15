@@ -97,7 +97,7 @@ def main():
     case("policy-schema", discovery + ["--policy", str(bad_schema)], "POLICY_SCHEMA_INVALID", "policy")
     critical = policy("critical", ok, profile="critical")
     case("profile-required", discovery + ["--policy", str(critical)], "PROFILE_REQUIRED", "policy")
-    profile_path=inputs/"profile.json";shutil.copy2(ROOT/"docs/Native-Optimize-Project/profiles/p1-static-inspection-v2.json",profile_path)
+    profile_path=inputs/"profile.json";shutil.copy2(ROOT/"docs/Native-Optimize-Project/profiles/p1-static-inspection-v4.json",profile_path)
     invalid_profile=inputs/"invalid-profile.json";invalid_profile.write_text('{"schema":"unknown"}')
     case("profile-schema",discovery+["--policy",str(critical),"--profile",str(invalid_profile)],"PROFILE_SCHEMA_INVALID","policy")
     case("profile-mismatch",discovery+["--policy",str(critical),"--profile",str(profile_path)],"PROFILE_POLICY_MISMATCH","policy")

@@ -98,7 +98,7 @@ tasks.register('verifyDifferential', Exec) {
         def destination = rootProject.file('.evidence/native-optimize/check-'+java.time.Instant.now().toEpochMilli())
         ext.evidenceDirectory = destination
         commandLine 'python', 'scripts/differential-check.py', '--fixtures',
-                'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation',
+                'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation,protected-access,constructor-access',
                 '--modes', 'vm,native', '--out', destination.absolutePath
     }
 }
@@ -134,3 +134,27 @@ tasks.register('verifyReportContracts', Exec) {
     }
 }
 tasks.named('check') { dependsOn 'verifyReportContracts' }
+
+tasks.register('verifyNameCapacity', Exec) {
+    dependsOn jar
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def destination = rootProject.file('.evidence/native-optimize/name-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-name-capacity.py', '--out', destination.absolutePath
+    }
+}
+tasks.named('check') { dependsOn 'verifyNameCapacity' }
+
+tasks.register('verifyNativeLoaderContext', Exec) {
+    dependsOn 'verifyDifferential'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def source = tasks.named('verifyDifferential').get().evidenceDirectory
+        def destination = rootProject.file('.evidence/native-optimize/loader-context-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-native-loader-context.py', '--matrix', source.absolutePath,
+                '--out', destination.absolutePath
+    }
+}
+tasks.named('check') { dependsOn 'verifyNativeLoaderContext' }
