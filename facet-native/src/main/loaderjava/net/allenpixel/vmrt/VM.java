@@ -29,6 +29,40 @@ public final class VM {
     private static final Map<Object, ReentrantLock> MONITORS =
             Collections.synchronizedMap(new WeakHashMap<Object, ReentrantLock>());
     private static volatile Object unsafeAlloc;
+    private static final MethodHandle ACCESS_CLASS = accessClassHandle();
+
+    private static MethodHandle accessClassHandle() {
+        try {
+            return MethodHandles.publicLookup().findVirtual(MethodHandles.Lookup.class,
+                    "accessClass", MethodType.methodType(Class.class, Class.class));
+        } catch (NoSuchMethodException java8) {
+            return null;
+        } catch (IllegalAccessException impossible) {
+            throw new ExceptionInInitializerError(impossible);
+        }
+    }
+
+    private static void checkClassAccess(Context ctx, Class<?> type) {
+        try {
+            if (ACCESS_CLASS != null) {
+                Class<?> checked = (Class<?>) ACCESS_CLASS.invokeExact(ctx.lookup, type);
+            } else {
+                // A public lookup has no PRIVATE mode, so it does not inspect
+                // enclosing-class metadata across otherwise legal loader boundaries.
+                boolean publicType = MethodHandles.publicLookup().in(type).lookupModes() != 0;
+                Class<?> caller = ctx.lookup.lookupClass();
+                String name = type.getName(), from = caller.getName();
+                boolean samePackage = type.getClassLoader() == caller.getClassLoader()
+                        && name.substring(0, name.lastIndexOf('.') + 1)
+                        .equals(from.substring(0, from.lastIndexOf('.') + 1));
+                if (!publicType && !samePackage) throw new IllegalAccessException(type.getName());
+            }
+        } catch (IllegalAccessException denied) {
+            throw new IllegalAccessError(type.getName());
+        } catch (Throwable failure) {
+            rethrow(failure);
+        }
+    }
 
     private VM() {}
 
@@ -388,8 +422,7 @@ public final class VM {
         }
         Class<?> accessible=k;
         while(accessible.isArray())accessible=accessible.getComponentType();
-        if(!accessible.isPrimitive() && ctx.lookup.in(accessible).lookupModes()==0)
-            throw new IllegalAccessError(accessible.getName());
+        if(!accessible.isPrimitive()) checkClassAccess(ctx, accessible);
         synchronized (ctx.classes) { ctx.classes.put(dotted, k); }
         return k;
     }
