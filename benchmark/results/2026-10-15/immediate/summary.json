@@ -1,0 +1,192 @@
+[
+  {
+    "runtime": "17",
+    "mode": "plain",
+    "workload": "immediates",
+    "ns_per_op": 178.6278929089657,
+    "jmh_99_9_error_ns": 5.848193613686278,
+    "allocation_bytes_per_op": 0.0010363033266480937,
+    "fork_means_ns": [
+      180.86813152725708,
+      180.22777196949866,
+      174.78777523014134
+    ],
+    "ratio_to_plain": 1.0,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 0.00096,
+    "allocation_quality": "jmh-reported"
+  },
+  {
+    "runtime": "17",
+    "mode": "native",
+    "workload": "immediates",
+    "ns_per_op": 6417.734061498194,
+    "jmh_99_9_error_ns": 270.06604447439315,
+    "allocation_bytes_per_op": 0.03717685822168946,
+    "fork_means_ns": [
+      6300.827750395435,
+      6340.913736115627,
+      6611.46069798352
+    ],
+    "ratio_to_plain": 35.92795031607337,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 0.00096,
+    "allocation_quality": "jmh-reported"
+  },
+  {
+    "runtime": "17",
+    "mode": "vm",
+    "workload": "immediates",
+    "ns_per_op": 3568.2327376457783,
+    "jmh_99_9_error_ns": 272.13483482706135,
+    "allocation_bytes_per_op": 256.02082829472425,
+    "fork_means_ns": [
+      3522.1729005945754,
+      3761.153307529282,
+      3421.3720048134774
+    ],
+    "ratio_to_plain": 19.97578698117578,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 256.00224,
+    "allocation_quality": "jmh-reported"
+  },
+  {
+    "runtime": "17",
+    "mode": "vm-nofold",
+    "workload": "immediates",
+    "ns_per_op": 4944.409619515207,
+    "jmh_99_9_error_ns": 387.29065720015916,
+    "allocation_bytes_per_op": 256.0287344332993,
+    "fork_means_ns": [
+      4752.93667351473,
+      4920.900527381658,
+      5159.39165764923
+    ],
+    "ratio_to_plain": 27.67994146376138,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 256.00224,
+    "allocation_quality": "jmh-reported"
+  },
+  {
+    "runtime": "17",
+    "mode": "vm-native",
+    "workload": "immediates",
+    "ns_per_op": 6976.362382716092,
+    "jmh_99_9_error_ns": 275.22952878730484,
+    "allocation_bytes_per_op": 256.0404661463192,
+    "fork_means_ns": [
+      6954.67722945622,
+      6986.234376294431,
+      6988.175542397624
+    ],
+    "ratio_to_plain": 39.05528005232342,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 256.00096,
+    "allocation_quality": "jmh-reported"
+  },
+  {
+    "runtime": "8",
+    "mode": "plain",
+    "workload": "immediates",
+    "ns_per_op": 181.3793193221243,
+    "jmh_99_9_error_ns": 5.731196898060339,
+    "allocation_bytes_per_op": 0.0042888251799862625,
+    "fork_means_ns": [
+      183.78488122491012,
+      182.3990570566672,
+      177.95401968479558
+    ],
+    "ratio_to_plain": 1.0,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 0.00096,
+    "allocation_quality": "jmh-reported"
+  },
+  {
+    "runtime": "8",
+    "mode": "native",
+    "workload": "immediates",
+    "ns_per_op": 6383.535505927451,
+    "jmh_99_9_error_ns": 481.3120640729691,
+    "allocation_bytes_per_op": 0.15068983749432924,
+    "fork_means_ns": [
+      6237.77532578763,
+      6589.778881071671,
+      6323.052310923049
+    ],
+    "ratio_to_plain": 35.19439553409328,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 0.00096,
+    "allocation_quality": "jmh-reported"
+  },
+  {
+    "runtime": "8",
+    "mode": "vm",
+    "workload": "immediates",
+    "ns_per_op": 6388.759950307806,
+    "jmh_99_9_error_ns": 421.6667243544619,
+    "allocation_bytes_per_op": 0.15435361383245472,
+    "fork_means_ns": [
+      6582.639473329342,
+      6157.008557070207,
+      6426.631820523871
+    ],
+    "ratio_to_plain": 35.22319950358595,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 248.00256,
+    "allocation_quality": "conflicts-with-thread-counter"
+  },
+  {
+    "runtime": "8",
+    "mode": "vm-nofold",
+    "workload": "immediates",
+    "ns_per_op": 12579.715842610733,
+    "jmh_99_9_error_ns": 367.1947988650278,
+    "allocation_bytes_per_op": 0.30159073722892926,
+    "fork_means_ns": [
+      12494.764402412227,
+      12596.725984741866,
+      12647.657140678102
+    ],
+    "ratio_to_plain": 69.35584436872612,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 248.00256,
+    "allocation_quality": "conflicts-with-thread-counter"
+  },
+  {
+    "runtime": "8",
+    "mode": "vm-native",
+    "workload": "immediates",
+    "ns_per_op": 8869.630306026036,
+    "jmh_99_9_error_ns": 641.300178415333,
+    "allocation_bytes_per_op": 0.21305119868510428,
+    "fork_means_ns": [
+      9097.737806642916,
+      8325.520893456423,
+      9185.632217978777
+    ],
+    "ratio_to_plain": 48.9010011680209,
+    "p50_ns": null,
+    "p95_ns": null,
+    "p99_ns": null,
+    "independent_allocation_bytes_per_op": 248.00096,
+    "allocation_quality": "conflicts-with-thread-counter"
+  }
+]
