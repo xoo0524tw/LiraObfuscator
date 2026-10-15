@@ -99,7 +99,7 @@ public final class VM {
                         if (i < 0) { r[d] = null; break; }
                         Object c = cp[i];
                         if (c instanceof char[]) { c = decrypt(new String((char[]) c), p.key(codeId), i); cp[i] = c; }
-                        else if (c instanceof String[]) { c = classFor(ctx, ((String[]) c)[0]); cp[i] = c; }
+                        else if (c instanceof String[]) { c = classForPool(ctx, ((String[]) c)[0]); cp[i] = c; }
                         r[d] = c;
                         break;
                     }
@@ -388,18 +388,22 @@ public final class VM {
     private static Class<?> classAt(Context ctx, Object[] cp, int i) {
         Object c = cp[i];
         if (c instanceof Class) return (Class<?>) c;
-        if (c instanceof String[]) { Class<?> k = classFor(ctx, ((String[]) c)[0]); cp[i] = k; return k; }
+        if (c instanceof String[]) { Class<?> k = classForPool(ctx, ((String[]) c)[0]); cp[i] = k; return k; }
         throw new IllegalStateException("bad class constant at cp[" + i + "]: "
                 + (c == null ? "null" : c.getClass().getName() + " " + c));
     }
 
-    static Class<?> classFor(Context ctx, String desc) {
-        String dotted = desc.replace('/', '.');
+    static Class<?> classForPool(Context ctx, String encoded) {
+        // R5: pool class constants use descriptor form. C_CLASS emits L...;
+        // for references (even single-char names like LI; for class I) or
+        // [...] for arrays; C_PRIMITIVE emits a single primitive char for
+        // NEWARR. The cache key is the raw encoding, so primitive "I" and
+        // reference "LI;" never collide.
         Class<?> k;
-        synchronized (ctx.classes) { k = ctx.classes.get(dotted); }
+        synchronized (ctx.classes) { k = ctx.classes.get(encoded); }
         if (k != null) return k;
-        if (dotted.length() == 1) {
-            switch (dotted.charAt(0)) {
+        if (encoded.length() == 1) {
+            switch (encoded.charAt(0)) {
                 case 'I': k = int.class; break;
                 case 'J': k = long.class; break;
                 case 'F': k = float.class; break;
@@ -409,9 +413,10 @@ public final class VM {
                 case 'C': k = char.class; break;
                 case 'S': k = short.class; break;
                 case 'V': k = void.class; break;
-                default: throw new IllegalStateException("bad type: " + desc);
+                default: throw new IllegalStateException("bad primitive: " + encoded);
             }
-        } else {
+        } else if (encoded.startsWith("L") && encoded.endsWith(";")) {
+            String dotted = encoded.substring(1, encoded.length() - 1).replace('/', '.');
             try {
                 k = Class.forName(dotted, false, ctx.lookup.lookupClass().getClassLoader());
             } catch (ClassNotFoundException e) {
@@ -419,12 +424,31 @@ public final class VM {
                 err.initCause(e);
                 throw err;
             }
+        } else if (encoded.startsWith("[")) {
+            String dotted = encoded.replace('/', '.');
+            try {
+                k = Class.forName(dotted, false, ctx.lookup.lookupClass().getClassLoader());
+            } catch (ClassNotFoundException e) {
+                NoClassDefFoundError err = new NoClassDefFoundError(dotted);
+                err.initCause(e);
+                throw err;
+            }
+        } else {
+            throw new IllegalStateException("bad class constant: " + encoded);
         }
         Class<?> accessible=k;
         while(accessible.isArray())accessible=accessible.getComponentType();
         if(!accessible.isPrimitive()) checkClassAccess(ctx, accessible);
-        synchronized (ctx.classes) { ctx.classes.put(dotted, k); }
+        synchronized (ctx.classes) { ctx.classes.put(encoded, k); }
         return k;
+    }
+
+    static Class<?> classForInternal(Context ctx, String internalName) {
+        // R5: member owners and reference parameter types are bare internal
+        // names (e.g. "I" for default-package class I, "a/b/C" otherwise).
+        // They are always references, never primitives, so route through the
+        // pool encoding to share the cache without ambiguity.
+        return classForPool(ctx, "L" + internalName + ";");
     }
 
     static String decrypt(String enc, int key, int salt) {
@@ -442,7 +466,7 @@ public final class VM {
                 Object c = cp[ci];
                 Class<?> k;
                 if (c instanceof Class) k = (Class<?>) c;
-                else if (c instanceof String[]) { k = classFor(ctx, ((String[]) c)[0]); cp[ci] = k; }
+                else if (c instanceof String[]) { k = classForPool(ctx, ((String[]) c)[0]); cp[ci] = k; }
                 else throw new IllegalStateException("bad catch type");
                 if (k.isInstance(t)) return h[i + 2];
             }
@@ -472,7 +496,7 @@ public final class VM {
     /** Resolve in the original caller's Lookup. The JVM performs recursive interface
      * resolution, maximally-specific default selection, access checks and dispatch. */
     private static MethodHandle resolveCall(Context ctx, Object[] spec, int n) {
-        Class<?> owner = classFor(ctx, (String) spec[1]);
+        Class<?> owner = classForInternal(ctx, (String) spec[1]);
         String name = (String) spec[2], desc = (String) spec[3];
         int kind = ((Integer) spec[0]).intValue();
         MethodType type = MethodType.fromMethodDescriptorString(desc, ctx.lookup.lookupClass().getClassLoader());
@@ -516,7 +540,7 @@ public final class VM {
     /** Field lookup uses name AND descriptor, with the JVM's interface-before-superclass
      * order. Static handles initialize the actual declaring class/interface on invocation. */
     private static MethodHandle resolveField(Context ctx, Object[] spec, boolean put) {
-        Class<?> owner = classFor(ctx, (String) spec[1]);
+        Class<?> owner = classForInternal(ctx, (String) spec[1]);
         String name = (String) spec[2], desc = (String) spec[3];
         int kind = ((Integer) spec[0]).intValue();
         boolean stat = kind == Isa.SFLD_GET || kind == Isa.SFLD_PUT;
@@ -626,21 +650,23 @@ public final class VM {
             int end;
             String name;
             if (c == 'L') {
-                // Class.forName wants "java/lang/String", not the descriptor form
-                // "Ljava/lang/String;". The surrounding L and ; are not part of the name.
+                // Reference parameter: bare internal name (may be single-char
+                // like "I" for a default-package class I); always a reference.
                 end = desc.indexOf(';', i);
                 name = desc.substring(i + 1, end);
+                out.add(classForInternal(ctx, name));
             } else if (c == '[') {
                 end = i;
                 while (desc.charAt(end) == '[') end++;
                 if (desc.charAt(end) == 'L') end = desc.indexOf(';', end);
                 // "[C" and "[Ljava/lang/String;" are already valid Class.forName names
                 name = desc.substring(i, end + 1);
+                out.add(classForPool(ctx, name));
             } else {
                 end = i;
                 name = desc.substring(i, end + 1);
+                out.add(classForPool(ctx, name));
             }
-            out.add(classFor(ctx, name));
             i = end + 1;
         }
         return out.toArray(new Class<?>[0]);

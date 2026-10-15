@@ -5,7 +5,8 @@ import java.util.List;
 
 /** One lifted method: the register-machine program plus everything the CodePool needs. */
 public final class VmMethod {
-    public static final int C_STRING = 0, C_CLASS = 1, C_METHOD = 2, C_FIELD = 3, C_SWITCH = 4;
+    public static final int C_STRING = 0, C_CLASS = 1, C_METHOD = 2, C_FIELD = 3, C_SWITCH = 4,
+            C_PRIMITIVE = 5;
 
     public static final class Const {
         public int kind;
@@ -40,9 +41,22 @@ public final class VmMethod {
         return addConst(c);
     }
 
-    public int addClass(String internalName) {
+    public int addClass(String internalNameOrDescriptor) {
         Const c = new Const(C_CLASS);
-        c.s1 = internalName;
+        // R5: normalize class constants to descriptor form so the runtime can
+        // distinguish a reference (L...;) or array ([...) from a primitive.
+        // CONSTANT_Class entries are never bare primitives (primitive class
+        // literals compile to getstatic TYPE, arrays use [.. descriptors);
+        // the only bare-primitive source is NEWARR's atype, which now uses
+        // addPrimitive instead.
+        if (internalNameOrDescriptor.startsWith("[")) c.s1 = internalNameOrDescriptor;
+        else c.s1 = "L" + internalNameOrDescriptor + ";";
+        return addConst(c);
+    }
+
+    public int addPrimitive(String primitiveDesc) {
+        Const c = new Const(C_PRIMITIVE);
+        c.s1 = primitiveDesc;
         return addConst(c);
     }
 
