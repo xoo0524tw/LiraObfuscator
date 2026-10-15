@@ -90,7 +90,9 @@ C1～C3 的 bridge／harness／原子 output 回歸保留；C4／C5 的 S8、解
 
 失敗紀錄不刪除：`final-matrix-e73067d-j17`、`final-matrix-36b4c09-j17` 及其 ABORTED 說明，`check-1792024030955` 的 shared-runtime ICCE，以及產品第一次 profile 不匹配的驗證設定失敗。修正後完整矩陣／產品 v2 才是本輪完成依據。
 
-封存位於 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261015-r1`，實際檔數／hash／掃描結果以 MANIFEST.json、VERIFICATION.json 及版本化 archive receipt 為準。原 `closeout-20261014-r2` 不覆寫。Zig cache、產品 generated key-bearing C 及 source build tree 不納入；source.tar、精確 JAR／DLL、logs、PNG／properties 與報告保留。
+封存位於 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261015-r2`，實際檔數／hash／掃描結果以 MANIFEST.json、VERIFICATION.json 及版本化 archive receipt 為準。原 `closeout-20261014-r2` 不覆寫。Zig cache、產品 generated key-bearing C 及 source build tree 不納入；source.tar、精確 JAR／DLL、logs、PNG／properties 與報告保留。
+
+本日 r1 因 controller stdout log 放在來源內而自我包含，已在 verification／seal 前中止，部分副本與 ABORTED.json 保留。r2 的 controller log 改置於來源外的 `.tools/temp/archive-closeout-20261015-r2.log`，封存完成後才另行綁定 log 與收據，避免自我包含；不覆寫 r1。
 
 最終 function／corrected-baseline tags 只在驗證、封存及提交完成後建立，不建立 promotion／release tag。回滾用相依順序的 git revert 或配套 frozen artifacts；保留測試、失敗證據與舊 tags。last-release-good 維持未建立。
 

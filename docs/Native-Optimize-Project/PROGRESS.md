@@ -13,7 +13,7 @@
 - 生命週期／記憶體：重入、共享 loader、並行、卸載、受控 memory-model 與 8 JVM × 4M 迭代通過。程序 private bytes／working set 包含 JVM／JIT／OS，不聲稱單獨 C heap 或任意輸入下無洩漏。
 - 產品：matching Tenacity snapshot；VM6／Native2 維持，五模式 15 個場景結果相同，十張 framebuffer 已視覺核對；另有五模式 fresh menu 成本。完整產品／外部 server／第二台主機留 P10。
 - 新基線：General 56＋Immediate 10 個 Full points；3 forks、5＋5 輪各 1 s，每模式／JDK 10 個 fresh starts，20 個 allocation 讀值不採用。15／25 ns 目標未達成，未宣稱 performance／protection／promotion passed。
-- 新 function／corrected-baseline tags：`native-opt/p1-function-verified-2026-10-15`、`native-opt/baseline-corrected-2026-10-15`。10/14 tags／archive 不移動；新封存為 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261015-r1`。
+- 新 function／corrected-baseline tags：`native-opt/p1-function-verified-2026-10-15`、`native-opt/baseline-corrected-2026-10-15`。10/14 tags／archive 不移動；新封存為 `D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261015-r2`。
 
 ## 階段表
 
