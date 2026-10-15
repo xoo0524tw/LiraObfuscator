@@ -39,8 +39,11 @@ foreach($mode in $Modes) {
 $artifactDir = Join-Path $ResultDirectory 'artifacts'
 New-Item -ItemType Directory -Force -Path $artifactDir | Out-Null
 Copy-Item -LiteralPath $harness -Destination $artifactDir -Force
-Get-ChildItem -LiteralPath $variantDir -Filter '*.jar' | Copy-Item -Destination $artifactDir -Force
-Get-ChildItem -LiteralPath $variantDir -Filter '*-build.log' | Copy-Item -Destination $artifactDir -Force
+foreach ($mode in $Modes) {
+    Copy-Item -LiteralPath (Join-Path $variantDir "$mode.jar") -Destination $artifactDir
+    $buildLog = Join-Path $variantDir "$mode-build.log"
+    if (Test-Path -LiteralPath $buildLog) { Copy-Item -LiteralPath $buildLog -Destination $artifactDir }
+}
 Copy-Item -LiteralPath (Join-Path $variantDir 'artifacts.json') -Destination $artifactDir -Force
 # Freeze this run's binaries: later rebuilding variants must not change fork classpaths.
 $harness = Join-Path $artifactDir 'harness.jar'
