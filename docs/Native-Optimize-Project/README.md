@@ -1,8 +1,8 @@
 # Native／VM 效能與防護重構計劃
 
-2026-10-14 收尾複查：新增四類雙 JDK 語意反例，**P1 保持 partial**；接手先讀 [獨立複查與修正驗收](AUDIT-P0-P1-RECHECK-2026-10-14.md)。
+2026-10-15：**P0／P1 completed（指定能力矩陣與契約）**。R1～R4、S8／生命週期、T4 與相關產品場景已補驗；雙 JDK 各 78 執行相符，正常 check、32M retention 與 66 點新基線通過。當前入口為 [收尾結果](CLOSEOUT-RESULTS-2026-10-15.md)、[PROGRESS](PROGRESS.md)、[機讀 index](CLOSEOUT-INDEX-2026-10-15.json) 與 [封存收據](ARCHIVE-RECEIPT-2026-10-15.json)。P2 planned，效能目標未達成、防護 not-evaluated，沒有 release／promotion 候選。
 
-建立日期：2026-10-13。2026-10-14 本輪執行後，P0 completed、P1 partial。已修復獨立 audit 的新反例，交付 policy／capability／profile 初版、原子 output、正常 check、產品輸入及 66 個新 JMH 結果；生命週期、report 邊界與人工產品驗收仍待完成。最新入口為 [收尾結果](CLOSEOUT-RESULTS-2026-10-14.md) 與 [PROGRESS](PROGRESS.md)。
+建立日期：2026-10-13。10/14 的 partial 狀態與獨立複查保留於歷史文件，不當作本日結果。P1 的 completion 僅代表已宣告能力、精確拒絕及本輪驗證範圍，不是全部 JVM／平台／產品防護認證。
 
 [Astra 審查](REVIEW-2026-10-13.md)、[獨立 audit](AUDIT-P0-P1-2026-10-14.md) 與 [原 C1～C12 清單](P0-P1-CLOSEOUT-2026-10-14.md) 保留各自當時的事實。新的真實產品／基線決策見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)，不以歷史 2026-09 的 Phase 命名代替本計劃 P0～P10 狀態。
 
@@ -30,7 +30,7 @@
 
 實作進度審核另見 [AUDIT-P0-P1-2026-10-14.md](AUDIT-P0-P1-2026-10-14.md)，包含獨立重現、保存產物復驗與下一步建議。
 
-目前交給工作模型的執行清單是 [P0-P1-CLOSEOUT-2026-10-14.md](P0-P1-CLOSEOUT-2026-10-14.md)，包含 Tenacity／ProtectedLaunch 測試、C1～C12 修正與完成標準；產品只讀盤點見 [TENACITY-INVENTORY-2026-10-14.json](TENACITY-INVENTORY-2026-10-14.json)。
+本輪已執行的歷史工作清單是 [P0-P1-CLOSEOUT-2026-10-14.md](P0-P1-CLOSEOUT-2026-10-14.md)，包含 Tenacity／ProtectedLaunch 測試、C1～C12 修正與完成標準；產品只讀盤點見 [TENACITY-INVENTORY-2026-10-14.json](TENACITY-INVENTORY-2026-10-14.json)。
 
 | 文件 | 接手時要解決的問題 |
 | --- | --- |

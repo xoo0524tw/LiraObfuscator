@@ -1,5 +1,7 @@
 # ADR-003：呼叫、monitor、constructor 與固定緩衝區的實際支援狀態
 
+> 2026-10-15：前文歷史稽核結果保留；當前 S8／解析／存取與生命週期結論以本文件末段及 [新收尾](../CLOSEOUT-RESULTS-2026-10-15.md) 為準。
+
 日期／phase／status：2026-10-14／P1／accepted。本 ADR 依 [ADR-001](ADR-001-baseline-and-budgets.md) 第〈取代／被取代的 ADR〉節的要求撰寫，並回頭修訂該 ADR 的 invoke 與 exceptions 預算判定依據。
 
 ## 要解決的問題
@@ -355,3 +357,13 @@ bridge 名稱變更會改變輸出的 class file 位元組。這不是 ABI 變�
 D1 有實際 C interpreter＋JNI function-table fault injection，驗證越界 class index 保留 pending InternalError；D2 有合法 Java 8 B7／null receiver 專測，三模式雙 JDK 保留 NPE 與先前副作用。D2 僅覆蓋合法可解析 target，其他 resolution-vs-null 順序仍待驗。新並行 spec publication 的 ClassCastException 反例與縮減也已保存並修復。
 
 新增 caller-sensitive gate 後，super-call 的 runtime auto Native 為 31；這不回改歷史 37／40。VM.run、fieldGet／fieldPut、部分 lookup helpers 仍有 Java body。機讀 report 用 actual conversions 與 candidate artifact 檢查，歷史 selection.resolved 計數法不再作充分證據。S8 剩餘訊息／特殊 allocation、shared loader／卸載與受控 litmus 仍使 P1 維持 partial。最新狀態與 hash 見 [收尾結果](../CLOSEOUT-RESULTS-2026-10-14.md)。
+
+## 2026-10-15 取代當前能力結論
+
+R1／R2 改用原 caller Lookup 與 caller ClassValue／實際 Pool context；R3／R4 與 instance fields／calls、cast、class／constructor access 由原 caller Java helpers 保留 JVM 語意。protected receiver type、已知 null、不可達指令、constructor／NEW 錯誤順序均有正式 fixture。Lookup.in 對合法 shared-loader enclosing metadata 的額外 ICCE 已重現並以 accessClass／Java 8 runtime-package 檢查修正。
+
+S8 不再只有閱讀證據：加入 resolution-order、memory-model、loader-lifecycle、error-observation、protected-access、constructor-access；完整 32 fixtures 雙 JDK 三模式，各 78 執行相符／14 轉換拒絕／4 未選取。weak JNI class cache、per-invocation TLS roots、重入與 unload 清理後，8 JVM 各 4M 迭代的 post-GC heap／程序 private bytes／working set 都通過固定界限。JNI 診斷保留且依明列 JDK first frame 分類；不是全面 memory-safety 或所有環境無洩漏的證明。
+
+Native 註冊名稱已移除 1 KiB buffer，1,039／1,409 bytes ASCII owners 與 interface NEW 的 8 組執行通過。Native loader 同 artifact／loader precondition 由註冊 guard 執行，雙 JDK 6 cases 通過。VM monitor 與兩後端 signature-polymorphic 拒絕保持；synchronized 只走 JVM entry。
+
+本輪 super-call auto runtime 59 列：33 converted、26 refused／Java；歷史 31／37／40 不回改。run、fieldGet／fieldPut 與部分 Lookup helpers 留 Java。新成本已用相同工具的 66 個 Full JMH points 量測，效能與防護分開記錄。上述功能證據關閉本輪 P1 已知缺口；不啟動 P2、不宣稱 P7 或 promotion。
