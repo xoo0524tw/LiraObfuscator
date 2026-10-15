@@ -100,6 +100,10 @@ public final class ConversionReport {
     }
     public void verify(Path candidate, VmRewriter.Result vm, JarRewriter nativePass) throws Exception {
         Set<String> natives = nativePass == null ? Set.of() : nativePass.converted();
+        Set<String> generatedOwners=new LinkedHashSet<>();
+        for(String id:natives)generatedOwners.add(id.split("#",2)[0]);
+        if(vm!=null)for(String id:vm.stubs.keySet())generatedOwners.add(id.split("#",2)[0]);
+        net.allenpixel.nativetool.classfile.BytecodeGuard.verifyCandidate(candidate,generatedOwners);
         if (vm != null) {
             for (String id : vm.stubs.keySet()) if (methods.stream().noneMatch(m -> id.equals(m.get("resolved")) && m.get("requestedBackend").equals("java-vm")))
                 methods.add(row(id, id, "java-vm", false));
@@ -177,6 +181,7 @@ public final class ConversionReport {
             }
         }
         root.put("nativeSemanticsBridges", nativePass == null ? List.of() : nativePass.semanticsBridges());
+        root.put("nativeLoaderContext",nativePass==null ? null : "single-artifact-and-loader/registration-checked");
         root.put("vmSemanticsBridges", vm == null ? List.of() : vm.semanticsBridges);
         root.put("vmResolutionContext", vm == null || vm.stubs.isEmpty() ? null : "original-caller-Lookup/explicit-Pool/ClassValue");
         collectNative(nativePass,vm);

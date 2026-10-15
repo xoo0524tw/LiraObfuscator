@@ -685,6 +685,44 @@
         "diff/ErrorObservation#own#(Z)Ljava/lang/String;"
       ],
       "timeoutSeconds": 120
+    },
+    {
+      "id": "protected-access",
+      "main": "diff.ProtectedAccess",
+      "title": "protected receiver constraints versus public base receivers across packages",
+      "audit": "P1 S8 access",
+      "vmSelect": [
+        "diff/ProtectedAccess#read#(Ldiff/ProtectedAccess;Ldiff/base/Base;)I",
+        "diff/ProtectedAccess#write#(Ldiff/ProtectedAccess;I)V",
+        "diff/ProtectedAccess#knownNull#()I"
+      ],
+      "nativeSelect": [
+        "diff/ProtectedAccess#read#(Ldiff/ProtectedAccess;Ldiff/base/Base;)I",
+        "diff/ProtectedAccess#write#(Ldiff/ProtectedAccess;I)V",
+        "diff/ProtectedAccess#knownNull#()I"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "constructor-access",
+      "main": "diff.ConstructorAccess",
+      "title": "constructor/class access, initialization and argument side effects",
+      "audit": "P1 S8 caller access",
+      "vmSelect": [
+        "diff/ConstructorAccess#missing#()Ljava/lang/Object;",
+        "diff/ConstructorAccess#privateCtor#()Ljava/lang/Object;",
+        "diff/ConstructorAccess#hidden#()Ljava/lang/Object;",
+        "diff/ConstructorAccess#literal#()Ljava/lang/Class;",
+        "diff/ConstructorAccess#instance#(Ljava/lang/Object;)Z"
+      ],
+      "nativeSelect": [
+        "diff/ConstructorAccess#missing#()Ljava/lang/Object;",
+        "diff/ConstructorAccess#privateCtor#()Ljava/lang/Object;",
+        "diff/ConstructorAccess#hidden#()Ljava/lang/Object;",
+        "diff/ConstructorAccess#literal#()Ljava/lang/Class;",
+        "diff/ConstructorAccess#instance#(Ljava/lang/Object;)Z"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }

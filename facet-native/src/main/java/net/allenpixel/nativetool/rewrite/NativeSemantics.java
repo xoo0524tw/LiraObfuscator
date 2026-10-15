@@ -7,6 +7,8 @@ import net.allenpixel.nativetool.contract.ConversionReport;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.analysis.*;
+import net.allenpixel.nativetool.classfile.BytecodeGuard;
 import java.util.*;
 
 /** JVM-owned resolution/initialization operations, executed in their original caller class.
@@ -14,7 +16,7 @@ import java.util.*;
 final class NativeSemantics implements Opcodes {
     private NativeSemantics() {}
 
-    static List<Map<String,Object>> lower(ClassFile cf, Set<String> selected) {
+    static List<Map<String,Object>> lower(ClassFile cf, Set<String> selected) throws AnalyzerException {
         byte[] input = ClassWriter.write(cf);
         org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(input);
         ClassNode owner = new ClassNode(); reader.accept(owner, 0);
@@ -26,20 +28,37 @@ final class NativeSemantics implements Opcodes {
         for (MethodNode method : owner.methods) {
             String identity = owner.name + "#" + method.name + "#" + method.desc;
             if (!selected.contains(identity)) continue;
+            Frame<BasicValue>[] frames=BytecodeGuard.referenceFrames(owner,method);
             int position = 0;
             for (AbstractInsnNode instruction : method.instructions.toArray()) {
                 int index = position++;
                 int op = instruction.getOpcode();
                 String desc = null;
-                if (op == GETSTATIC) desc = "()" + ((FieldInsnNode)instruction).desc;
+                boolean constructor=op==INVOKESPECIAL && ((MethodInsnNode)instruction).name.equals("<init>");
+                boolean prefix=op==NEW || constructor;
+                boolean nullReceiver=false;
+                String receiver=null;
+                if(op==GETFIELD || op==PUTFIELD || op==INVOKEVIRTUAL || op==INVOKEINTERFACE ||
+                        (op==INVOKESPECIAL && !((MethodInsnNode)instruction).name.equals("<init>"))) {
+                    // Unreachable instructions remain in the interpreter stream; emitting a
+                    // Java helper would otherwise invent verifier obligations for dead code.
+                    Frame<BasicValue> frame=frames[index];if(frame==null)continue;
+                    int arguments=instruction instanceof MethodInsnNode ? Type.getArgumentTypes(((MethodInsnNode)instruction).desc).length : op==PUTFIELD ? 1 : 0;
+                    Type actual=frame.getStack(frame.getStackSize()-arguments-1).getType();
+                    nullReceiver=BasicInterpreter.NULL_TYPE.equals(actual);
+                    receiver=nullReceiver ? "Ljava/lang/Object;" : actual.getDescriptor();
+                }
+                if(op==NEW)desc="()Ljava/lang/Class;";
+                else if(constructor)desc="()V";
+                else if (op == GETSTATIC) desc = "()" + ((FieldInsnNode)instruction).desc;
                 else if (op == PUTSTATIC) desc = "(" + ((FieldInsnNode)instruction).desc + ")V";
                 else if (op == INVOKESTATIC) desc = ((MethodInsnNode)instruction).desc;
-                else if (op == GETFIELD) desc = "(" + classDesc(((FieldInsnNode)instruction).owner) + ")" + ((FieldInsnNode)instruction).desc;
-                else if (op == PUTFIELD) desc = "(" + classDesc(((FieldInsnNode)instruction).owner) + ((FieldInsnNode)instruction).desc + ")V";
+                else if (op == GETFIELD) desc = "(" + receiver + ")" + ((FieldInsnNode)instruction).desc;
+                else if (op == PUTFIELD) desc = "(" + receiver + ((FieldInsnNode)instruction).desc + ")V";
                 else if (op == INVOKEVIRTUAL || op == INVOKEINTERFACE ||
                         (op == INVOKESPECIAL && !((MethodInsnNode)instruction).name.equals("<init>"))) {
                     MethodInsnNode call = (MethodInsnNode)instruction;
-                    desc = "(" + classDesc(op == INVOKESPECIAL ? owner.name : call.owner) + call.desc.substring(1);
+                    desc = "(" + receiver + call.desc.substring(1);
                 }
                 else if (instruction instanceof LdcInsnNode && ((LdcInsnNode)instruction).cst instanceof Type)
                     desc = "()Ljava/lang/Class;";
@@ -56,14 +75,26 @@ final class NativeSemantics implements Opcodes {
                 MethodNode helper = new MethodNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, name, desc, null, null);
                 int slot = 0;
                 for (Type parameter : Type.getArgumentTypes(desc)) {
-                    helper.instructions.add(new VarInsnNode(parameter.getOpcode(ILOAD), slot));
+                    helper.instructions.add(slot==0 && nullReceiver ? new InsnNode(ACONST_NULL) : new VarInsnNode(parameter.getOpcode(ILOAD), slot));
                     slot += parameter.getSize();
                 }
-                helper.instructions.add(instruction.clone(new HashMap<LabelNode,LabelNode>()));
+                if(op==NEW)helper.instructions.add(new LdcInsnNode(Type.getObjectType(((TypeInsnNode)instruction).desc)));
+                else if(constructor) {
+                    MethodInsnNode call=(MethodInsnNode)instruction;
+                    helper.instructions.add(new MethodInsnNode(INVOKESTATIC,"java/lang/invoke/MethodHandles","lookup","()Ljava/lang/invoke/MethodHandles$Lookup;",false));
+                    helper.instructions.add(new LdcInsnNode(Type.getObjectType(call.owner)));
+                    helper.instructions.add(new LdcInsnNode(call.desc));
+                    helper.instructions.add(new MethodInsnNode(INVOKESTATIC,"net/allenpixel/nativeloader/NativeLoader","checkConstructor",
+                        "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/Class;Ljava/lang/String;)V",false));
+                } else helper.instructions.add(instruction.clone(new HashMap<LabelNode,LabelNode>()));
                 helper.instructions.add(new InsnNode(Type.getReturnType(desc).getOpcode(IRETURN)));
                 helper.maxLocals = slot;
                 helpers.add(helper);
-                method.instructions.set(instruction, new MethodInsnNode(INVOKESTATIC, owner.name, name, desc, false));
+                MethodInsnNode bridgeCall=new MethodInsnNode(INVOKESTATIC, owner.name, name, desc, false);
+                if(prefix) {
+                    InsnList checks=new InsnList();checks.add(bridgeCall);if(op==NEW)checks.add(new InsnNode(POP));
+                    method.instructions.insertBefore(instruction,checks);
+                } else method.instructions.set(instruction,bridgeCall);
                 Map<String,Object> record = new LinkedHashMap<>();
                 record.put("source", identity); record.put("instructionIndex", index); record.put("opcode", op);
                 if (instruction instanceof FieldInsnNode) {
@@ -74,7 +105,7 @@ final class NativeSemantics implements Opcodes {
                     record.put("symbolic", call.owner + "#" + call.name + "#" + call.desc);
                 }
                 record.put("bridge", owner.name + "#" + name + "#" + desc);
-                record.put("execution", "java-original-caller-single-op");
+                record.put("execution", prefix ? "java-original-caller-resolution-check" : "java-original-caller-single-op");
                 records.add(record);
             }
         }
