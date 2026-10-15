@@ -178,7 +178,7 @@ def main():
             '以下模式未通過執行前檢查，未產生或納入效能數字；原始錯誤保存於 failures.json 與 verify.txt。', '',
             table(['Java','模式','階段','退出碼'], [[f['runtime'],f['mode'],f['stage'],f['exitCode']] for f in failures]), '']
     report += ['## 新 JVM 的首次呼叫', '',
-        '各模式啟動五個新 JVM，表中為中位數。first-call 包含 Kernel 初始化、VM pool／DLL 解密與載入等；'
+        f'各模式啟動 {env.get("startupForks", 5)} 個新 JVM，表中為中位數。first-call 包含 Kernel 初始化、VM pool／DLL 解密與載入等；'
         'process 包含 JVM 啟動、呼叫與退出。OS 檔案快取可能已暖，這不是整台機器冷啟動測試。', '',
         table(['Java','模式','首次呼叫 ms','完整程序 ms'], cold_rows), '',
         '## 限制與驗收界線', '',
