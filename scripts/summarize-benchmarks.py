@@ -4,7 +4,7 @@ import csv
 import json
 import math
 import statistics
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 MODES = ['plain', 'native', 'vm', 'vm-nofold', 'vm-native']
 WORKLOADS = ['tiny', 'loop', 'invoke', 'array', 'strings', 'authorization', 'exceptions', 'immediates']
@@ -99,10 +99,12 @@ def main():
               'allocation_bytes_per_op', 'independent_allocation_bytes_per_op', 'allocation_quality', 'fork_means_ns', 'p50_ns', 'p95_ns', 'p99_ns']
     with (output / 'summary.csv').open('w', newline='', encoding='utf-8-sig') as stream:
         writer = csv.DictWriter(stream, fields); writer.writeheader(); writer.writerows(rows)
+    mode_labels = {'plain':'原版 Java', 'native':'Native 共用 C 直譯器', 'vm':'Java VM',
+                   'vm-nofold':'關閉立即值融合的 VM', 'vm-native':'VM 執行期部分 Native 化'}
     report = ['# Native／VM JMH 效能證據', '',
         f'測試開始時間：{env["startedAt"]}。基底 Git 提交：`{env["gitCommit"]}`。', '',
-        '本報告使用本機重新生成的同一組工作負載，對比原版 Java、Native 共用 C 直譯器、VM、'
-        '關閉立即值融合的 VM，以及 VM 執行期 Native 化。最後一種只 Native 化注入的執行期與未使用的 marker，工作負載本身保持 VM stub。', '',
+        '本報告使用同一組工作負載，對比' + '、'.join(mode_labels.get(m,m) for m in env['modes']) + '。'
+        + ('partial vm-native 只 Native 化部分注入執行期與未使用的 marker，工作負載保持 VM stub。' if 'vm-native' in env['modes'] else ''), '',
         f'JMH 1.37；每項 {env["forks"]} 個獨立 JVM，{env["warmupIterations"]} 輪暖機、'
         f'{env["measurementIterations"]} 輪測量，每輪 {env["iterationTime"]}；單執行緒；'
         f'模式 `{env["measurementMode"]}`；固定 256 MiB heap 與 Serial GC；Zig {env["zig"]}、C `-O1`。', '',
@@ -112,8 +114,10 @@ def main():
            '本組為獨立的立即值融合標靶。' if env.get('verificationCases')==1024 else
            '本組只測量 Native VM 可執行的算術、陣列與例外路徑；不代表 MethodHandle／字串路徑已支援。'), '',
         '## 測量結果', '',
-        '下表為 ns／operation 的平均值 ± JMH 99.9% 信賴區間半寬。一次 operation 是一次 Kernel 呼叫；'
-        'loop 含 64 輪，array 含 64 元素，strings／authorization 為 32 字元。JMH 消費回傳值，输入由可變索引選取。', '']
+        '下表為 ns／operation 的平均值 ± JMH 99.9% 信賴區間半寬。'
+        + ('一次 operation 是一次 ImmediateKernel.immediates 呼叫，含 64 輪立即值運算。' if env.get('verificationCases')==1024 else
+           '一次 operation 是一次 Kernel 呼叫；loop 含 64 輪，array 含 64 元素，strings／authorization 為 32 字元。')
+        + 'JMH 消費回傳值，輸入由可變索引選取。', '']
     if supplementary_path.exists():
         report += ['測量完成後，另以固定型別的原始位元重驗同一批測量 jar；字串以原始 UTF-16 code unit 記錄，避免'
                    '未配對 surrogate 在 UTF-8 編碼時被取代而掩蓋差異。校驗器、來源雜湊與各組結果見 supplementary-verification.json；'
@@ -185,13 +189,27 @@ def main():
         '- 這是合成工作負載，不是 Tenacity 的實際啟動、幀時間或完整授權流程；authorization 只代表該類計算與呼叫形狀。',
         '- avgt 模式只提供平均耗時；不能把 fork／iteration 分布當成單次呼叫的 p95／p99 延遲。',
         '- 基準為相同 JMH wrapper 與資料索引讀取，加上原 Java 方法的 JIT 最佳化；不以無法內聯的 Java 人工基線降低倍率。',
-        '- 本次修正 Lifter 的隨機來源，使暫存器位移與 block shuffle 都受 vm-seed 控制。'
-        '融合 A/B 使用同一 seed 與相同選取，保存 jar 與 SHA-256；執行期 JIT 與測量波動仍會影響差異。',
+        '- Lifter 的暫存器位移與 block shuffle 均受 vm-seed 控制。包含融合 A/B 的組別使用同一 seed 與相同選取，'
+        '保存 jar 與 SHA-256；執行期 JIT 與測量波動仍會影響差異。',
         '- JMH 預設信賴區間半寬由原始測量估計；三個 fork 仍是有限樣本，需查看 fork 波動與区間，不能以點估計宣稱穩定達標。',
         '- Native 不代表方法直接編譯成機器碼；本版仍是 JNI stub 與共用 C opcode 直譯器。',
         '- 不將舊文件的 607／404–491 ns 與本次不同條件的值直接比較成版本改善。', '',
         '## 重跑方式', '',
-        '```powershell', './scripts/setup-env.ps1', './scripts/run-benchmarks.ps1 -Profile Full',
+        '以下用新的結果目錄取代 `<results-directory>`，並記錄重跑當時的防毒／電源狀態；原始精確產物以 frozen artifacts 為準。', '',
+        '```powershell', './scripts/setup-env.ps1']
+    def quote(value): return "'" + str(value).replace("'", "''") + "'"
+    mode_arg = '@(' + ','.join(quote(m) for m in env['modes']) + ')'
+    runtime_arg = '@(' + ','.join(quote(r) for r in runtimes) + ')'
+    selection = PureWindowsPath(env['artifacts'][0]['selectionFile']).name
+    report += ['./scripts/build-benchmarks.ps1 -SelectionFile ' + quote('benchmark/'+selection) + ' -Modes ' + mode_arg,
+        './scripts/run-benchmarks.ps1 -SkipBuild -Profile Full -Runtimes ' + runtime_arg + ' -Modes ' + mode_arg
+        + ' -Include ' + quote(env['include']) + ' -MeasurementMode ' + quote(env['measurementMode'])
+        + ' -VerificationMain ' + quote(env['verificationMain']) + ' -VerificationCases ' + str(env['verificationCases'])
+        + ' -StartupMain ' + quote(env['startupMain']) + ' -Forks ' + str(env['forks'])
+        + ' -WarmupIterations ' + str(env['warmupIterations']) + ' -MeasurementIterations ' + str(env['measurementIterations'])
+        + ' -IterationTime ' + quote(env['iterationTime']) + ' -StartupForks ' + str(env.get('startupForks',5))
+        + ' -RequireAllVariants -AntivirusContext ' + quote('記錄重跑時的實際設定') + ' -ResultDirectory <results-directory>',
+        './scripts/run-allocation-probes.ps1 -ResultDirectory <results-directory>',
         'python ./scripts/summarize-benchmarks.py <results-directory>', '```', '',
         '參考：[OpenJDK JMH](https://github.com/openjdk/jmh)、[Zig 官方下載索引](https://ziglang.org/download/index.json)。']
     text = '\n'.join(report).replace('输入', '輸入').replace('区間', '區間')
