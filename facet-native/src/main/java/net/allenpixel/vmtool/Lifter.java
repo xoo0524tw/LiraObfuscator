@@ -72,6 +72,149 @@ public final class Lifter {
         return new Lifter(cf, m, random).run();
     }
 
+    /** R6: payload-internal names for optional-dependency detection. Set by
+     *  VmRewriter before lifting; null means "no info, keep legacy direct". */
+    public static Set<String> PAYLOAD_CLASSES = null;
+
+    static boolean isPresentRef(String internalName) {
+        if (internalName.startsWith("java/")) return true;
+        Set<String> p = PAYLOAD_CLASSES;
+        if (p == null) return true;
+        return p.contains(internalName);
+    }
+
+    /** True if owner, or any param/return reference in desc, is outside the
+     *  payload (and not java/*): the call needs an erased caller bridge so
+     *  the runtime never eagerly loads the missing type. */
+    static boolean needsMethodBridge(String owner, String desc) {
+        if (!isPresentRef(owner)) return true;
+        int i = 1;
+        while (desc.charAt(i) != ')') {
+            char c = desc.charAt(i);
+            if (c == 'L') {
+                int e = desc.indexOf(';', i);
+                if (!isPresentRef(desc.substring(i + 1, e))) return true;
+                i = e + 1;
+            } else if (c == '[') {
+                int j = i;
+                while (desc.charAt(j) == '[') j++;
+                if (desc.charAt(j) == 'L') {
+                    int e = desc.indexOf(';', j);
+                    if (!isPresentRef(desc.substring(j + 1, e))) return true;
+                    i = e + 1;
+                } else i = j + 1;
+            } else i++;
+        }
+        char r = desc.charAt(desc.indexOf(')') + 1);
+        if (r == 'L') {
+            int e = desc.indexOf(';', desc.indexOf(')') + 1);
+            if (!isPresentRef(desc.substring(desc.indexOf(')') + 2, e))) return true;
+        } else if (r == '[') {
+            int j = desc.indexOf(')') + 1;
+            while (desc.charAt(j) == '[') j++;
+            if (desc.charAt(j) == 'L') {
+                int e = desc.indexOf(';', j);
+                if (!isPresentRef(desc.substring(j + 1, e))) return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean needsFieldBridge(String owner, String fieldDesc) {
+        if (!isPresentRef(owner)) return true;
+        return needsTypeBridge(fieldDesc);
+    }
+
+    static boolean needsTypeBridge(String fieldDesc) {
+        char c = fieldDesc.charAt(0);
+        if (c == 'L') {
+            int e = fieldDesc.indexOf(';');
+            return !isPresentRef(fieldDesc.substring(1, e));
+        } else if (c == '[') {
+            int j = 0;
+            while (fieldDesc.charAt(j) == '[') j++;
+            if (fieldDesc.charAt(j) == 'L') {
+                int e = fieldDesc.indexOf(';', j);
+                return !isPresentRef(fieldDesc.substring(j + 1, e));
+            }
+        }
+        return false;
+    }
+
+    /** Erase missing reference types to Object (1:1 arity/kind preserving).
+     *  Present refs, primitives and array shapes stay; only the missing
+     *  component becomes java/lang/Object. */
+    static String eraseRef(String internalName) {
+        return isPresentRef(internalName) ? internalName : "java/lang/Object";
+    }
+
+    static String eraseFieldDesc(String fieldDesc) {
+        char c = fieldDesc.charAt(0);
+        if (c == 'L') {
+            int e = fieldDesc.indexOf(';');
+            return "L" + eraseRef(fieldDesc.substring(1, e)) + ";";
+        } else if (c == '[') {
+            StringBuilder b = new StringBuilder();
+            int j = 0;
+            while (fieldDesc.charAt(j) == '[') { b.append('['); j++; }
+            if (fieldDesc.charAt(j) == 'L') {
+                int e = fieldDesc.indexOf(';', j);
+                b.append('L').append(eraseRef(fieldDesc.substring(j + 1, e))).append(';');
+            } else b.append(fieldDesc.charAt(j));
+            return b.toString();
+        }
+        return fieldDesc;
+    }
+
+    static String erasedMethodDesc(String desc) {
+        return "(" + erasedParams(desc) + ")" + erasedReturn(desc);
+    }
+
+    static String erasedParams(String desc) {
+        StringBuilder b = new StringBuilder();
+        int i = 1;
+        while (desc.charAt(i) != ')') {
+            char c = desc.charAt(i);
+            if (c == 'L') {
+                int e = desc.indexOf(';', i);
+                b.append('L').append(eraseRef(desc.substring(i + 1, e))).append(';');
+                i = e + 1;
+            } else if (c == '[') {
+                int j = i;
+                while (desc.charAt(j) == '[') j++;
+                if (desc.charAt(j) == 'L') {
+                    int e = desc.indexOf(';', j);
+                    while (i < j) { b.append('['); i++; }
+                    b.append('L').append(eraseRef(desc.substring(j + 1, e))).append(';');
+                    i = e + 1;
+                } else {
+                    b.append(desc.substring(i, j + 1));
+                    i = j + 1;
+                }
+            } else { b.append(c); i++; }
+        }
+        return b.toString();
+    }
+
+    static String erasedReturn(String desc) {
+        int r = desc.indexOf(')') + 1;
+        char rc = desc.charAt(r);
+        if (rc == 'L') {
+            int e = desc.indexOf(';', r);
+            return "L" + eraseRef(desc.substring(r + 1, e)) + ";";
+        } else if (rc == '[') {
+            int j = r;
+            while (desc.charAt(j) == '[') j++;
+            if (desc.charAt(j) == 'L') {
+                int e = desc.indexOf(';', j);
+                StringBuilder b = new StringBuilder();
+                while (r < j) { b.append('['); r++; }
+                b.append('L').append(eraseRef(desc.substring(j + 1, e))).append(';');
+                return b.toString();
+            } else return desc.substring(r, j + 1);
+        } else return String.valueOf(rc);
+    }
+
     private Lifter(ClassFile cf, ClassFile.Member m, java.util.Random random) {
         this.random = random;
         this.cf = cf;
@@ -627,22 +770,69 @@ public final class Lifter {
             case 0xAA: case 0xAB: return switchOp(in);
             case 0xB2: {
                 int kind = fieldKind(in.a);
+                String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
+                if (needsFieldBridge(owner, fdesc)) {
+                    String erased = "()" + eraseFieldDesc(fdesc);
+                    String temp = "c$" + out.erasedBridges.size();
+                    out.erasedBridges.add(new String[]{String.valueOf(Isa.SFLD_GET), owner, name, fdesc, temp, erased, "getstatic"});
+                    int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
+                    int retK = retKind(erased.charAt(erased.indexOf(')') + 1));
+                    int dst = T(depth, retK);
+                    List<Integer> ops = new ArrayList<>();
+                    if (retK >= 1 && retK <= 8) ops.add(retK);
+                    ops.add(cpIdx); ops.add(dst); ops.add(0);
+                    int op = retK == 0 ? Isa.INVOKE_V : retK == K_A ? Isa.INVOKE_A : Isa.INVOKE_W;
+                    int[] arr = new int[ops.size()];
+                    for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
+                    emit(op, arr);
+                    pushNew(retK);
+                    return false;
+                }
                 int dst = T(depth, kind);
-                emit(getsOp(kind), out.addField(Isa.SFLD_GET, refClass(in.a), fieldName(in.a), fieldDesc(in.a)), dst);
+                emit(getsOp(kind), out.addField(Isa.SFLD_GET, owner, name, fdesc), dst);
                 pushNew(kind);
                 return false;
             }
             case 0xB3: {
                 int kind = fieldKind(in.a);
+                String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
                 int v = takeTop(kind);
-                emit(putsOp(kind), out.addField(Isa.SFLD_PUT, refClass(in.a), fieldName(in.a), fieldDesc(in.a)), v);
+                if (needsFieldBridge(owner, fdesc)) {
+                    String erased = "(" + eraseFieldDesc(fdesc) + ")V";
+                    String temp = "c$" + out.erasedBridges.size();
+                    out.erasedBridges.add(new String[]{String.valueOf(Isa.SFLD_PUT), owner, name, fdesc, temp, erased, "putstatic"});
+                    int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
+                    emit(Isa.INVOKE_V, cpIdx, 1, (v << 1) | (kind == K_A ? 0 : 1));
+                    return false;
+                }
+                emit(putsOp(kind), out.addField(Isa.SFLD_PUT, owner, name, fdesc), v);
                 return false;
             }
             case 0xB4: {
                 int kind = fieldKind(in.a);
+                String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
                 int o = takeTop(K_A);
+                if (needsFieldBridge(owner, fdesc)) {
+                    String erased = "(Ljava/lang/Object;)" + eraseFieldDesc(fdesc);
+                    String temp = "c$" + out.erasedBridges.size();
+                    out.erasedBridges.add(new String[]{String.valueOf(Isa.FLD_GET), owner, name, fdesc, temp, erased, "getfield"});
+                    int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
+                    int retK = retKind(erased.charAt(erased.indexOf(')') + 1));
+                    int dst = T(depth, retK);
+                    List<Integer> ops = new ArrayList<>();
+                    if (retK >= 1 && retK <= 8) ops.add(retK);
+                    ops.add(cpIdx); ops.add(dst); ops.add(1); ops.add(o << 1);
+                    int op = retK == 0 ? Isa.INVOKE_V : retK == K_A ? Isa.INVOKE_A : Isa.INVOKE_W;
+                    int[] arr = new int[ops.size()];
+                    for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
+                    emit(op, arr);
+                    sregs[depth] = dst;
+                    skinds[depth] = retK;
+                    depth++;
+                    return false;
+                }
                 int dst = T(depth, kind);
-                emit(getfOp(kind), out.addField(Isa.FLD_GET, refClass(in.a), fieldName(in.a), fieldDesc(in.a)), dst, o);
+                emit(getfOp(kind), out.addField(Isa.FLD_GET, owner, name, fdesc), dst, o);
                 sregs[depth] = dst;
                 skinds[depth] = kind;
                 depth++;
@@ -650,9 +840,18 @@ public final class Lifter {
             }
             case 0xB5: {
                 int kind = fieldKind(in.a);
+                String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
                 int v = takeTop(kind);
                 int o = takeTop(K_A);
-                emit(putfOp(kind), out.addField(Isa.FLD_PUT, refClass(in.a), fieldName(in.a), fieldDesc(in.a)), v, o);
+                if (needsFieldBridge(owner, fdesc)) {
+                    String erased = "(Ljava/lang/Object;" + eraseFieldDesc(fdesc) + ")V";
+                    String temp = "c$" + out.erasedBridges.size();
+                    out.erasedBridges.add(new String[]{String.valueOf(Isa.FLD_PUT), owner, name, fdesc, temp, erased, "putfield"});
+                    int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
+                    emit(Isa.INVOKE_V, cpIdx, 2, (o << 1), (v << 1) | (kind == K_A ? 0 : 1));
+                    return false;
+                }
+                emit(putfOp(kind), out.addField(Isa.FLD_PUT, owner, name, fdesc), v, o);
                 return false;
             }
             case 0xB6: case 0xB7: case 0xB8: case 0xB9: return invokeOp(in);
@@ -1085,13 +1284,32 @@ public final class Lifter {
         if (kind == Isa.CALL_NEW) retKind = K_A;
 
         int cpIdx;
-        if (kind == Isa.CALL_SUPER) {
+        int constKind;
+        if (needsMethodBridge(refClass(in.a), desc)) {
+            // R6 first: an erased bridge also preserves super dispatch (the
+            // bridge body uses invokespecial) while staying lazy.
+            String origOwner = refClass(in.a), origName = methodName(in.a);
+            String erased;
+            if (kind == Isa.CALL_NEW) {
+                erased = "(" + erasedParams(desc) + ")Ljava/lang/Object;";
+            } else if (hasRecv) {
+                erased = "(Ljava/lang/Object;" + erasedParams(desc) + ")" + erasedReturn(desc);
+            } else {
+                erased = erasedMethodDesc(desc);
+            }
+            String temp = "c$" + out.erasedBridges.size();
+            out.erasedBridges.add(new String[]{String.valueOf(kind), origOwner, origName, desc, temp, erased, "method"});
+            cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
+            constKind = Isa.CALL_STATIC;
+        } else if (kind == Isa.CALL_SUPER) {
             String bridge = "v$" + out.superBridges.size();
             out.superBridges.add(new String[]{refClass(in.a), methodName(in.a), desc, bridge,
                     cf.cp.get(in.a).tag == Cp.IFACEMETHODREF ? "interface" : "class"});
             cpIdx = out.addMethod(kind, out.owner, bridge, desc);
+            constKind = kind;
         } else {
             cpIdx = out.addMethod(kind, refClass(in.a), methodName(in.a), desc);
+            constKind = kind;
         }
 
         List<Integer> ops = new ArrayList<>();

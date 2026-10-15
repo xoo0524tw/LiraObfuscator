@@ -89,6 +89,22 @@ public final class VmRewriter {
         poolName = ren.pkg + "/" + randIdent(rnd, 4, 10);
         Result result = new Result();
         result.poolClass = poolName;
+        // R6: payload-internal names gate erased caller bridges. A call/field
+        // whose owner or descriptor references outside the payload (and not
+        // java/*) gets a same-arity erased bridge so the runtime never
+        // eagerly loads the missing type.
+        Set<String> payloadClasses = new LinkedHashSet<>();
+        try (JarFile pf = new JarFile(inJar)) {
+            Enumeration<JarEntry> pen = pf.entries();
+            while (pen.hasMoreElements()) {
+                JarEntry pe = pen.nextElement();
+                String pn = pe.getName();
+                if (pn.endsWith(".class") && !pe.isDirectory())
+                    payloadClasses.add(pn.substring(0, pn.length() - ".class".length()));
+            }
+        }
+        Lifter.PAYLOAD_CLASSES = payloadClasses;
+        try {
         Map<String, byte[]> outEntries = new LinkedHashMap<>();
         Map<String, ClassFile> owners = new LinkedHashMap<>();
         Map<String, List<VmMethod>> perOwner = new LinkedHashMap<>();
@@ -208,6 +224,7 @@ public final class VmRewriter {
                 result.methodsVm++;
             }
             addBridges(cf, perOwner.get(e.getKey()));
+            addErasedBridges(cf, perOwner.get(e.getKey()));
             outEntries.put(e.getKey() + ".class", ClassWriter.write(cf));
         }
 
@@ -233,6 +250,7 @@ public final class VmRewriter {
             }
         }
         return result;
+        } finally { Lifter.PAYLOAD_CLASSES = null; }
     }
 
     private static ClassFile.Member findMethod(ClassFile cf, VmMethod vm) {
@@ -516,6 +534,186 @@ public final class VmRewriter {
     }
 
     private static final int K_A = 9;
+
+    private static List<String> splitParams(String desc) {
+        List<String> out = new ArrayList<>();
+        int i = 1;
+        while (desc.charAt(i) != ')') {
+            char c = desc.charAt(i);
+            if (c == 'L') { int e = desc.indexOf(';', i); out.add(desc.substring(i, e + 1)); i = e + 1; }
+            else if (c == '[') {
+                int j = i;
+                while (desc.charAt(j) == '[') j++;
+                if (desc.charAt(j) == 'L') { int e = desc.indexOf(';', j); out.add(desc.substring(i, e + 1)); i = e + 1; }
+                else { out.add(desc.substring(i, j + 1)); i = j + 1; }
+            } else { out.add(String.valueOf(c)); i++; }
+        }
+        return out;
+    }
+
+    private static String returnType(String desc) { return desc.substring(desc.indexOf(')') + 1); }
+
+    private static int slotWidth(String type) {
+        return type.equals("J") || type.equals("D") ? 2 : 1;
+    }
+
+    private static String internalOf(String fieldType) {
+        if (fieldType.charAt(0) == 'L') return fieldType.substring(1, fieldType.length() - 1);
+        return fieldType;
+    }
+
+    private static void emitLoad(Asm a, String type, int slot) {
+        char c = type.charAt(0);
+        if (c == 'L' || c == '[') a.aload(slot);
+        else if (c == 'J') a.lload(slot);
+        else if (c == 'F') a.fload(slot);
+        else if (c == 'D') a.dload(slot);
+        else a.iload(slot);
+    }
+
+    private static void emitReturn(Asm a, String type) {
+        char c = type.charAt(0);
+        if (c == 'V') a.op(Asm.VRETURN);
+        else if (c == 'J') a.op(Asm.LRETURN);
+        else if (c == 'F') a.op(Asm.FRETURN);
+        else if (c == 'D') a.op(Asm.DRETURN);
+        else if (c == 'L' || c == '[') a.op(Asm.ARETURN);
+        else a.op(Asm.IRETURN);
+    }
+
+    private static void emitErasedBridge(ClassFile cf, String[] b) {
+        int origKind = Integer.parseInt(b[0]);
+        String origOwner = b[1], origName = b[2], origDesc = b[3];
+        String name = b[4], erasedDesc = b[5], op = b[6];
+        Asm a = new Asm(cf);
+        List<String> eParams = splitParams(erasedDesc);
+        String eRet = returnType(erasedDesc);
+        int slot = 0;
+        if (op.equals("method")) {
+            List<String> oParams = splitParams(origDesc);
+            if (origKind == Isa.CALL_NEW) {
+                a.newObject(a.cpClass(origOwner));
+                a.op(Asm.DUP);
+                for (int k = 0; k < oParams.size(); k++) {
+                    emitLoad(a, eParams.get(k), slot);
+                    slot += slotWidth(eParams.get(k));
+                    String ot = oParams.get(k);
+                    if (ot.charAt(0) == 'L' || ot.charAt(0) == '[') {
+                        String oi = internalOf(ot);
+                        if (!oi.equals(internalOf(eParams.get(k)))) a.checkcast(a.cpClass(oi));
+                    }
+                }
+                a.invokespecial(cf.addMemberRef(Cp.METHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+                a.op(Asm.ARETURN);
+            } else {
+                boolean hasRecv = origKind != Isa.CALL_STATIC;
+                if (hasRecv) {
+                    a.aload(slot++);
+                    a.checkcast(a.cpClass(origOwner));
+                }
+                for (int k = 0; k < oParams.size(); k++) {
+                    String et = eParams.get(hasRecv ? k + 1 : k);
+                    emitLoad(a, et, slot);
+                    slot += slotWidth(et);
+                    String ot = oParams.get(k);
+                    if ((ot.charAt(0) == 'L' || ot.charAt(0) == '[') && !ot.equals(et))
+                        a.checkcast(a.cpClass(internalOf(ot)));
+                }
+                if (origKind == Isa.CALL_STATIC) {
+                    a.invokestatic(cf.addMemberRef(Cp.METHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+                } else if (origKind == Isa.CALL_ITF) {
+                    int slots = 1;
+                    for (String t : oParams) slots += slotWidth(t);
+                    a.invokeinterface(cf.addMemberRef(Cp.IFACEMETHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)), slots);
+                } else if (origKind == Isa.CALL_VIRTUAL) {
+                    a.invokevirtual(cf.addMemberRef(Cp.METHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+                } else {
+                    a.invokespecial(cf.addMemberRef(Cp.METHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+                }
+                emitReturn(a, eRet);
+            }
+        } else if (op.equals("getstatic")) {
+            a.getstatic(cf.addMemberRef(Cp.FIELDREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+            emitReturn(a, eRet);
+        } else if (op.equals("putstatic")) {
+            emitLoad(a, eParams.get(0), 0);
+            String ot = splitParams("(" + origDesc + ")V").get(0);
+            if ((ot.charAt(0) == 'L' || ot.charAt(0) == '[') && !ot.equals(eParams.get(0)))
+                a.checkcast(a.cpClass(internalOf(ot)));
+            a.putstatic(cf.addMemberRef(Cp.FIELDREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+            a.op(Asm.VRETURN);
+        } else if (op.equals("getfield")) {
+            a.ldcClass(origOwner);
+            a.pop();
+            a.aload(0);
+            a.checkcast(a.cpClass(origOwner));
+            a.getfield(cf.addMemberRef(Cp.FIELDREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+            emitReturn(a, eRet);
+        } else if (op.equals("putfield")) {
+            a.ldcClass(origOwner);
+            a.pop();
+            a.aload(0);
+            a.checkcast(a.cpClass(origOwner));
+            emitLoad(a, eParams.get(1), 1);
+            String ot = splitParams("(" + origDesc + ")V").get(0);
+            if ((ot.charAt(0) == 'L' || ot.charAt(0) == '[') && !ot.equals(eParams.get(1)))
+                a.checkcast(a.cpClass(internalOf(ot)));
+            a.putfield(cf.addMemberRef(Cp.FIELDREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+            a.op(Asm.VRETURN);
+        } else throw new IllegalStateException("bad bridge op " + op);
+        ClassFile.Member m = new ClassFile.Member();
+        m.access = (cf.isInterface() ? ClassFile.ACC_PUBLIC : ClassFile.ACC_PRIVATE)
+                | ClassFile.ACC_STATIC | ACC_SYNTHETIC;
+        m.nameIdx = cf.addUtf8(name);
+        m.descIdx = cf.addUtf8(erasedDesc);
+        ClassFile.CodeAttr code = new ClassFile.CodeAttr();
+        int locals = 0;
+        for (String t : eParams) locals += slotWidth(t);
+        code.maxStack = locals + 4;
+        code.maxLocals = locals;
+        code.code = a.toByteArray();
+        m.code = code;
+        m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
+        cf.methods.add(m);
+    }
+
+    /** R6: erased caller bridges for optional dependencies. Each distinct
+     *  (kind, owner, name, desc) gets one static bridge in the caller with
+     *  missing refs erased to Object (same arity/kind family). The bridge
+     *  body performs the exact opcode, so resolution stays lazy like plain
+     *  JVM and the VM's MethodType never eagerly loads the missing type. */
+    private void addErasedBridges(ClassFile cf, List<VmMethod> vms) {
+        Set<String> taken = new LinkedHashSet<>();
+        for (ClassFile.Member m : cf.methods) taken.add(m.name(cf));
+        Map<String, String[]> byTarget = new LinkedHashMap<>();
+        Map<String, String> tempToFinal = new LinkedHashMap<>();
+        int counter = 0;
+        for (VmMethod vm : vms) {
+            for (String[] b : vm.erasedBridges) {
+                String key = b[0] + "|" + b[1] + "#" + b[2] + "#" + b[3];
+                String[] first = byTarget.get(key);
+                if (first == null) {
+                    String name;
+                    do { name = "b$" + counter++; } while (taken.contains(name));
+                    taken.add(name);
+                    String[] rec = new String[]{b[0], b[1], b[2], b[3], name, b[5], b[6]};
+                    byTarget.put(key, rec);
+                    tempToFinal.put(vm.codeId + "#" + b[4], name);
+                } else {
+                    tempToFinal.put(vm.codeId + "#" + b[4], first[4]);
+                }
+            }
+        }
+        for (VmMethod vm : vms) {
+            for (VmMethod.Const c : vm.consts) {
+                if (c.kind != VmMethod.C_METHOD) continue;
+                if (!c.s1.equals(vm.owner)) continue;
+                String fin = tempToFinal.get(vm.codeId + "#" + c.s2);
+                if (fin != null) c.s2 = fin;
+            }
+        }
+        for (String[] b : byTarget.values()) emitErasedBridge(cf, b);
+    }
 
     // ---------------------------------------------------------------- annotations
 

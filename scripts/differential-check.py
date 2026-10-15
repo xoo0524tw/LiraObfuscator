@@ -171,7 +171,11 @@ def compile_fixture(fx_dir, classes_dir, log):
     return True, None
 
 
-def make_jar(classes_dir, jar_path, main_class, log):
+def make_jar(classes_dir, jar_path, main_class, log, excludes=()):
+    # R6: optional-dependency fixtures compile with the full API but ship the
+    # payload without the optional type, so plain execution already proves
+    # the JVM's lazy resolution. Excludes are class-file paths to delete
+    # after jarring (e.g. ["Opt.class"]).
     jar_tool = Path(java_exe()).parent / ("jar.exe" if os.name == "nt" else "jar")
     cmd = [str(jar_tool), "--create", "--file", str(jar_path),
            "--main-class", main_class, "-C", str(classes_dir), "."]
@@ -179,6 +183,15 @@ def make_jar(classes_dir, jar_path, main_class, log):
     write_output(log, out)
     if code != 0 or not jar_path.exists():
         return False, "jar exited %s (see %s)" % (code, log.name)
+    if excludes:
+        import zipfile as _zf
+        tmp = jar_path.with_suffix(".tmp.jar")
+        with _zf.ZipFile(jar_path, "r") as zin, _zf.ZipFile(tmp, "w", _zf.ZIP_STORED) as zout:
+            for item in zin.infolist():
+                if item.filename in excludes:
+                    continue
+                zout.writestr(item, zin.read(item.filename))
+        tmp.replace(jar_path)
     return True, None
 
 
@@ -443,7 +456,8 @@ def main():
             print("  harness-error: %s" % err, flush=True)
             continue
         plain_jar = fx_out / "plain.jar"
-        ok, err = make_jar(classes, plain_jar, main_class, fx_out / "jar.log")
+        ok, err = make_jar(classes, plain_jar, main_class, fx_out / "jar.log",
+                           fx.get("jarExcludes", ()))
         if not ok:
             results.append(record(fid, "harness-error", {}, err))
             print("  harness-error: %s" % err, flush=True)

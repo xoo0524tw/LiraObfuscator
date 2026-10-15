@@ -776,6 +776,30 @@
         "ClassIdentity#multiAs#()[[LA;"
       ],
       "timeoutSeconds": 120
+    },
+    {
+      "id": "optional-dependency",
+      "main": "diff.OptionalDependency",
+      "title": "unused descriptor types must stay lazy when the optional dependency is absent",
+      "audit": "R6 lazy resolution vs eager MethodType",
+      "jarExcludes": [
+        "diff/Opt.class"
+      ],
+      "vmSelect": [
+        "diff/OptionalDependency#probe#()I",
+        "diff/OptionalDependency#probeUsed#()I",
+        "diff/OptionalDependency#fieldRead#()I",
+        "diff/OptionalDependency#fieldWriteNull#()I",
+        "diff/OptionalDependency#paramNull#()Ljava/lang/String;",
+        "diff/OptionalDependency#sideEffect#()I",
+        "diff/OptionalDependency#newMissing#()Ljava/lang/Object;",
+        "diff/OptionalDependency#instanceCall#()I",
+        "diff/OptionalDependency#instanceParam#()Ljava/lang/String;",
+        "diff/OptionalDependency#ctorMissingParam#()I",
+        "diff/OptionalDependency#ifaceCall#()I",
+        "diff/OptionalDependency#instanceFieldRead#()I"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }
