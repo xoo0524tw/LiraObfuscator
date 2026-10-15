@@ -1,5 +1,7 @@
 # P0／P1 本輪收尾結果
 
+> 2026-10-15 已續作並完成本輪 P0／P1；以下保留 10/14 當時狀態。最新結果見 [2026-10-15 收尾](CLOSEOUT-RESULTS-2026-10-15.md)。
+
 日期：2026-10-14。P0 completed；P1 partial。稽核新增的 bridge、拒絕 oracle、output 資料遺失及 local-ref 累積已修復並補驗；P1 的完整語意、report 邊界及人工產品驗收仍未全部完成。沒有 last-release-good，也沒有 promotion 候選，未進入 P2。
 
 ## 原始碼與精確工具

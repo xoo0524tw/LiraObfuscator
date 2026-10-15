@@ -1,6 +1,6 @@
 # Facet VMP 式位元組碼虛擬化實作計畫(facet-vm)
 
-> 2026-10-14 新狀態：P0 completed、P1 partial。20 fixture 三模式雙 JDK、10 seed bridge、JNI local handles／並行 cache 與原子 output 已補驗；[收尾結果](Native-Optimize-Project/CLOSEOUT-RESULTS-2026-10-14.md) 列出剩餘 lifecycle／report／產品人工門檻。partial runtime 的 super-call artifact auto Native 為 31，run／fieldGet／fieldPut 及部分 lookup helpers 留 Java；不是完整 runtime 隱藏或 P7 新原生 ISA。
+> 2026-10-15 狀態：P0／P1 completed（指定能力矩陣與契約），[結果與限制](Native-Optimize-Project/CLOSEOUT-RESULTS-2026-10-15.md)。雙 JDK 各 78 執行相符／14 拒絕／4 未選取、32M retention、T4、產品五模式及 66 點新基線完成。super-call auto runtime 33 converted／26 refused，部分核心方法留 Java；P2 planned，未通過 performance／protection／promotion。以下保留原設計與歷史驗證，當前能力以本日結果為準。
 
 > **驗證補充（2026-10-13）**：已建立 JMH 多工作負載、Java 8／17、三個獨立 JVM 的效能證據，
 > 見 [benchmark/README.md](../benchmark/README.md) 與 [本次報告](../benchmark/results/2026-10-13/report.md)。
@@ -108,9 +108,9 @@ opcode)、轉換、比較(CMP 系)、分支(IF 系/IFZ 系/GOTO/SWITCH)、呼叫
    外層一次整數位運算選 shard——仍是 int switch,絕不用 handler 陣列/物件分派(kbox 的教訓)。
 3. **每指令輔助呼叫歸零**:運算元解碼、pc 推進在產生期內聯進 handler;狀態鍵只在基本塊邊界更新
    (BytecodeVM 每指令呼叫三個輔助方法的教訓)。
-4. **invoke**:MethodHandle(publicLookup) + 產生期指派的陣列槽位快取(不用 HashMap 查表);
-   建構子走 Unsafe.allocateInstance 後呼真正建構子(NEW 的身分從一而終);enum/record/abstract
-   的 NEW 拒絕該方法留 Java。monitor 用 ReentrantLock 模擬。
+4. **invoke**：使用原 caller Lookup，依 caller／實際 Pool 隔離解析與快取；後續槽位快取須保留同一存取身份。
+   NEW／constructor 保留類別存取、初始化與解析錯誤順序；abstract／interface allocation 拋 InstantiationError。
+   VM 的 monitor 明確拒絕，Native 使用 JVM monitor；不以 ReentrantLock 模擬替代。
 5. **例外**:單一 try/catch 包住 handler 本體;命中時查例外表(沿用 facet-native 已驗證的四欄位
    表格式)、清暫存、設例外暫存器、跳 handler 虛擬 pc——與 C 直譯器同一套語意。
 6. 效能驗收:demo 計算迴圈微基準,**v1 目標 ≤ 20 倍慢、期望 ≤ 10 倍**(參考者是數百倍)。
