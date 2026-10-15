@@ -10,6 +10,7 @@ param(
     [int]$Forks = 3,
     [int]$WarmupIterations = 3,
     [int]$MeasurementIterations = 5,
+    [ValidateRange(1,100)][int]$StartupForks = 10,
     [string]$IterationTime = '500ms',
     [string]$AntivirusContext = 'Not recorded',
     [switch]$SkipBuild,
@@ -62,7 +63,7 @@ $metadata = [ordered]@{
     harnessSha256=(Get-FileHash $harness -Algorithm SHA256).Hash;
     artifacts=(Get-Content (Join-Path $variantDir 'artifacts.json') -Raw | ConvertFrom-Json);
     forks=$(if($Profile -eq 'Full'){$Forks}else{1}); warmupIterations=$(if($Profile -eq 'Full'){$WarmupIterations}else{1}); measurementIterations=$(if($Profile -eq 'Full'){$MeasurementIterations}else{1}); iterationTime=$(if($Profile -eq 'Full'){$IterationTime}else{'100ms'});
-    jvmArguments=@('-Xms256m','-Xmx256m','-XX:+UseSerialGC','-Dfile.encoding=UTF-8'); threads=1
+    jvmArguments=@('-Xms256m','-Xmx256m','-XX:+UseSerialGC','-Dfile.encoding=UTF-8'); threads=1; startupForks=$StartupForks
 }
 $sourcePaths = @(& rg --files (Join-Path $FacetRoot 'benchmark') (Join-Path $FacetRoot 'scripts') (Join-Path $FacetRoot 'facet-native\src') -g '*.java' -g '*.ps1' -g '*.gradle' -g '*.txt' -g '*.c' -g '*.h')
 $metadata.sourceFiles = @($sourcePaths | ForEach-Object { [ordered]@{path=[IO.Path]::GetRelativePath($FacetRoot,$_); sha256=(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash} })
@@ -97,7 +98,7 @@ foreach ($runtime in $Runtimes) {
     }
     foreach ($mode in $availableModes[$runtime]) {
         $classpath = "$harness;$variantDir\$mode.jar"
-        foreach ($attempt in 1..5) {
+        foreach ($attempt in 1..$StartupForks) {
             $clock = [Diagnostics.Stopwatch]::StartNew()
             $startupPath = Join-Path $ResultDirectory "java-$runtime-$mode-startup-$attempt.txt"
             & $java '-Xms256m' '-Xmx256m' '-XX:+UseSerialGC' '-Dfile.encoding=UTF-8' '-cp' $classpath $StartupMain *> $startupPath
