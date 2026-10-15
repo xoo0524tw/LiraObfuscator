@@ -529,7 +529,7 @@
   "lastReleaseGood": null,
   "promotion": "not-ready",
   "nextPhase": "P2 planned; not started",
-  "artifactArchive": "D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261015-r1",
+  "artifactArchive": "D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261015-r2",
   "protectionProfile": "p1-static-inspection-20261015-v4",
   "nativeLoaderContext": "single-artifact-and-loader/registration-checked",
   "superCallAutoRuntime": {
