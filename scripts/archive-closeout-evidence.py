@@ -10,7 +10,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 SUFFIXES = {".jar", ".dll", ".so", ".dylib", ".bin", ".class", ".exe", ".tar", ".zip",
-            ".json", ".log", ".txt", ".md", ".csv", ".tsv", ".java", ".py", ".ps1", ".c", ".h", ".patch", ".gradle", ".png"}
+            ".json", ".log", ".txt", ".md", ".csv", ".tsv", ".java", ".py", ".ps1", ".c", ".h", ".patch", ".gradle", ".png", ".properties"}
 SECRET = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|-----BEGIN CERTIFICATE-----|\b(?:api[_-]?key|password)\b[\"']?\s*[:=]\s*[\"']?[^\s\"',}]+", re.I)
 MAPPING_FIELD = re.compile(r"\t\t(?:private|protected|public) (?:(?:static|final|volatile|transient) )*[A-Za-z_$][A-Za-z0-9_.$]*(?:\[\])* (?:apiKey|password)\t=>\t[A-Za-z_$][A-Za-z0-9_$]*")
 
