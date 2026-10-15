@@ -71,6 +71,9 @@ public final class Asm {
     public void invokespecial(int cp) { op(0xB7); idx(cp); }
     public void invokestatic(int cp) { op(0xB8); idx(cp); }
     public void invokevirtual(int cp) { op(0xB6); idx(cp); }
+    public void invokeinterface(int cp, int count) { op(0xB9); idx(cp); b.write(count & 0xFF); b.write(0); }
+    public void ldcClass(String internal) { int c = cpClass(internal); if (c <= 255) op1(0x12, c); else op2(0x13, c); }
+    public void pop() { op(0x57); }
     public void anewarray(int classCp) { op(0xBD); idx(classCp); }
     public void newObject(int classCp) { op(NEW); idx(classCp); }
     public void checkcast(int classCp) { op(0xC0); idx(classCp); }

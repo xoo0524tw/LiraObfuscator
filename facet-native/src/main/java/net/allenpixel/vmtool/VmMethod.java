@@ -29,6 +29,7 @@ public final class VmMethod {
     public int codeId = -1;
     public int[][] paramMap;    // {jvmSlot, kind, regIdx} for the stub
     public final List<String[]> superBridges = new ArrayList<>(); // {owner, name, desc, bridgeName}
+    public final List<String[]> erasedBridges = new ArrayList<>(); // R6 {origKind, origOwner, origName, origDesc, tempName, erasedDesc, fieldOp}
 
     public int addConst(Const c) {
         consts.add(c);
