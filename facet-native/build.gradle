@@ -98,7 +98,7 @@ tasks.register('verifyDifferential', Exec) {
         def destination = rootProject.file('.evidence/native-optimize/check-'+java.time.Instant.now().toEpochMilli())
         ext.evidenceDirectory = destination
         commandLine 'python', 'scripts/differential-check.py', '--fixtures',
-                'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation,protected-access,constructor-access',
+                'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation,protected-access,constructor-access,class-identity,optional-dependency,bridge-identity,bridge-interface,bridge-super',
                 '--modes', 'vm,native', '--out', destination.absolutePath
     }
 }
