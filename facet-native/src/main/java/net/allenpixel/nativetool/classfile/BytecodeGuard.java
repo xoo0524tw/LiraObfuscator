@@ -55,6 +55,79 @@ public final class BytecodeGuard {
         return new Analyzer<>(verifier).analyze(owner.name,method);
     }
     public static final class Scope implements AutoCloseable {
+    /** R9: best-effort member metadata without initializing anything. Returns
+     *  null when the owner or its signature types are unavailable (e.g. an
+     *  optional dependency absent at conversion); callers fall back to the
+     *  symbolic owner for the receiver cast. */
+    public static Boolean isProtectedMember(String ownerInternal, String name, String desc, boolean field) {
+        Scope scope = CURRENT.get();
+        if (scope == null) return null;
+        try {
+            Class<?> owner = Class.forName(ownerInternal.replace('/', '.'), false, scope.loader);
+            if (field) {
+                try {
+                    return java.lang.reflect.Modifier.isProtected(owner.getDeclaredField(name).getModifiers());
+                } catch (NoSuchFieldException e) {
+                    return null;
+                }
+            }
+            List<Class<?>> params = new ArrayList<>();
+            int i = 1;
+            while (desc.charAt(i) != ')') {
+                char c = desc.charAt(i);
+                if (c == 'L') {
+                    int e = desc.indexOf(';', i);
+                    params.add(Class.forName(desc.substring(i + 1, e).replace('/', '.'), false, scope.loader));
+                    i = e + 1;
+                } else if (c == '[') {
+                    int j = i;
+                    while (desc.charAt(j) == '[') j++;
+                    if (desc.charAt(j) == 'L') {
+                        int e = desc.indexOf(';', j);
+                        params.add(Class.forName(desc.substring(i, e + 1).replace('/', '.'), false, scope.loader));
+                        i = e + 1;
+                    } else {
+                        params.add(arrayPrimitive(desc.substring(i, j + 1)));
+                        i = j + 1;
+                    }
+                } else {
+                    params.add(primitive(c));
+                    i++;
+                }
+            }
+            try {
+                java.lang.reflect.Method m = owner.getDeclaredMethod(name, params.toArray(new Class<?>[0]));
+                return java.lang.reflect.Modifier.isProtected(m.getModifiers());
+            } catch (NoSuchMethodException e) {
+                return null;
+            }
+        } catch (LinkageError | ClassNotFoundException e) {
+            return null;
+        }
+    }
+
+    private static Class<?> primitive(char c) {
+        switch (c) {
+            case 'Z': return boolean.class;
+            case 'B': return byte.class;
+            case 'C': return char.class;
+            case 'S': return short.class;
+            case 'I': return int.class;
+            case 'J': return long.class;
+            case 'F': return float.class;
+            case 'D': return double.class;
+            case 'V': return void.class;
+            default: throw new IllegalArgumentException("bad primitive " + c);
+        }
+    }
+
+    private static Class<?> arrayPrimitive(String desc) throws ClassNotFoundException {
+        int dims = 0;
+        while (desc.charAt(dims) == '[') dims++;
+        Class<?> base = primitive(desc.charAt(dims));
+        for (int k = 0; k < dims; k++) base = java.lang.reflect.Array.newInstance(base, 0).getClass();
+        return base;
+    }
         private final URLClassLoader loader;
         private final Set<String> verified = new HashSet<>();
         private final Scope previous = CURRENT.get();

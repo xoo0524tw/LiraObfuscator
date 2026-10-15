@@ -800,6 +800,49 @@
         "diff/OptionalDependency#instanceFieldRead#()I"
       ],
       "timeoutSeconds": 120
+    },
+    {
+      "id": "bridge-identity",
+      "main": "bdg.Caller",
+      "title": "user methods named like temp/final bridges must never be retargeted",
+      "audit": "R7 bridge reference identity",
+      "vmSelect": [
+        "bdg/Caller#probe#()I",
+        "bdg/Caller#probeOverload#()I",
+        "bdg/Caller#probeOther#()I",
+        "bdg/Caller#icall#()I",
+        "bdg/Caller#c$0#()I"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "bridge-interface",
+      "main": "bdg.IfaceProbe",
+      "title": "interface static/default calls keep their InterfaceMethodref identity",
+      "audit": "R8 CP reference tag",
+      "vmSelect": [
+        "bdg/IfaceProbe#ifaceStatic#()I",
+        "bdg/IfaceProbe#ifaceOptStatic#()I",
+        "bdg/IfaceProbe#defaultSuper#()I",
+        "bdg/IfaceProbe#classStatic#()I",
+        "bdg/IfaceProbe#classInstance#()I"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "id": "bridge-super",
+      "main": "bdg.Sub",
+      "title": "external super helpers keep caller receiver constraints",
+      "audit": "R9 special receiver type",
+      "vmSelect": [
+        "bdg/Sub#probe#()I",
+        "bdg/Sub#probeField#()I",
+        "bdg/Sub#defaultSuper#()I",
+        "bdg/Sub#virt#()I",
+        "bdg/Sub#probePriv#()I",
+        "bdg/Sub#nullRecv#()I"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }

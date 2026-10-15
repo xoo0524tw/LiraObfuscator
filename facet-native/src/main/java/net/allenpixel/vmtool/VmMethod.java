@@ -13,6 +13,8 @@ public final class VmMethod {
         public String s1, s2, s3;
         public int i1;
         public int[] spec;      // switch payload
+        public boolean bridge;  // R7: generated erased-bridge reference; only
+                                // flagged consts are ever retargeted, never by name
 
         Const(int kind) { this.kind = kind; }
     }

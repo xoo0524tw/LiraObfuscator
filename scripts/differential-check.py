@@ -151,8 +151,22 @@ def compile_fixture(fx_dir, classes_dir, log):
     if not sources:
         return False, "no sources under " + str(fx_dir / "src")
     classes_dir.mkdir(parents=True, exist_ok=True)
+    # R7-R9: external dependencies live in dep-src/ and are compiled first so
+    # payload sources resolve against the same API the audit used.
+    dep_sources = sorted((fx_dir / "dep-src").rglob("*.java")) if (fx_dir / "dep-src").is_dir() else []
+    if dep_sources:
+        dep_classes = classes_dir.parent / "dep-classes"
+        dep_classes.mkdir(parents=True, exist_ok=True)
+        cmd = [str(javac_exe()), "-encoding", "UTF-8", "--release", "8", "-nowarn",
+               "-d", str(dep_classes)] + [str(s) for s in dep_sources]
+        code, out, _ = run(cmd, fx_dir, 300)
+        write_output(log.with_name(log.stem + "-dep" + log.suffix), out)
+        if code != 0:
+            return False, "dep javac exited %s" % code
     cmd = [str(javac_exe()), "-encoding", "UTF-8", "--release", "8", "-nowarn",
            "-d", str(classes_dir)] + [str(s) for s in sources]
+    if dep_sources:
+        cmd[cmd.index("-d") + 2:cmd.index("-d") + 2] = ["-cp", str(classes_dir.parent / "dep-classes")]
     code, out, _ = run(cmd, fx_dir, 300)
     write_output(log, out)
     if code != 0:
@@ -199,11 +213,13 @@ def write_selection(path, identities):
     path.write_text("\n".join(identities) + "\n", encoding="utf-8", errors="surrogateescape")
 
 
-def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_marker=None):
+def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_marker=None, classpath=None):
     """Returns (ok, error, toolOutput). ok is True, False, or the string "timeout"."""
     cc = os.environ.get("FACET_CC")
     cmd = [str(java_exe()), "-jar", str(TOOL_JAR), "--in", str(plain_jar),
            "--out", str(out_jar), "--work", str(work)]
+    if classpath is not None:
+        cmd += ["--classpath", str(classpath)]
     if mode == "vm":
         cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed)]
     elif mode == "native":
@@ -323,9 +339,10 @@ def coverage(mode, out, identities, work, native_identities=None, artifact=None)
     }
 
 
-def run_jar(jar_path, main_class, args, jvm_args, work_dir, timeout, log, runtime_java=None):
+def run_jar(jar_path, main_class, args, jvm_args, work_dir, timeout, log, runtime_java=None, extra_cp=()):
+    cp = str(jar_path) + "".join(os.pathsep + str(e) for e in extra_cp if e)
     cmd = [str(runtime_java or java_exe()), "-Dfile.encoding=UTF-8"] + list(jvm_args) + \
-          ["-cp", str(jar_path), main_class] + list(args)
+          ["-cp", cp, main_class] + list(args)
     code, out, timed_out = run(cmd, work_dir, timeout)
     write_output(log, out)
     return code, out, timed_out
@@ -462,11 +479,24 @@ def main():
             results.append(record(fid, "harness-error", {}, err))
             print("  harness-error: %s" % err, flush=True)
             continue
+        # R7-R9: external dependencies are compiled from dep-src/, bound at
+        # conversion via --classpath and present on every runtime classpath,
+        # exactly like the audit's dependency.jar setup.
+        dep_jar = None
+        if (fx["_dir"] / "dep-src").is_dir():
+            dep_classes = fx_out / "dep-classes"
+            dep_jar = fx_out / "dep.jar"
+            ok, err = make_jar(dep_classes, dep_jar, main_class, fx_out / "dep-jar.log")
+            if not ok:
+                results.append(record(fid, "harness-error", {}, err))
+                print("  harness-error: %s" % err, flush=True)
+                continue
 
         plain_dir = fx_out / "run-plain"
         plain_dir.mkdir(exist_ok=True)
         pcode, pout, pto = run_jar(plain_jar, main_class, fx.get("args", []),
-                                   fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log", runtime_java)
+                                   fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log", runtime_java,
+                                   extra_cp=[dep_jar] if dep_jar else [])
         oracle, plain_diagnostics = jni_diagnostics(pout, fx.get("allowJvmDiagnostics", []))
         (fx_out / "plain.normalized.txt").write_text(oracle, encoding="utf-8", errors="surrogateescape")
         if pto:
@@ -512,7 +542,8 @@ def main():
             work = fx_out / ("%s-work" % mode)
             work.mkdir(exist_ok=True)
             ok, cerr, cout = convert(mode, plain_jar, variant_jar, work, sel, args.vm_seed,
-                                     fx_out / ("%s-convert.log" % mode), marker)
+                                     fx_out / ("%s-convert.log" % mode), marker,
+                                     classpath=dep_jar)
             if ok is True:
                 cov = coverage(mode, cout, identities, work, marker_ids, variant_jar)
                 per_mode[mode] = {"coverage": cov}
@@ -534,7 +565,8 @@ def main():
                 rdir.mkdir(exist_ok=True)
                 code, out, timed_out = run_jar(variant_jar, main_class, fx.get("args", []),
                                                fx.get("jvmArgs", []), rdir, timeout,
-                                               fx_out / ("run-%s.log" % mode), runtime_java)
+                                               fx_out / ("run-%s.log" % mode), runtime_java,
+                                               extra_cp=[dep_jar] if dep_jar else [])
                 got, diagnostics = jni_diagnostics(out, fx.get("allowJvmDiagnostics", []))
                 (fx_out / (mode + ".normalized.txt")).write_text(got, encoding="utf-8", errors="surrogateescape")
                 crashed = code is not None and code != 0 and (

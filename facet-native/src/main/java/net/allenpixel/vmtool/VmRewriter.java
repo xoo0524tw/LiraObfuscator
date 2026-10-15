@@ -224,7 +224,7 @@ public final class VmRewriter {
                 result.methodsVm++;
             }
             addBridges(cf, perOwner.get(e.getKey()));
-            addErasedBridges(cf, perOwner.get(e.getKey()));
+            result.semanticsBridges.addAll(addErasedBridges(cf, perOwner.get(e.getKey())));
             outEntries.put(e.getKey() + ".class", ClassWriter.write(cf));
         }
 
@@ -581,10 +581,14 @@ public final class VmRewriter {
         else a.op(Asm.IRETURN);
     }
 
-    private static void emitErasedBridge(ClassFile cf, String[] b) {
+    private static String emitErasedBridge(ClassFile cf, String[] b) {
         int origKind = Integer.parseInt(b[0]);
         String origOwner = b[1], origName = b[2], origDesc = b[3];
         String name = b[4], erasedDesc = b[5], op = b[6];
+        // R8: original CP reference tag travels with the bridge metadata, so
+        // an InterfaceMethodref call keeps its interface identity without
+        // loading the (possibly missing) dependency to decide.
+        boolean isIfaceRef = b.length > 7 && Integer.parseInt(b[7]) == Cp.IFACEMETHODREF;
         Asm a = new Asm(cf);
         List<String> eParams = splitParams(erasedDesc);
         String eRet = returnType(erasedDesc);
@@ -609,7 +613,21 @@ public final class VmRewriter {
                 boolean hasRecv = origKind != Isa.CALL_STATIC;
                 if (hasRecv) {
                     a.aload(slot++);
-                    a.checkcast(a.cpClass(origOwner));
+                    // R9: invokespecial needs the caller type as receiver
+                    // (verifier: not assignable otherwise); virtual/interface
+                    // keep the symbolic owner so protected checks stay exact,
+                    // unless the member is known protected (then the verifier
+                    // requires the caller/subclass shape instead).
+                    boolean special = origKind == Isa.CALL_PRIVATE || origKind == Isa.CALL_SUPER;
+                    String recv = origOwner;
+                    if (special) recv = cf.className();
+                    else {
+                        Boolean prot = null;
+                        try { prot = BytecodeGuard.Scope.isProtectedMember(origOwner, origName, origDesc, false); }
+                        catch (RuntimeException ignored) { }
+                        if (Boolean.TRUE.equals(prot)) recv = cf.className();
+                    }
+                    a.checkcast(a.cpClass(recv));
                 }
                 for (int k = 0; k < oParams.size(); k++) {
                     String et = eParams.get(hasRecv ? k + 1 : k);
@@ -620,7 +638,9 @@ public final class VmRewriter {
                         a.checkcast(a.cpClass(internalOf(ot)));
                 }
                 if (origKind == Isa.CALL_STATIC) {
-                    a.invokestatic(cf.addMemberRef(Cp.METHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+                    int ref = cf.addMemberRef(isIfaceRef ? Cp.IFACEMETHODREF : Cp.METHODREF,
+                            a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc));
+                    a.invokestatic(ref);
                 } else if (origKind == Isa.CALL_ITF) {
                     int slots = 1;
                     for (String t : oParams) slots += slotWidth(t);
@@ -628,7 +648,9 @@ public final class VmRewriter {
                 } else if (origKind == Isa.CALL_VIRTUAL) {
                     a.invokevirtual(cf.addMemberRef(Cp.METHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
                 } else {
-                    a.invokespecial(cf.addMemberRef(Cp.METHODREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
+                    int ref = cf.addMemberRef(isIfaceRef ? Cp.IFACEMETHODREF : Cp.METHODREF,
+                            a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc));
+                    a.invokespecial(ref);
                 }
                 emitReturn(a, eRet);
             }
@@ -646,14 +668,26 @@ public final class VmRewriter {
             a.ldcClass(origOwner);
             a.pop();
             a.aload(0);
-            a.checkcast(a.cpClass(origOwner));
+            // R9: protected instance fields need the caller shape for the
+            // verifier; public/unknown keep the symbolic owner.
+            String recv = origOwner;
+            try {
+                if (Boolean.TRUE.equals(BytecodeGuard.Scope.isProtectedMember(origOwner, origName, origDesc, true)))
+                    recv = cf.className();
+            } catch (RuntimeException ignored) { }
+            a.checkcast(a.cpClass(recv));
             a.getfield(cf.addMemberRef(Cp.FIELDREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
             emitReturn(a, eRet);
         } else if (op.equals("putfield")) {
             a.ldcClass(origOwner);
             a.pop();
             a.aload(0);
-            a.checkcast(a.cpClass(origOwner));
+            String recv = origOwner;
+            try {
+                if (Boolean.TRUE.equals(BytecodeGuard.Scope.isProtectedMember(origOwner, origName, origDesc, true)))
+                    recv = cf.className();
+            } catch (RuntimeException ignored) { }
+            a.checkcast(a.cpClass(recv));
             emitLoad(a, eParams.get(1), 1);
             String ot = splitParams("(" + origDesc + ")V").get(0);
             if ((ot.charAt(0) == 'L' || ot.charAt(0) == '[') && !ot.equals(eParams.get(1)))
@@ -675,6 +709,7 @@ public final class VmRewriter {
         m.code = code;
         m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
         cf.methods.add(m);
+        return net.allenpixel.nativetool.contract.ConversionReport.hash(code.code);
     }
 
     /** R6: erased caller bridges for optional dependencies. Each distinct
@@ -682,37 +717,53 @@ public final class VmRewriter {
      *  missing refs erased to Object (same arity/kind family). The bridge
      *  body performs the exact opcode, so resolution stays lazy like plain
      *  JVM and the VM's MethodType never eagerly loads the missing type. */
-    private void addErasedBridges(ClassFile cf, List<VmMethod> vms) {
+    private List<Map<String, Object>> addErasedBridges(ClassFile cf, List<VmMethod> vms) {
+        // R7: retarget by recorded const index, never by name scan: a user
+        // method literally named c$0 must never be touched. R8: the original
+        // CP reference tag is part of the identity, so an InterfaceMethodref
+        // call keeps its interface identity in the helper body.
         Set<String> taken = new LinkedHashSet<>();
         for (ClassFile.Member m : cf.methods) taken.add(m.name(cf));
         Map<String, String[]> byTarget = new LinkedHashMap<>();
-        Map<String, String> tempToFinal = new LinkedHashMap<>();
+        Map<String, List<String>> users = new LinkedHashMap<>();
         int counter = 0;
         for (VmMethod vm : vms) {
+            String vmId = vm.owner + "#" + vm.name + "#" + vm.desc;
             for (String[] b : vm.erasedBridges) {
-                String key = b[0] + "|" + b[1] + "#" + b[2] + "#" + b[3];
+                String key = b[0] + "|" + b[1] + "#" + b[2] + "#" + b[3] + "#" + b[7];
                 String[] first = byTarget.get(key);
+                int cpIdx = Integer.parseInt(b[8]);
+                VmMethod.Const c = vm.consts.get(cpIdx);
                 if (first == null) {
                     String name;
                     do { name = "b$" + counter++; } while (taken.contains(name));
                     taken.add(name);
-                    String[] rec = new String[]{b[0], b[1], b[2], b[3], name, b[5], b[6]};
+                    String[] rec = new String[]{b[0], b[1], b[2], b[3], name, b[5], b[6], b[7]};
                     byTarget.put(key, rec);
-                    tempToFinal.put(vm.codeId + "#" + b[4], name);
+                    users.put(key, new ArrayList<>(List.of(vmId)));
+                    c.s2 = name;
                 } else {
-                    tempToFinal.put(vm.codeId + "#" + b[4], first[4]);
+                    c.s2 = first[4];
+                    List<String> u = users.get(key);
+                    if (!u.contains(vmId)) u.add(vmId);
                 }
             }
         }
-        for (VmMethod vm : vms) {
-            for (VmMethod.Const c : vm.consts) {
-                if (c.kind != VmMethod.C_METHOD) continue;
-                if (!c.s1.equals(vm.owner)) continue;
-                String fin = tempToFinal.get(vm.codeId + "#" + c.s2);
-                if (fin != null) c.s2 = fin;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map.Entry<String, String[]> e : byTarget.entrySet()) {
+            String[] b = e.getValue();
+            String codeHash = emitErasedBridge(cf, b);
+            String bridgeId = cf.className() + "#" + b[4] + "#" + b[5];
+            for (String user : users.get(e.getKey())) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("source", user);
+                row.put("bridge", bridgeId);
+                row.put("execution", "java-original-caller-erased-bridge");
+                row.put("codeSha256", codeHash);
+                rows.add(row);
             }
         }
-        for (String[] b : byTarget.values()) emitErasedBridge(cf, b);
+        return rows;
     }
 
     // ---------------------------------------------------------------- annotations
