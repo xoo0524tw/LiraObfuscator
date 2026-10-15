@@ -665,7 +665,7 @@ public final class Lifter {
             case 0xBC: {
                 int len = takeTop(5);
                 int dst = T(depth, K_A);
-                emit(Isa.NEWARR, dst, len, out.addClass(atypeDesc(in.a)));
+                emit(Isa.NEWARR, dst, len, out.addPrimitive(atypeDesc(in.a)));
                 sregs[depth] = dst;
                 skinds[depth] = K_A;
                 depth++;

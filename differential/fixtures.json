@@ -723,6 +723,59 @@
         "diff/ConstructorAccess#instance#(Ljava/lang/Object;)Z"
       ],
       "timeoutSeconds": 120
+    },
+    {
+      "id": "class-identity",
+      "main": "ClassIdentity",
+      "title": "single-char class names must not collide with primitive descriptors",
+      "audit": "R5 class identity vs primitive encoding",
+      "vmSelect": [
+        "ClassIdentity#aclass#()Ljava/lang/Class;",
+        "ClassIdentity#iclass#()Ljava/lang/Class;",
+        "ClassIdentity#jclass#()Ljava/lang/Class;",
+        "ClassIdentity#vclass#()Ljava/lang/Class;",
+        "ClassIdentity#zclass#()Ljava/lang/Class;",
+        "ClassIdentity#intArrayClass#()Ljava/lang/Class;",
+        "ClassIdentity#aArrayClass#()Ljava/lang/Class;",
+        "ClassIdentity#iArrayClass#()Ljava/lang/Class;",
+        "ClassIdentity#newA#()Ljava/lang/Object;",
+        "ClassIdentity#newI#()Ljava/lang/Object;",
+        "ClassIdentity#callA#()Ljava/lang/String;",
+        "ClassIdentity#callI#()Ljava/lang/String;",
+        "ClassIdentity#fieldA#()I",
+        "ClassIdentity#fieldI#()I",
+        "ClassIdentity#isA#(Ljava/lang/Object;)Z",
+        "ClassIdentity#isI#(Ljava/lang/Object;)Z",
+        "ClassIdentity#castA#(Ljava/lang/Object;)Ljava/lang/String;",
+        "ClassIdentity#newInts#(I)[I",
+        "ClassIdentity#newAs#(I)[LA;",
+        "ClassIdentity#multiInts#()[[I",
+        "ClassIdentity#multiAs#()[[LA;"
+      ],
+      "nativeSelect": [
+        "ClassIdentity#aclass#()Ljava/lang/Class;",
+        "ClassIdentity#iclass#()Ljava/lang/Class;",
+        "ClassIdentity#jclass#()Ljava/lang/Class;",
+        "ClassIdentity#vclass#()Ljava/lang/Class;",
+        "ClassIdentity#zclass#()Ljava/lang/Class;",
+        "ClassIdentity#intArrayClass#()Ljava/lang/Class;",
+        "ClassIdentity#aArrayClass#()Ljava/lang/Class;",
+        "ClassIdentity#iArrayClass#()Ljava/lang/Class;",
+        "ClassIdentity#newA#()Ljava/lang/Object;",
+        "ClassIdentity#newI#()Ljava/lang/Object;",
+        "ClassIdentity#callA#()Ljava/lang/String;",
+        "ClassIdentity#callI#()Ljava/lang/String;",
+        "ClassIdentity#fieldA#()I",
+        "ClassIdentity#fieldI#()I",
+        "ClassIdentity#isA#(Ljava/lang/Object;)Z",
+        "ClassIdentity#isI#(Ljava/lang/Object;)Z",
+        "ClassIdentity#castA#(Ljava/lang/Object;)Ljava/lang/String;",
+        "ClassIdentity#newInts#(I)[I",
+        "ClassIdentity#newAs#(I)[LA;",
+        "ClassIdentity#multiInts#()[[I",
+        "ClassIdentity#multiAs#()[[LA;"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }

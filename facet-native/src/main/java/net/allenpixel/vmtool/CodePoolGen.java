@@ -221,7 +221,10 @@ public final class CodePoolGen {
                 h.invokevirtual(h.cpMethodRef("java/lang/String", "toCharArray", "()[C"));
                 break;
             }
-            case VmMethod.C_CLASS: {
+            case VmMethod.C_CLASS: case VmMethod.C_PRIMITIVE: {
+                // R5: both ship as String[1]; the content distinguishes them.
+                // C_CLASS is descriptor form (L...; or [...), never a bare
+                // primitive; C_PRIMITIVE is a single primitive char for NEWARR.
                 h.pushInt(1);
                 h.anewarray(h.cpClass("java/lang/String"));
                 h.op(Asm.DUP);
