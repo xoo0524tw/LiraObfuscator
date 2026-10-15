@@ -1,0 +1,53 @@
+{
+  "schema": "native-opt-closeout-seal/1",
+  "status": "sealed",
+  "sealedUtc": "2026-10-15T08:45:07.123881+00:00",
+  "archive": "D:\\OpenArchive\\LiraObfuscator\\native-optimize\\closeout-20261015-r2",
+  "archiveSourceHead": "00a3bc27e981cb2ab5360d56b35670e936c9a7fe",
+  "runtimeSource": "0eae4fa4b7bc39d8149faa4aab5e0d020e67b398",
+  "canonicalToolSha256": "35e7b7ded6fef9d917cd801b36054901ac21a44531fcf3cbb8768fef16c23a4f",
+  "manifestSha256": "fdc6083e90aa0730c58da622d65756b5f5fdaea01d638e1b2e32b28f195a2e35",
+  "verificationSha256": "873566531b0392e9abfd601f9aff5975113e40b598cb14276784e0834cc0d8e3",
+  "manifestFiles": 22265,
+  "manifestBytes": 7426919051,
+  "sourceAndCopyHashMismatches": 0,
+  "independentPostcopy": {
+    "artifactHashesChecked": 22265,
+    "sourceHashesChecked": 22265,
+    "sourceAndCopyHashMismatches": 0
+  },
+  "secretPatternHits": [],
+  "mappingMetadataMatches": 10,
+  "secretScanSkippedLargeFiles": [],
+  "scanScope": "Text pattern scan of json/log/md/txt below 8 MiB; not binary credential analysis.",
+  "p0": "completed",
+  "p1": "completed-with-declared-capability-boundaries",
+  "protection": "not-evaluated",
+  "performanceTargets": "not-passed",
+  "lastReleaseGood": null,
+  "tags": [
+    "native-opt/p1-function-verified-2026-10-15",
+    "native-opt/baseline-corrected-2026-10-15"
+  ],
+  "unsealedAttempt": {
+    "path": "D:/OpenArchive/LiraObfuscator/native-optimize/closeout-20261015-r1",
+    "status": "aborted-before-verification; retained",
+    "reason": "Controller log self-inclusion; r2 active log is outside snapshot source."
+  },
+  "lateGeneratedArtifacts": {
+    "ARCHIVE-CLI.log": {
+      "sha256": "831b7ac8fa45e92915583c8ab0bbfc402f7ad5fd679b725e19182cc10bc5a258",
+      "bytes": 2726
+    },
+    "verify-archive.py": {
+      "sha256": "b23f97dba63edf60a01a745d5c37f5538451bc31e6618aff383164f51e0f9f1c",
+      "bytes": 1840
+    },
+    "POSTCOPY-VERIFICATION.json": {
+      "sha256": "93a744e5a9381f288cae9da034ae1379693809647b776fac3f82bbb41f0b0b2b",
+      "bytes": 347
+    }
+  },
+  "receiptArchiveCopy": "ARCHIVE-RECEIPT.json",
+  "closure": "MANIFEST describes the immutable snapshot at archiveSourceHead. Verification, external controller log and this Git-tracked receipt form a one-way seal, avoiding self-hash cycles."
+}
