@@ -64,6 +64,17 @@ public final class ContractCheck {
                     throw new AssertionError("Accepted malformed " + kind + " on " + backend);
                 }
             }
+            for(String kind:List.of("underflow","valid-no-init")) {
+                Path candidate=dir.resolve(kind+".jar");
+                try(var jar=new java.util.jar.JarOutputStream(Files.newOutputStream(candidate))) {
+                    jar.putNextEntry(new java.util.jar.JarEntry("sample/Owner.class"));jar.write(malformed(kind));jar.closeEntry();
+                }
+                boolean rejected=false;
+                try { BytecodeGuard.verifyCandidate(candidate,Set.of("sample/Owner")); }
+                catch(IllegalStateException expected) { rejected=true; }
+                if(rejected!=kind.equals("underflow"))throw new AssertionError("Candidate verification: "+kind);
+                count++;
+            }
             Path profilePath = dir.resolve("profile.json");
             Map<String,Object> profile = profile(hash);
             Files.writeString(profilePath, Json.write(profile)); ProtectionProfile.read(profilePath); count++;
@@ -96,6 +107,13 @@ public final class ContractCheck {
         else if (!kind.equals("underflow")) mv.visitInsn(Opcodes.ICONST_1);
         mv.visitInsn(Opcodes.IRETURN); mv.visitLabel(end);
         if (kind.equals("bad-handler")) mv.visitTryCatchBlock(end,start,end,"java/lang/Exception");
-        mv.visitMaxs(kind.equals("max-stack")?0:1,0); mv.visitEnd(); cw.visitEnd(); return cw.toByteArray();
+        mv.visitMaxs(kind.equals("max-stack")?0:1,0); mv.visitEnd();
+        if(kind.equals("valid-no-init")) {
+            MethodVisitor init=cw.visitMethod(Opcodes.ACC_STATIC,"<clinit>","()V",null,null);init.visitCode();
+            init.visitTypeInsn(Opcodes.NEW,"java/lang/AssertionError");init.visitInsn(Opcodes.DUP);
+            init.visitMethodInsn(Opcodes.INVOKESPECIAL,"java/lang/AssertionError","<init>","()V",false);init.visitInsn(Opcodes.ATHROW);
+            init.visitMaxs(2,0);init.visitEnd();
+        }
+        cw.visitEnd(); return cw.toByteArray();
     }
 }

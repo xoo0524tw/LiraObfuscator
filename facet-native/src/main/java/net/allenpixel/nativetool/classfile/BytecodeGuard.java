@@ -30,6 +30,30 @@ public final class BytecodeGuard {
         dependencies = List.copyOf(urls);
     }
     public static Scope input(String path) throws Exception { return new Scope(Paths.get(path)); }
+    /** Link generated Java bodies before publishing; never initialize candidate classes. */
+    public static void verifyCandidate(Path jar,Collection<String> owners) throws Exception {
+        try(Scope scope=input(jar.toString())) {
+            for(String owner:owners) {
+                try { scope.verify(owner); }
+                catch(LinkageError | ClassNotFoundException e) {
+                    throw new IllegalStateException("Generated candidate failed JVM verification: "+owner,e);
+                }
+            }
+        }
+    }
+    /** Keep the original verifier's reference types when extracting single-op helpers.
+     * In particular, a protected superclass field can require a caller-subclass receiver. */
+    public static Frame<BasicValue>[] referenceFrames(ClassNode owner,MethodNode method) throws AnalyzerException {
+        List<org.objectweb.asm.Type> interfaces=new ArrayList<>();
+        for(String name:owner.interfaces)interfaces.add(org.objectweb.asm.Type.getObjectType(name));
+        SimpleVerifier verifier=new SimpleVerifier(org.objectweb.asm.Type.getObjectType(owner.name),
+                owner.superName==null ? null : org.objectweb.asm.Type.getObjectType(owner.superName),
+                interfaces,(owner.access & org.objectweb.asm.Opcodes.ACC_INTERFACE)!=0);
+        Scope scope=CURRENT.get();
+        if(scope==null)throw new IllegalStateException("Missing input context for receiver analysis");
+        verifier.setClassLoader(scope.loader);
+        return new Analyzer<>(verifier).analyze(owner.name,method);
+    }
     public static final class Scope implements AutoCloseable {
         private final URLClassLoader loader;
         private final Set<String> verified = new HashSet<>();

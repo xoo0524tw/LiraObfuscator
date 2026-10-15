@@ -20,7 +20,26 @@ public final class NativeLoader {
 
     private NativeLoader() {}
 
-    public static native void registerNatives0(Class c);
+    public static void registerNatives0(Class<?> target) {
+        if(target.getClassLoader()!=NativeLoader.class.getClassLoader())
+            throw new IllegalStateException("NATIVE_LOADER_CONTEXT_MISMATCH: native owners and NativeLoader must share their defining loader");
+        java.security.CodeSource runtime=NativeLoader.class.getProtectionDomain().getCodeSource();
+        java.security.CodeSource owner=target.getProtectionDomain().getCodeSource();
+        if(runtime==null || owner==null || runtime.getLocation()==null || owner.getLocation()==null ||
+                !runtime.getLocation().toExternalForm().equals(owner.getLocation().toExternalForm()))
+            throw new IllegalStateException("NATIVE_ARTIFACT_CONTEXT_MISMATCH: native owners and NativeLoader must share their artifact origin");
+        registerNatives1(target);
+    }
+    private static native void registerNatives1(Class<?> target);
+
+    /** Called only by a private Java helper in the original constructor caller. */
+    public static void checkConstructor(java.lang.invoke.MethodHandles.Lookup caller,Class<?> owner,String descriptor) {
+        try {
+            java.lang.invoke.MethodType type=java.lang.invoke.MethodType.fromMethodDescriptorString(descriptor,caller.lookupClass().getClassLoader());
+            caller.findConstructor(owner,type);
+        } catch(NoSuchMethodException e) { throw new NoSuchMethodError(e.getMessage()); }
+        catch(IllegalAccessException e) { throw new IllegalAccessError(e.getMessage()); }
+    }
 
     private static synchronized void load0() {
         if (loaded) return;

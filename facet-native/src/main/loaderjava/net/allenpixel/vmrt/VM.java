@@ -303,7 +303,7 @@ public final class VM {
                         }
                         break;
                     }
-                    case Isa.INSTANCEOF: w[code[vpc + 1]] = classAt(ctx, cp, code[vpc + 3]).isInstance(r[code[vpc + 2]]) ? 1L : 0L; vpc += 4; break;
+                    case Isa.INSTANCEOF: w[code[vpc + 1]] = r[code[vpc + 2]] != null && classAt(ctx, cp, code[vpc + 3]).isInstance(r[code[vpc + 2]]) ? 1L : 0L; vpc += 4; break;
                     case Isa.MENTER: {
                         ReentrantLock l;
                         synchronized (MONITORS) {
@@ -386,6 +386,10 @@ public final class VM {
                 throw err;
             }
         }
+        Class<?> accessible=k;
+        while(accessible.isArray())accessible=accessible.getComponentType();
+        if(!accessible.isPrimitive() && ctx.lookup.in(accessible).lookupModes()==0)
+            throw new IllegalAccessError(accessible.getName());
         synchronized (ctx.classes) { ctx.classes.put(dotted, k); }
         return k;
     }
