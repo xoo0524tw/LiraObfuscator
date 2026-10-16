@@ -777,7 +777,7 @@ public final class Lifter {
                     int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
                     out.consts.get(cpIdx).bridge = true;
                     out.erasedBridges.add(new String[]{String.valueOf(Isa.SFLD_GET), owner, name, fdesc, temp, erased, "getstatic",
-                            "0", String.valueOf(cpIdx)});
+                            "0", String.valueOf(cpIdx), String.valueOf(in.pc)});
                     int retK = retKind(erased.charAt(erased.indexOf(')') + 1));
                     int dst = T(depth, retK);
                     List<Integer> ops = new ArrayList<>();
@@ -805,7 +805,7 @@ public final class Lifter {
                     int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
                     out.consts.get(cpIdx).bridge = true;
                     out.erasedBridges.add(new String[]{String.valueOf(Isa.SFLD_PUT), owner, name, fdesc, temp, erased, "putstatic",
-                            "0", String.valueOf(cpIdx)});
+                            "0", String.valueOf(cpIdx), String.valueOf(in.pc)});
                     emit(Isa.INVOKE_V, cpIdx, 1, (v << 1) | (kind == K_A ? 0 : 1));
                     return false;
                 }
@@ -822,7 +822,7 @@ public final class Lifter {
                     int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
                     out.consts.get(cpIdx).bridge = true;
                     out.erasedBridges.add(new String[]{String.valueOf(Isa.FLD_GET), owner, name, fdesc, temp, erased, "getfield",
-                            "0", String.valueOf(cpIdx)});
+                            "0", String.valueOf(cpIdx), String.valueOf(in.pc)});
                     int retK = retKind(erased.charAt(erased.indexOf(')') + 1));
                     int dst = T(depth, retK);
                     List<Integer> ops = new ArrayList<>();
@@ -855,7 +855,7 @@ public final class Lifter {
                     int cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
                     out.consts.get(cpIdx).bridge = true;
                     out.erasedBridges.add(new String[]{String.valueOf(Isa.FLD_PUT), owner, name, fdesc, temp, erased, "putfield",
-                            "0", String.valueOf(cpIdx)});
+                            "0", String.valueOf(cpIdx), String.valueOf(in.pc)});
                     emit(Isa.INVOKE_V, cpIdx, 2, (o << 1), (v << 1) | (kind == K_A ? 0 : 1));
                     return false;
                 }
@@ -1310,7 +1310,7 @@ public final class Lifter {
             cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
             out.consts.get(cpIdx).bridge = true;
             out.erasedBridges.add(new String[]{String.valueOf(kind), origOwner, origName, desc, temp, erased, "method",
-                    String.valueOf(refTag), String.valueOf(cpIdx)});
+                    String.valueOf(refTag), String.valueOf(cpIdx), String.valueOf(in.pc)});
             constKind = Isa.CALL_STATIC;
         } else if (kind == Isa.CALL_SUPER) {
             String bridge = "v$" + out.superBridges.size();

@@ -26,6 +26,7 @@ public final class ContractCheck {
     public static void main(String[] args) throws Exception {
         Path dir = Files.createTempDirectory("facet-contract-");
         try {
+            receiverFrames(dir);
             for (String json : List.of("{\"a\":1,\"a\":2}", "{\"a\":1,}", "[1,]", "01", "{\"a\":\"\n\"}", "true false", "[", "{", "\"\\uZZZZ\""))
                 refuses(() -> Json.parse(json));
             String hash = "a".repeat(64), method = "sample/Owner#m#()I";
@@ -96,6 +97,54 @@ public final class ContractCheck {
         p.put("oracle",Map.of("id","differential/fixtures.json","sha256",hash,"success","independent-reconstruction-passes-heldout-corpus"));
         p.put("failureCriteria",List.of("missing-requested-coverage","policy-downgrade","accepted-invalid-input","accepted-tamper","holdout-reconstruction-within-budget","infrastructure-is-inconclusive"));
         p.put("status","not-evaluated"); return p;
+    }
+    private static void receiverFrames(Path dir) throws Exception {
+        ClassWriter base = new ClassWriter(0);
+        base.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "sample/Base", null, "java/lang/Object", null);
+        base.visitField(Opcodes.ACC_PROTECTED,"wide","J",null,null).visitEnd();
+        base.visitField(Opcodes.ACC_PUBLIC,"unused","Labsent/Missing;",null,null).visitEnd();
+        for (String desc : List.of("()J", "(JD)J")) {
+            MethodVisitor mv = base.visitMethod(Opcodes.ACC_PROTECTED,"answer",desc,null,null);
+            mv.visitCode(); mv.visitInsn(Opcodes.LCONST_0); mv.visitInsn(Opcodes.LRETURN);
+            mv.visitMaxs(2,desc.equals("()J") ? 1 : 5); mv.visitEnd();
+        }
+        base.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_NATIVE,"optional","()Labsent/Missing;",null,null).visitEnd();
+        base.visitEnd();
+        ClassWriter owner = new ClassWriter(0);
+        owner.visit(Opcodes.V1_8,Opcodes.ACC_PUBLIC,"probe/Owner",null,"sample/Base",null);
+        for (String name : List.of("zero", "wide", "put", "get")) {
+            String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : "(Lprobe/Owner;)J";
+            MethodVisitor mv = owner.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,name,desc,null,null);
+            mv.visitCode(); mv.visitVarInsn(Opcodes.ALOAD,0);
+            if (name.equals("wide")) { mv.visitVarInsn(Opcodes.LLOAD,1); mv.visitVarInsn(Opcodes.DLOAD,3); }
+            if (name.equals("put")) {
+                mv.visitInsn(Opcodes.LCONST_0); mv.visitFieldInsn(Opcodes.PUTFIELD,"sample/Base","wide","J"); mv.visitInsn(Opcodes.LCONST_0);
+            } else if (name.equals("get")) mv.visitFieldInsn(Opcodes.GETFIELD,"sample/Base","wide","J");
+            else mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL,"sample/Base","answer",name.equals("wide") ? "(JD)J" : "()J",false);
+            mv.visitInsn(Opcodes.LRETURN); mv.visitMaxs(5,name.equals("wide") ? 5 : 1); mv.visitEnd();
+        }
+        owner.visitEnd();
+        Path input = dir.resolve("receivers.jar");
+        try (var jar = new java.util.jar.JarOutputStream(Files.newOutputStream(input))) {
+            for (var entry : Map.of("sample/Base.class",base.toByteArray(),"probe/Owner.class",owner.toByteArray()).entrySet()) {
+                jar.putNextEntry(new java.util.jar.JarEntry(entry.getKey())); jar.write(entry.getValue()); jar.closeEntry();
+            }
+        }
+        ClassFile cf = net.allenpixel.nativetool.classfile.ClassReader.parse(owner.toByteArray());
+        try (var scope = BytecodeGuard.input(input.toString())) {
+            for (String name : List.of("zero", "wide", "put", "get")) {
+                String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : "(Lprobe/Owner;)J";
+                int pc = name.equals("wide") ? 3 : name.equals("put") ? 2 : 1;
+                String[] types = BytecodeGuard.verifierReceivers(cf,cf.findMethod(name,desc),new int[]{pc});
+                if (types == null || !"probe/Owner".equals(types[0])) throw new AssertionError("Lost receiver at " + name);
+                count++;
+            }
+            for (boolean field : List.of(true,false)) {
+                String receiver = BytecodeGuard.declaringAwareReceiver("probe/Owner","sample/Base",field ? "wide" : "answer",field ? "J" : "()J",field);
+                if (!"probe/Owner".equals(receiver)) throw new AssertionError("Optional signature loaded by receiver metadata");
+                count++;
+            }
+        }
     }
     private static byte[] malformed(String kind) {
         ClassWriter cw = new ClassWriter(0); cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "sample/Owner", null, "java/lang/Object", null);

@@ -843,6 +843,30 @@
         "bdg/Sub#nullRecv#()I"
       ],
       "timeoutSeconds": 120
+    },
+    {
+      "id": "protected-external",
+      "main": "pr.Main",
+      "title": "protected external receivers: same-package Base receiver, non-subclass caller, inherited cross-package members, get/put/virtual/special, null receivers and evaluation order",
+      "audit": "R10 protected receiver contexts",
+      "vmSelect": [
+        "dep/Child#fieldGet#(Ldep/Base;)I",
+        "dep/Child#fieldPut#(Ldep/Base;)I",
+        "dep/Child#virtualCall#(Ldep/Base;)I",
+        "dep/Child#callOrdered#(Ldep/Base;)I",
+        "dep/Child#putOrdered#(Ldep/Base;)I",
+        "dep/Child#nullGet#()I",
+        "dep/Child#nullVirtual#()I",
+        "dep/Neighbor#readField#(Ldep/Base;)I",
+        "dep/Neighbor#writeField#(Ldep/Base;I)I",
+        "dep/Neighbor#callAnswer#(Ldep/Base;)I",
+        "probe/Leaf#superField#()I",
+        "probe/Leaf#superFieldWrite#(I)I",
+        "probe/Leaf#superMethod#()I",
+        "probe/Leaf#openSuper#()I",
+        "probe/Leaf#openMiddle#()I"
+      ],
+      "timeoutSeconds": 120
     }
   ]
 }
