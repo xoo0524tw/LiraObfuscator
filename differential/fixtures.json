@@ -864,7 +864,7 @@
         "probe/Leaf#superFieldWrite#(I)I",
         "probe/Leaf#superMethod#()I",
         "probe/Leaf#openSuper#()I",
-        "probe/Leaf#openMiddle#()I"
+        "probe/Leaf#openMiddle#(Ldep/Middle;)I"
       ],
       "timeoutSeconds": 120
     }

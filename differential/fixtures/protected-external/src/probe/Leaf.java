@@ -11,5 +11,5 @@ public class Leaf extends dep.Middle {
     public int superFieldWrite(int v) { super.value = v; return super.value; }
     public int superMethod() { return super.answer(); }
     public int openSuper() { return super.open; }
-    public int openMiddle() { dep.Middle m = this; return m.open; }
+    public int openMiddle(dep.Middle m) { return m.open; }
 }
