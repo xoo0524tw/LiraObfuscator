@@ -1,8 +1,8 @@
 # Native／VM 效能與防護重構計劃
 
-2026-10-15：**P0／P1 completed（指定能力矩陣與契約）**。R1～R4、S8／生命週期、T4 與相關產品場景已補驗；雙 JDK 各 78 執行相符，正常 check、32M retention 與 66 點新基線通過。當前入口為 [收尾結果](CLOSEOUT-RESULTS-2026-10-15.md)、[PROGRESS](PROGRESS.md)、[機讀 index](CLOSEOUT-INDEX-2026-10-15.json) 與 [封存收據](ARCHIVE-RECEIPT-2026-10-15.json)。P2 planned，效能目標未達成、防護 not-evaluated，沒有 release／promotion 候選。
+2026-10-16 最新修復：**P0 基線交付保留；P1 partial**。R10 protected receiver 與 R11 replay 假通過已完成本輪修復及相關驗證；乾淨來源正常 check、雙 JDK 相關六例及 durable 正反例通過，完整跨 JDK oracle 差異另列。先讀 [修復結果](FIX-R10-R11-RESULTS-2026-10-16.md)、[index](FIX-R10-R11-INDEX-2026-10-16.json)、[收據](FIX-R10-R11-RECEIPT-2026-10-16.json) 與 [PROGRESS](PROGRESS.md)。[最新獨立複核](AUDIT-P1-R7-R9-2026-10-16.md) 與 [暫停點](PAUSED-R10-R11-FIX-2026-10-16.md) 保留其歷史狀態。新來源尚未完成完整三模式／產品／retention／效能／防護驗收；[10/15 收尾](CLOSEOUT-RESULTS-2026-10-15.md)、基線、收據及 tags 不改寫。P2 planned，沒有 release／promotion 候選。
 
-建立日期：2026-10-13。10/14 的 partial 狀態與獨立複查保留於歷史文件，不當作本日結果。P1 的 completion 僅代表已宣告能力、精確拒絕及本輪驗證範圍，不是全部 JVM／平台／產品防護認證。
+建立日期：2026-10-13。各次審核與收尾保留其當時狀態；最新獨立審核優先，不以歷史 completion 取代新增合法輸入的回歸驗證。
 
 [Astra 審查](REVIEW-2026-10-13.md)、[獨立 audit](AUDIT-P0-P1-2026-10-14.md) 與 [原 C1～C12 清單](P0-P1-CLOSEOUT-2026-10-14.md) 保留各自當時的事實。新的真實產品／基線決策見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)，不以歷史 2026-09 的 Phase 命名代替本計劃 P0～P10 狀態。
 

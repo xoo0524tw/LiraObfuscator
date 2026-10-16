@@ -1,0 +1,46 @@
+{
+  "schema": "r10-r11-receipt/1",
+  "date": "2026-10-16",
+  "status": "sealed-after-independent-source-and-copy-verification",
+  "archive": "D:\\OpenArchive\\LiraObfuscator\\native-optimize\\fix-r10-r11-20261016",
+  "runtimeSource": "56bbd9927060860f478fc287b67f9d259444578f",
+  "fixtureSource": "87578f7359a1ec39aad9a08db7368be6a65d1c2c",
+  "fixes": [
+    "c8738a0",
+    "a31487d",
+    "56bbd99",
+    "87578f7"
+  ],
+  "tools": {
+    "vm": "4b38606795478d4c41e827a2f872adb08441ad7ed65e2738858a20748e5e8b75",
+    "normalCheck": "eac1f77080d98c4689148aa04839df91cf2450213df7546ceb43017b9d8a24dd",
+    "correctedFixture": "eac1f77080d98c4689148aa04839df91cf2450213df7546ceb43017b9d8a24dd"
+  },
+  "p1": "partial",
+  "r10": "function-verified-in-recorded-scope",
+  "r11": "function-verified-in-recorded-scope",
+  "manifest": {
+    "path": "MANIFEST-FINAL.json",
+    "sha256": "d66588bc0ec110268126319e94df96a350d973a35ab87fb89dd26f118ff1517e"
+  },
+  "verification": {
+    "path": "POSTCOPY-VERIFICATION.json",
+    "sha256": "4c44fe94d826c5b6894fae735a781e87cd4fe266a587a3178f147ed6ec895741"
+  },
+  "files": 2719,
+  "bytes": 68493408,
+  "sourceHashMismatches": 0,
+  "archiveHashMismatches": 0,
+  "indexSha256": "80a14f325ab864ad7b7cdb1fa515b35e2979dca1eeb00870a9f7b980afd69f57",
+  "resultDocumentSha256": "b8dd5ca48eef9b739e2f587aa65fecce65b100b467414401b635a41c82e1d320",
+  "draftManifest": {
+    "path": "MANIFEST.json",
+    "sha256": "3cd0635f0cc3344693734fd2b63204804316e1d626e0e2d175a42b95b6b014ff",
+    "status": "superseded-unsealed-draft"
+  },
+  "controllerLog": {
+    "path": "ARCHIVE-CLI.log",
+    "sha256": "2e0d2655d2814b06de8fd069d94c463a83445a490b9a9bf4678770c82096761d"
+  },
+  "binding": "This receipt is created last and bound by Git; excluded from its own manifest to avoid a hash cycle."
+}
