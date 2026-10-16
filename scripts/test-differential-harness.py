@@ -3,9 +3,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("differential", Path(__file__).with_name("differential-check.py"))
@@ -14,6 +16,77 @@ spec.loader.exec_module(d)
 
 
 class HarnessCheck(unittest.TestCase):
+    def test_replay_dependencies_and_source_oracle(self):
+        spec = importlib.util.spec_from_file_location("replay", Path(__file__).with_name("replay-differential.py"))
+        replay = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(replay)
+        d.TOOL_JAR = d.ROOT / "facet-native/build/libs/facet-native.jar"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            with patch.object(sys, "argv", ["check", "--fixtures", "bridge-identity", "--modes", "vm", "--out", str(source)]):
+                self.assertEqual(d.main(), 0)
+
+            def run(case_source, name):
+                out = root / (name + "-out")
+                with patch.object(sys, "argv", ["replay", "--run", str(case_source), "--java", str(d.java_exe()), "--out", str(out)]):
+                    code = replay.main()
+                return code, json.loads((out / "report.json").read_text()), out
+
+            code, report, out = run(source, "positive")
+            self.assertEqual(code, 0)
+            self.assertTrue(all(row["status"] == "match" for row in report["rows"]))
+            self.assertTrue(list((out / "bridge-identity/artifacts/dependencies").rglob("dep.jar")))
+            for fault in ("missing", "tampered", "empty-with-valid-hash", "oracle-tampered", "no-dependency-list", "legacy-schema"):
+                with self.subTest(fault=fault):
+                    case = root / fault
+                    shutil.copytree(source, case)
+                    receipt = json.loads((case / "report.json").read_text())
+                    dep = case / "bridge-identity/dep.jar"
+                    if fault == "missing":
+                        dep.unlink()
+                    elif fault == "tampered":
+                        dep.write_bytes(b"corrupt")
+                    elif fault == "empty-with-valid-hash":
+                        # Both programs still exit zero after swallowing NCDFE.
+                        # Even a consistent dependency receipt cannot replace the source oracle.
+                        with zipfile.ZipFile(dep, "w"):
+                            pass
+                        digest = d.sha256(dep)
+                        receipt["artifacts"]["bridge-identity/dep.jar"] = digest
+                        receipt["fixtures"][0]["runtimeDependencies"][0]["sha256"] = digest
+                    elif fault == "oracle-tampered":
+                        (case / "bridge-identity/plain.normalized.txt").write_bytes(b"changed\n")
+                    elif fault == "no-dependency-list":
+                        del receipt["fixtures"][0]["runtimeDependencies"]
+                    elif fault == "legacy-schema":
+                        del receipt["schemaVersion"]
+                    (case / "report.json").write_text(json.dumps(receipt), encoding="utf-8")
+                    code, report, out = run(case, fault)
+                    self.assertNotEqual(code, 0)
+                    if fault == "empty-with-valid-hash":
+                        self.assertEqual(report["rows"][0]["exitCode"], 0)
+                        self.assertTrue(all(row["status"] == "oracle-mismatch" for row in report["rows"]))
+                        self.assertIn("NoClassDefFoundError", (out / "bridge-identity/plain.log").read_text())
+                    else:
+                        self.assertEqual(report["rows"][0]["status"], "input-invalid")
+                        self.assertFalse(list(out.rglob("plain.log")))
+                    print("replay fault:", fault, report["rows"][0]["status"], flush=True)
+
+            # Deliberate nonzero fixtures are valid only for their recorded exit AND bytes.
+            case = root / "nonzero"
+            shutil.copytree(source, case)
+            receipt = json.loads((case / "report.json").read_text())
+            receipt["fixtures"][0]["modes"]["plain"]["exitCode"] = 17
+            receipt["fixtures"][0]["oracle"]["expectedExitCode"] = 17
+            (case / "report.json").write_text(json.dumps(receipt), encoding="utf-8")
+            output = (case / "bridge-identity/plain.normalized.txt").read_bytes().decode("utf-8", errors="surrogateescape")
+            with patch.object(replay.d, "run_jar", return_value=(17, output, False)):
+                self.assertEqual(run(case, "nonzero-positive")[0], 0)
+            for code, text, timeout in [(0, output, False), (17, output + "wrong", False), (17, output, True)]:
+                with patch.object(replay.d, "run_jar", return_value=(code, text, timeout)):
+                    self.assertNotEqual(run(case, "nonzero-bad-" + str(code) + "-" + str(timeout))[0], 0)
+
     def test_retention_growth_does_not_count_released_pages(self):
         spec=importlib.util.spec_from_file_location("retention",Path(__file__).with_name("check-native-retention.py"))
         module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)

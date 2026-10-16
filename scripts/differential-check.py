@@ -459,6 +459,7 @@ def main():
     _, runtime_version, _ = run([runtime_java, "-version"], ROOT, 60)
 
     results = []
+    deps_by_fid = {}
     for fx in fixtures:
         fid = fx["id"]
         fx_out = out_root / fid
@@ -491,6 +492,10 @@ def main():
                 results.append(record(fid, "harness-error", {}, err))
                 print("  harness-error: %s" % err, flush=True)
                 continue
+            # R11: runtime dependencies are part of the versioned run schema so a
+            # replay can pre-validate them (frozen copy + hash) and put them on every
+            # plain/variant classpath instead of silently comparing shared failures.
+            deps_by_fid[fid] = [{"path": fid + "/dep.jar", "sha256": sha256(dep_jar)}]
 
         plain_dir = fx_out / "run-plain"
         plain_dir.mkdir(exist_ok=True)
@@ -498,7 +503,7 @@ def main():
                                    fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log", runtime_java,
                                    extra_cp=[dep_jar] if dep_jar else [])
         oracle, plain_diagnostics = jni_diagnostics(pout, fx.get("allowJvmDiagnostics", []))
-        (fx_out / "plain.normalized.txt").write_text(oracle, encoding="utf-8", errors="surrogateescape")
+        write_output(fx_out / "plain.normalized.txt", oracle)
         if pto:
             results.append(record(fid, "timeout", {"plain": {"exitCode": None}},
                                   "plain oracle timed out"))
@@ -568,7 +573,7 @@ def main():
                                                fx_out / ("run-%s.log" % mode), runtime_java,
                                                extra_cp=[dep_jar] if dep_jar else [])
                 got, diagnostics = jni_diagnostics(out, fx.get("allowJvmDiagnostics", []))
-                (fx_out / (mode + ".normalized.txt")).write_text(got, encoding="utf-8", errors="surrogateescape")
+                write_output(fx_out / (mode + ".normalized.txt"), got)
                 crashed = code is not None and code != 0 and (
                     "SIGSEGV" in out or "EXCEPTION_ACCESS_VIOLATION" in out
                     or "Internal Error" in out or code < 0
@@ -614,10 +619,22 @@ def main():
                 cache.resolve().relative_to(out_root)
                 shutil.rmtree(cache)
 
+    for result in results:
+        fid = result["id"]
+        result["runtimeDependencies"] = deps_by_fid.get(fid, [])
+        plain = result["modes"].get("plain", {})
+        oracle_path = out_root / fid / "plain.normalized.txt"
+        result["oracle"] = {
+            "valid": isinstance(plain.get("exitCode"), int) and plain.get("timedOut") is False and oracle_path.is_file(),
+            "expectedExitCode": plain.get("exitCode"),
+            "normalizedOutput": {"path": fid + "/plain.normalized.txt", "sha256": sha256(oracle_path)} if oracle_path.is_file() else None,
+            "completionRule": "recorded-exit-and-exact-output",
+        }
     counts = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     report = {
+        "schemaVersion": 2,
         "generatedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "javaVersion": version_out.strip(),
         "runtimeJava": runtime_java,
