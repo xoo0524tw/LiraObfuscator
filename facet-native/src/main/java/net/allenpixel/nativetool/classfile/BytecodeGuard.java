@@ -234,10 +234,11 @@ public final class BytecodeGuard {
                     size = p + 8 + pairs * 8 - pc;
                     break;
                 }
-                case 0x10: case 0x12: case 0xA9: case 0xBC: size = 2; break;
-                case 0x11: case 0x14: case 0x84:
+                case 0x10: case 0x12: case 0xA9: case 0xBC:
                 case 0x15: case 0x16: case 0x17: case 0x18: case 0x19:
                 case 0x36: case 0x37: case 0x38: case 0x39: case 0x3A:
+                    size = 2; break;
+                case 0x11: case 0x14: case 0x84:
                 case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6: case 0xB7: case 0xB8:
                 case 0xBB: case 0xBD: case 0xC0: case 0xC1: case 0xC6: case 0xC7:
                     size = 3; break;

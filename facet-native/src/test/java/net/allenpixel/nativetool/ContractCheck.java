@@ -112,16 +112,17 @@ public final class ContractCheck {
         base.visitEnd();
         ClassWriter owner = new ClassWriter(0);
         owner.visit(Opcodes.V1_8,Opcodes.ACC_PUBLIC,"probe/Owner",null,"sample/Base",null);
-        for (String name : List.of("zero", "wide", "put", "get")) {
-            String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : "(Lprobe/Owner;)J";
+        for (String name : List.of("zero", "wide", "put", "get", "indexed", "wide-local")) {
+            String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : name.equals("indexed") ? "(IIIIIILprobe/Owner;)J" : "(Lprobe/Owner;)J";
             MethodVisitor mv = owner.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,name,desc,null,null);
-            mv.visitCode(); mv.visitVarInsn(Opcodes.ALOAD,0);
+            mv.visitCode(); mv.visitVarInsn(Opcodes.ALOAD,name.equals("indexed") ? 6 : 0);
+            if (name.equals("wide-local")) { mv.visitVarInsn(Opcodes.ASTORE,256); mv.visitVarInsn(Opcodes.ALOAD,256); }
             if (name.equals("wide")) { mv.visitVarInsn(Opcodes.LLOAD,1); mv.visitVarInsn(Opcodes.DLOAD,3); }
             if (name.equals("put")) {
                 mv.visitInsn(Opcodes.LCONST_0); mv.visitFieldInsn(Opcodes.PUTFIELD,"sample/Base","wide","J"); mv.visitInsn(Opcodes.LCONST_0);
-            } else if (name.equals("get")) mv.visitFieldInsn(Opcodes.GETFIELD,"sample/Base","wide","J");
+            } else if (List.of("get", "indexed", "wide-local").contains(name)) mv.visitFieldInsn(Opcodes.GETFIELD,"sample/Base","wide","J");
             else mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL,"sample/Base","answer",name.equals("wide") ? "(JD)J" : "()J",false);
-            mv.visitInsn(Opcodes.LRETURN); mv.visitMaxs(5,name.equals("wide") ? 5 : 1); mv.visitEnd();
+            mv.visitInsn(Opcodes.LRETURN); mv.visitMaxs(5,name.equals("wide-local") ? 257 : name.equals("indexed") ? 7 : name.equals("wide") ? 5 : 1); mv.visitEnd();
         }
         owner.visitEnd();
         Path input = dir.resolve("receivers.jar");
@@ -132,9 +133,9 @@ public final class ContractCheck {
         }
         ClassFile cf = net.allenpixel.nativetool.classfile.ClassReader.parse(owner.toByteArray());
         try (var scope = BytecodeGuard.input(input.toString())) {
-            for (String name : List.of("zero", "wide", "put", "get")) {
-                String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : "(Lprobe/Owner;)J";
-                int pc = name.equals("wide") ? 3 : name.equals("put") ? 2 : 1;
+            for (String name : List.of("zero", "wide", "put", "get", "indexed", "wide-local")) {
+                String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : name.equals("indexed") ? "(IIIIIILprobe/Owner;)J" : "(Lprobe/Owner;)J";
+                int pc = name.equals("wide-local") ? 9 : name.equals("indexed") ? 2 : name.equals("wide") ? 3 : name.equals("put") ? 2 : 1;
                 String[] types = BytecodeGuard.verifierReceivers(cf,cf.findMethod(name,desc),new int[]{pc});
                 if (types == null || !"probe/Owner".equals(types[0])) throw new AssertionError("Lost receiver at " + name);
                 count++;
