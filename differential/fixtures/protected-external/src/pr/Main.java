@@ -27,6 +27,6 @@ public class Main {
         System.out.println("superFieldWrite=" + safe(() -> leaf.superFieldWrite(5)));
         System.out.println("superMethod=" + safe(leaf::superMethod));
         System.out.println("openSuper=" + safe(leaf::openSuper));
-        System.out.println("openMiddle=" + safe(leaf::openMiddle));
+        System.out.println("openMiddle=" + safe(() -> leaf.openMiddle(new dep.Middle())));
     }
 }
