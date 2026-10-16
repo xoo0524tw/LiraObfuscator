@@ -1,10 +1,14 @@
 # Native／VM 重構進度
 
-最後更新：2026-10-15。
+最後更新：2026-10-16。
 
 ## 當前狀態
 
-**P0 completed；P1 completed（指定能力矩陣與契約）。** R1～R4、後續 access／constructor／共享 runtime 回歸、S8／生命週期、T4 與相關產品場景已修正及驗證。完整結果見 [本日收尾](CLOSEOUT-RESULTS-2026-10-15.md)、[機讀 index](CLOSEOUT-INDEX-2026-10-15.json) 與 [封存收據](ARCHIVE-RECEIPT-2026-10-15.json)。原審核與失敗紀錄保留。未進入 P2，last-release-good 未建立。
+**P0 基線交付保留；P1 partial。** R10／R11 本輪修復與相關功能驗證已完成，見 [修復報告](FIX-R10-R11-RESULTS-2026-10-16.md)、[index](FIX-R10-R11-INDEX-2026-10-16.json) 與 [收據](FIX-R10-R11-RECEIPT-2026-10-16.json)。R10 為 `c8738a0`／`56bbd99`，R11 為 `a31487d`，fixture 補強為 `87578f7`。P2 planned，last-release-good 未建立。
+
+乾淨 `56bbd99` 重建通過正常 check（15 tasks、59 contracts、6 harness tests）；核心 VM／Native 為 33 executions 相符、3 預期拒絕、8 未選取。完整 38-fixture VM：Java 17 為 32 相符／6 拒絕；Java 8 replay 為 31 相符／6 拒絕／1 個 JDK 訊息 oracle mismatch，該例另以 Java 8 plain oracle 驗證相符。fixture 補強後，乾淨 `87578f7` 的相關六例在雙 JDK 通過。R11 缺依賴、竄改與 exit 0 共同失敗負例均被擋下。
+
+新來源尚未完成完整三模式、產品、retention、效能及防護驗收，P1 不改標完成。下列 32-fixture 三模式、產品、retention、性能及 tags 仍是 10/15 `0eae4fa` 的歷史封存身份，不能改標為新工具結果。三份獨立審核與暫停文件原樣保留。
 
 - 分支：`codex/native-optimize-project`；runtime／工具來源與 last-function-good source：乾淨 `0eae4fa4b7bc39d8149faa4aab5e0d020e67b398`。
 - Canonical tool SHA-256：`35e7b7ded6fef9d917cd801b36054901ac21a44531fcf3cbb8768fef16c23a4f`。General 測量 source `b03e918`、Immediate `4980ff7`，後續僅報告／文件改動；精確產物身份不改標。
@@ -20,7 +24,7 @@
 | 階段 | 狀態 | 範圍 |
 | --- | --- | --- |
 | P0 分支與新基線 | completed | 來源／工具／產品 matching inputs、政策與預算、正式新基線、可還原證據 |
-| P1 語意／policy | completed | 已知反例修正、指定雙 JDK capability matrix、strict／discovery／receipt／profile、原子 output、相關產品場景、check／封存 |
+| P1 語意／policy | partial | R5～R11 已知反例有修正與回歸證據；新來源完整 qualification 未完成，見本輪修復報告 |
 | P2 Frame／bridge | planned | arena、stub cleanup、效能用 typed adapters；本輪未開始 |
 | P3 IR | planned | 模型、verifier、CFG／SSA／exception、adapter |
 | P4 IR 最佳化 | planned | passes、register allocation、融合與消融 |
@@ -79,3 +83,20 @@ profile-contract passed 與 protection not-evaluated 同時成立；critical key
 
 
 2026-10-15 收尾追加：R1～R4 與 S8／T4 修正、access 回歸、32 fixture 雙 JDK、32M retention、產品五模式與新 66 點基線完成。主要 commits：ab95f2e／638e319／ef6ec71／9653476／ec6ec74／97dc22d／36b4c09／0eae4fa；測量／報告 8f26772／ba08137／b03e918／4980ff7／31791dc。詳見本日收尾與機讀 index；前文皆保留其事件時點，不作當前狀態。
+
+2026-10-15 獨立複核（HEAD `da3f918`）：原矩陣在雙 JDK 各重播 78 項相符，22,265 個封存檔案雙向 hash 相符，正常 `:facet-native:check` 的 15 tasks 全執行通過；另重現 R5 單字元類別／primitive 混淆（包含 policy passed）及 R6 可選回傳型別提前解析。P1 重新標為 partial，R1～R4 修正不撤銷，原 tags／sealed receipt 不改寫。詳見 [本日獨立複核](AUDIT-P1-2026-10-15.md)，本輪未修改 runtime 或產品原始碼。
+
+2026-10-16 R5／R6 修正複核（HEAD `62a147d`）：兩項原始反例在 Java 8／17 通過，34 fixture 的 VM 模式各 28 執行相符／6 預期拒絕，51 contracts／5 harness tests 通過。另以前後工具及同一依賴重現 R7（107→14，雙 JDK）、R8（外部 interface static，Java 17 ICCE、Java 8 相符）、R9（外部 super helper 的 VerifyError，candidate 被擋下）。P1 保持 partial；未修改 runtime／產品或重跑 Native／產品／JMH。見 [10/16 複核](AUDIT-P1-2026-10-16.md)。
+
+2026-10-16 R7～R9 修正複核：受測工具 `347c5a3f…`，工作模型於審核期間提交為 `ae00bed`。原三例及 helper receipt 正反驗證通過；37-fixture VM 在 Java 17／正確依賴的獨立 Java 8 replay 各 31 executions 相符、6 預期拒絕。新增 R10 同套件 protected Base receiver 在雙 JDK 9→ClassCastException，繼承欄位仍 candidate VerifyError；R11 原 replay 漏 dep.jar 卻把兩例 exit 1 與一例 NoClassDefFoundError 判為 match。P1 保持 partial；[完整報告](AUDIT-P1-R7-R9-2026-10-16.md)，新證據另封存，不改歷史收據。
+
+2026-10-16 R10／R11 修正執行暫停的歷史紀錄（當時 HEAD `ae00bed`；下列為暫停時狀態，已由尾端完成事件接續）：完整狀態、恢復順序與環境備忘見 [暫停點文檔](PAUSED-R10-R11-FIX-2026-10-16.md)，快照封存 `.evidence/native-optimize/paused-r10-r11-20261016/`。
+
+- **R10 已完成並通過驗證（未提交）**。來源變更：`facet-native/src/main/java/net/allenpixel/nativetool/classfile/BytecodeGuard.java` 以 `verifierReceivers`（對原始 body 跑 SimpleVerifier 資料流，逐 site 重建原始 verifier receiver 型別；PC→ASM index 以規格化 opcode 交叉核對，型別須滿足 receiver ⊑ symbolic owner 才採用）與 `declaringAwareReceiver`（實際 declaring member 的 superclass 走訪＋同 runtime package／caller subclass 判斷）取代 `isProtectedMember` 的 protected-modifier 猜測；`vmtool/Lifter.java` 在每筆 erased bridge 紀錄原始 site pc（紀錄第 10 欄）；`vmtool/VmMethod.java` 更新紀錄格式註解；`vmtool/VmRewriter.java` 於 lift 後執行 `attachReceiverTypes`（分析可用→逐 site 型別；分析不可用→declaring-member 判斷；皆不可得→symbolic owner 以保留 R6 惰性與轉換成功），bridge 去重鍵加入 receiver 型別（同 target 不同 receiver shape 不再共用單一 cast），`emitErasedBridge` 對 virtual／interface／field 使用重建型別、special 維持 R9 caller 形狀。
+- **新增正式 fixture** `differential/fixtures/protected-external/`（dep-src：`dep.Base` protected `value`/`answer()`/`add()`、`dep.Middle` 不再宣告；payload：`dep.Child` 同套件 Base receiver 的 get／put／virtual／null receiver／引數與賦值求值順序、`dep.Neighbor` 同套件非 subclass caller、`probe.Leaf` 跨套件 super 欄位 get／put＋inherited method＋`openSuper`/`openMiddle` 雙 receiver shape，15 個 vmSelect），已註冊於 `differential/fixtures.json`。
+- **R10 驗證結果**：`:facet-native:jar :facet-native:verifyContracts --no-daemon --rerun-tasks` 7 tasks、51 contracts 通過；Java 17 differential（protected-external、bridge-interface、bridge-super、bridge-identity、optional-dependency、protected-access）6 項全 match，protected-external 15/15 coverage、exit 0、strictOutputMatch，R10a（fieldGet/virtualCall=9）與 R10b（superField=9）皆修復；負向以審核工具 `347c5a3f…` 重跑 protected-external 為 convert-failed（`dep/Neighbor.b$0` getfield 候選 VerifyError），證明 fixture 涵蓋 R10 缺陷。原始證據 `build/r10-fix-20261016/` 與 `build/r10-negative-20261016/`（git-ignored，尚未封存）。雙 JDK 尚未執行（待 R11 replay 修復後以 Java 8 一起驗證）。
+- **R11 進行到一半暫停**：`scripts/differential-check.py` 已於 dep.jar 建立時記錄 `deps_by_fid`（尚未完成 report 的 `schemaVersion: 2` 與結果列 `runtimeDependencies` 正規化）；`scripts/replay-differential.py`（依賴預驗證＋複製＋同一 classpath＋來源 run oracle）與 `scripts/test-differential-harness.py` 的 replay 負例尚未修改。
+- **待辦**：完成 R11 schema／replay 重寫與 harness 負例；雙 JDK 驗證（bridge 三例＋protected-external 的 Java 8 replay）；`:facet-native:check`；按 R10（工具＋fixture）與 R11（scripts＋tests）分別建立可回滾 commit；本列屆時改寫為完成事件並封存證據。
+- 工作樹未提交清單：上述五個來源檔、`scripts/differential-check.py`（部分）、`differential/fixtures.json`、`differential/fixtures/protected-external/**`（新增）。審核者留下的 `README.md`／`PROGRESS.md` 修改與三份未追蹤 AUDIT 文件保持原樣未動。
+
+2026-10-16 R10／R11 恢復並完成本輪修復：暫停封存的 21 筆 hash 已核對。R10 `c8738a0`／`56bbd99`、R11 `a31487d` 分開提交，`87578f7` 補上真正的不同 verifier receiver fixture；`ae7aeeb` 原樣保全審核文件。乾淨來源 check 全數通過，相關六例雙 JDK 相符；完整 VM、嚴格 oracle 差異、durable 正反例及兩次中止紀錄見 [本輪結果](FIX-R10-R11-RESULTS-2026-10-16.md)。封存 `D:/OpenArchive/LiraObfuscator/native-optimize/fix-r10-r11-20261016`，逐檔核對見本輪收據。P1 整體仍為 partial，不移動歷史 tags，不推送／合併／發佈。
