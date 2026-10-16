@@ -161,6 +161,7 @@ public final class VmRewriter {
                             try {
                                 List<Map<String,Object>> bridges = lowerCheckedCasts(cf,m,castHelpers);
                                 VmMethod vm = Lifter.lift(cf, m, new Random(rnd.nextLong()));
+                                attachReceiverTypes(cf, m, vm);
                                 result.semanticsBridges.addAll(bridges);
                                 vms.add(vm);
                                 all.add(vm);
@@ -347,6 +348,50 @@ public final class VmRewriter {
         for (ClassFile.Member m:cf.methods)if(m.name(cf).equals(name))return true;
         for (ClassFile.Member m:pending)if(m.name(cf).equals(name))return true;
         return false;
+    }
+
+    /** R10: erased bridges that re-establish instance access must reproduce the
+     *  original verifier receiver type, so the JVM's protected/verifier checks see
+     *  exactly the original context instead of a protected-modifier guess. Primary
+     *  source is the original dataflow (SimpleVerifier frames over the still-original
+     *  body, PCs preserved by lowerCheckedCasts); when that analysis cannot run (e.g.
+     *  an absent optional dependency), the actual declaring member decides
+     *  owner-vs-caller; a null result keeps the symbolic owner so laziness (R6) and
+     *  conversion success are preserved. The lifter recorded the site pc at index 9;
+     *  it is replaced here with the resolved type (or null). */
+    private static void attachReceiverTypes(ClassFile cf, ClassFile.Member m, VmMethod vm) {
+        Map<Integer, Integer> pcIndex = new LinkedHashMap<>();
+        for (String[] b : vm.erasedBridges) {
+            if (!carriesReceiver(b)) continue;
+            pcIndex.putIfAbsent(Integer.parseInt(b[9]), pcIndex.size());
+        }
+        if (pcIndex.isEmpty()) return;
+        int[] pcs = new int[pcIndex.size()];
+        int k = 0;
+        for (int pc : pcIndex.keySet()) pcs[k++] = pc;
+        String[] types = null;
+        try { types = BytecodeGuard.verifierReceivers(cf, m, pcs); }
+        catch (RuntimeException analysisUnavailable) { }
+        for (String[] b : vm.erasedBridges) {
+            if (!carriesReceiver(b)) continue;
+            String type = types == null ? null : types[pcIndex.get(Integer.parseInt(b[9]))];
+            if (type == null) {
+                boolean field = !b[6].equals("method");
+                try { type = BytecodeGuard.declaringAwareReceiver(cf.className(), b[1], b[2], b[3], field); }
+                catch (RuntimeException metadataUnavailable) { }
+            }
+            b[9] = type;
+        }
+    }
+
+    /** Erased bridge records that cast a receiver before the original opcode.
+     *  Super/private calls keep their R9 caller receiver; constructors and static
+     *  members have no receiver to re-establish. */
+    private static boolean carriesReceiver(String[] b) {
+        if (b[6].equals("getfield") || b[6].equals("putfield")) return true;
+        if (!b[6].equals("method")) return false;
+        int kind = Integer.parseInt(b[0]);
+        return kind == Isa.CALL_VIRTUAL || kind == Isa.CALL_ITF;
     }
 
     private String addLookupBridge(ClassFile cf) {
@@ -581,6 +626,25 @@ public final class VmRewriter {
         else a.op(Asm.IRETURN);
     }
 
+    /** R10: the checkcast target for an erased bridge's receiver. Super/private calls
+     *  keep the R9 caller shape (invokespecial's verifier constraint is satisfied by
+     *  the caller, and that is what the audited R9 fix established). Virtual,
+     *  interface and field sites reproduce the original verifier receiver type when
+     *  the dataflow could establish it; otherwise the actual declaring member decides
+     *  (same runtime package keeps the symbolic owner, cross-package protected from a
+     *  subclass caller needs the caller shape), and the symbolic owner is the last
+     *  resort so R6 laziness and conversion success are never traded away for a
+     *  protected-modifier guess that narrows legal receivers (the R10a regression). */
+    private static String receiverCast(ClassFile cf, int origKind, String origOwner,
+                                       String origName, String origDesc, String verifierRecv, boolean field) {
+        if (origKind == Isa.CALL_PRIVATE || origKind == Isa.CALL_SUPER) return cf.className();
+        if (verifierRecv != null) return verifierRecv;
+        String fallback = null;
+        try { fallback = BytecodeGuard.declaringAwareReceiver(cf.className(), origOwner, origName, origDesc, field); }
+        catch (RuntimeException metadataUnavailable) { }
+        return fallback != null ? fallback : origOwner;
+    }
+
     private static String emitErasedBridge(ClassFile cf, String[] b) {
         int origKind = Integer.parseInt(b[0]);
         String origOwner = b[1], origName = b[2], origDesc = b[3];
@@ -589,6 +653,9 @@ public final class VmRewriter {
         // an InterfaceMethodref call keeps its interface identity without
         // loading the (possibly missing) dependency to decide.
         boolean isIfaceRef = b.length > 7 && Integer.parseInt(b[7]) == Cp.IFACEMETHODREF;
+        // R10: the original verifier receiver type reconstructed by attachReceiverTypes;
+        // null means it was unobtainable and the declaring-member fallback decides.
+        String verifierRecv = b.length > 8 ? b[8] : null;
         Asm a = new Asm(cf);
         List<String> eParams = splitParams(erasedDesc);
         String eRet = returnType(erasedDesc);
@@ -613,21 +680,7 @@ public final class VmRewriter {
                 boolean hasRecv = origKind != Isa.CALL_STATIC;
                 if (hasRecv) {
                     a.aload(slot++);
-                    // R9: invokespecial needs the caller type as receiver
-                    // (verifier: not assignable otherwise); virtual/interface
-                    // keep the symbolic owner so protected checks stay exact,
-                    // unless the member is known protected (then the verifier
-                    // requires the caller/subclass shape instead).
-                    boolean special = origKind == Isa.CALL_PRIVATE || origKind == Isa.CALL_SUPER;
-                    String recv = origOwner;
-                    if (special) recv = cf.className();
-                    else {
-                        Boolean prot = null;
-                        try { prot = BytecodeGuard.Scope.isProtectedMember(origOwner, origName, origDesc, false); }
-                        catch (RuntimeException ignored) { }
-                        if (Boolean.TRUE.equals(prot)) recv = cf.className();
-                    }
-                    a.checkcast(a.cpClass(recv));
+                    a.checkcast(a.cpClass(receiverCast(cf, origKind, origOwner, origName, origDesc, verifierRecv, false)));
                 }
                 for (int k = 0; k < oParams.size(); k++) {
                     String et = eParams.get(hasRecv ? k + 1 : k);
@@ -668,26 +721,16 @@ public final class VmRewriter {
             a.ldcClass(origOwner);
             a.pop();
             a.aload(0);
-            // R9: protected instance fields need the caller shape for the
-            // verifier; public/unknown keep the symbolic owner.
-            String recv = origOwner;
-            try {
-                if (Boolean.TRUE.equals(BytecodeGuard.Scope.isProtectedMember(origOwner, origName, origDesc, true)))
-                    recv = cf.className();
-            } catch (RuntimeException ignored) { }
-            a.checkcast(a.cpClass(recv));
+            // R10: reproduce the original verifier receiver so protected and
+            // verifier checks see the exact original access context.
+            a.checkcast(a.cpClass(receiverCast(cf, origKind, origOwner, origName, origDesc, verifierRecv, true)));
             a.getfield(cf.addMemberRef(Cp.FIELDREF, a.cpClass(origOwner), cf.addUtf8(origName), cf.addUtf8(origDesc)));
             emitReturn(a, eRet);
         } else if (op.equals("putfield")) {
             a.ldcClass(origOwner);
             a.pop();
             a.aload(0);
-            String recv = origOwner;
-            try {
-                if (Boolean.TRUE.equals(BytecodeGuard.Scope.isProtectedMember(origOwner, origName, origDesc, true)))
-                    recv = cf.className();
-            } catch (RuntimeException ignored) { }
-            a.checkcast(a.cpClass(recv));
+            a.checkcast(a.cpClass(receiverCast(cf, origKind, origOwner, origName, origDesc, verifierRecv, true)));
             emitLoad(a, eParams.get(1), 1);
             String ot = splitParams("(" + origDesc + ")V").get(0);
             if ((ot.charAt(0) == 'L' || ot.charAt(0) == '[') && !ot.equals(eParams.get(1)))
@@ -713,15 +756,18 @@ public final class VmRewriter {
     }
 
     /** R6: erased caller bridges for optional dependencies. Each distinct
-     *  (kind, owner, name, desc) gets one static bridge in the caller with
-     *  missing refs erased to Object (same arity/kind family). The bridge
-     *  body performs the exact opcode, so resolution stays lazy like plain
+     *  (kind, owner, name, desc, ref tag, receiver type) gets one static bridge in
+     *  the caller with missing refs erased to Object (same arity/kind family). The
+     *  bridge body performs the exact opcode, so resolution stays lazy like plain
      *  JVM and the VM's MethodType never eagerly loads the missing type. */
     private List<Map<String, Object>> addErasedBridges(ClassFile cf, List<VmMethod> vms) {
         // R7: retarget by recorded const index, never by name scan: a user
         // method literally named c$0 must never be touched. R8: the original
         // CP reference tag is part of the identity, so an InterfaceMethodref
-        // call keeps its interface identity in the helper body.
+        // call keeps its interface identity in the helper body. R10: the
+        // reconstructed receiver type is part of the identity too, so two
+        // sites sharing a target but not a verifier receiver shape get their
+        // own bridge instead of one shared (and for one of them wrong) cast.
         Set<String> taken = new LinkedHashSet<>();
         for (ClassFile.Member m : cf.methods) taken.add(m.name(cf));
         Map<String, String[]> byTarget = new LinkedHashMap<>();
@@ -730,7 +776,8 @@ public final class VmRewriter {
         for (VmMethod vm : vms) {
             String vmId = vm.owner + "#" + vm.name + "#" + vm.desc;
             for (String[] b : vm.erasedBridges) {
-                String key = b[0] + "|" + b[1] + "#" + b[2] + "#" + b[3] + "#" + b[7];
+                String key = b[0] + "|" + b[1] + "#" + b[2] + "#" + b[3] + "#" + b[7]
+                        + "#" + (b[9] == null ? "" : b[9]);
                 String[] first = byTarget.get(key);
                 int cpIdx = Integer.parseInt(b[8]);
                 VmMethod.Const c = vm.consts.get(cpIdx);
@@ -738,7 +785,7 @@ public final class VmRewriter {
                     String name;
                     do { name = "b$" + counter++; } while (taken.contains(name));
                     taken.add(name);
-                    String[] rec = new String[]{b[0], b[1], b[2], b[3], name, b[5], b[6], b[7]};
+                    String[] rec = new String[]{b[0], b[1], b[2], b[3], name, b[5], b[6], b[7], b[9]};
                     byTarget.put(key, rec);
                     users.put(key, new ArrayList<>(List.of(vmId)));
                     c.s2 = name;

@@ -31,7 +31,11 @@ public final class VmMethod {
     public int codeId = -1;
     public int[][] paramMap;    // {jvmSlot, kind, regIdx} for the stub
     public final List<String[]> superBridges = new ArrayList<>(); // {owner, name, desc, bridgeName}
-    public final List<String[]> erasedBridges = new ArrayList<>(); // R6 {origKind, origOwner, origName, origDesc, tempName, erasedDesc, fieldOp}
+    // R6/R10: {origKind, origOwner, origName, origDesc, tempName, erasedDesc, op, cpRefTag,
+    //          constIdx, receiverType|pc}. The lifter records the original site pc at
+    // index 9; VmRewriter replaces it with the reconstructed verifier receiver type
+    // (or null) before the bridges are deduplicated and emitted.
+    public final List<String[]> erasedBridges = new ArrayList<>();
 
     public int addConst(Const c) {
         consts.add(c);
