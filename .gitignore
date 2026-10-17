@@ -16,6 +16,10 @@ bin/
 !.idea/runConfigurations/
 !.idea/runConfigurations/start.xml
 
+# Per-session agent memory. Churns on every session and records no product
+# behavior, so it is not versioned. .serena/project.yml stays tracked as config.
+.workbuddy-ai/memory/
+
 # Local runtime output and serialized user state
 ZKM_*.log
 ZKM_*.txt
