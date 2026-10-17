@@ -8,6 +8,8 @@
 
 2026-10-18 修訂：新增 §6，記錄實作期間固定下來的六項細化、一項與 §2.5 原文的刻意偏離、三個由 §3 要求的單元測試找出的既有原始碼缺陷，以及 A6 legacy 等價證明的有效範圍。§6 是實作紀錄，不改寫 §1～§5 的決策文字；兩者衝突時以 §6 為準並在此說明理由。
 
+2026-10-18 修訂：新增 §6.11，記錄 seed 還必須帶 `BootstrapMethods` 這條 JVMS 4.7.23 的條件性要求。它是實作期間唯一一個由 gradle `check` 而非 §3 的單元測試抓到的缺陷，原因正是那套測試的 corpus 是合成的，這個教訓與缺陷本身同樣值得留。
+
 ## 1. 要解決的問題
 
 P2 的 stub 必須在每一條離開路徑上歸還 Frame，這需要 catch-all handler，因此 stub 不再是直線程式碼。而現有產生器的整個前提就是直線：`vmtool/Asm.java:8-9` 明寫「Everything emitted is branch-free, so no StackMapTable is ever needed」。
@@ -207,3 +209,19 @@ handler entry 的 frame 要列出區域進入點上所有活著的 local 型別�
 `--vm-frame-mode fresh|arena`，預設 `fresh`，只在 VM 模式下可用（`Main.java:47-50`）。詞彙解析放在 `StubEmitter.FrameMode.fromOption`，不放在 `Main`，這樣拒絕訊息與實際接受的集合不會漂移；空字串、大寫、以及 `reuse`／`none` 這類貌似合理的同義詞都被拒絕，訊息要求 fresh 或 arena。選定的 mode 會印在 `[facet-vm] virtualized …` 那行（`:83`），讓每份證據都記錄它跑的是哪種形狀。
 
 `fresh` 是 P1 的行為，`arena` 才啟用 [ADR-005](ADR-005-frame-arena-and-bridge-lifecycle.md) 的 Frame 重用。預設留在 `fresh` 符合 P2 計畫 §16 對 frame／invoke／field 三者可獨立停用的要求。
+
+### 6.11 seed 還必須帶 BootstrapMethods，這一條是 gradle 抓到的
+
+§6.1 的 seed 只複製 constant pool，§6.4 把它擴及 frame 會點名的 Class constant。兩者都漏了一件事：複製 pool 會讓某些 class 層級 attribute 從「可有可無」變成「必須存在」。
+
+JVMS 4.7.23 規定 pool 裡只要有 `CONSTANT_InvokeDynamic_info` 或 `CONSTANT_Dynamic_info`，class 就必須帶 `BootstrapMethods`。ASM 的 `ClassReader` 在建構子裡執行這條：它掃 pool 時把 `hasBootstrapMethods` 設為真（`ClassReader.java:231`、`:236`），然後在 `:275-276` 呼叫 `readBootstrapMethodsAttribute`，該方法走過 class attributes 找 `BootstrapMethods`，找不到就在 `:3511` 拋一個沒有任何訊息的 `IllegalArgumentException`。
+
+所以 seed 少了那個 attribute，`writeDonor` 就在一個本身完全合法的目標 class 上炸掉。觸發條件不是邊角：INVOKEDYNAMIC 的拒絕是在 eligibility 階段以方法為單位做的，lambda 的 site 留在 pool 裡，同一個 class 的另一個方法照樣可以轉換。契約 corpus 的 `report.Subject` 正是這個形狀，`ok()` 轉換而 `dynamic()` 以 INVOKEDYNAMIC 拒絕，轉換 `ok()` 時 receipt 記 `status: failed`、`failureType: java.lang.IllegalArgumentException`、`convertedCount: 0`。
+
+修法是 `writeDonor` 在序列化 seed 之前把目標 class 上名為 `BootstrapMethods` 的 attribute 原樣加進去，只加這一個。4.7.23 這條「pool 有 X 則 attribute 必須存在」的方向性要求只有它有，`NestHost`、`NestMembers`、`InnerClasses`、`PermittedSubclasses` 都只要求它們引用的 Class entry 存在，而那些 entry 隨 pool 一起複製過來了。
+
+這條值得單獨記，因為它是本 ADR 實作期間唯一一個由 gradle `check` 抓到、而不是由 §3 要求的單元測試抓到的缺陷，而原因正是 §3 那套測試的 corpus 是合成的：12 個 descriptor 形狀全部建在沒有 invokedynamic 的目標 class 上。`StubEmitterCheck` 因此補了 `bootstrapMethodsMustSurviveSeeding()`，它的 `Target` 帶一個正確的 `LambdaMetafactory.metafactory` bootstrap entry（兩個 `REF_invokeStatic` MethodHandle、samMethodType 與 instantiatedMethodType 兩個 MethodType、一個 InvokeDynamic site、`num_bootstrap_arguments` 為 3），讓 ASM 真的走過那一筆而不是只跨過去。修正前它以與產品完全相同的堆疊失敗。
+
+規則要這樣記：seed 的範圍不止是常數，還包括被複製的 pool 變成合法的必要條件。任何日後新增的 pool 複製都要重問一次這個問題。
+
+另有一處已知的不一致被記錄而非修好。ASM 寫回的 donor 帶完整複製過來的 pool 卻沒有 `BootstrapMethods`，因為沒有任何 `visitAttribute` 呼叫，所以 donor 位元組本身不滿足 4.7.23。這是安全的：`emit` 只把那份位元組交給專案自己的 `ClassReader.parse`（`StubEmitter.java:132`），它不做這個檢查，而 donor 從來不進入產品。若日後有任何路徑用 ASM 讀 donor，必須先在 `writeDonor` 重新發出該 attribute。
