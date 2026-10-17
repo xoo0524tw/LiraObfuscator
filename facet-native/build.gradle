@@ -96,6 +96,12 @@ tasks.register('verifyFrameArena', JavaExec) {
     mainClass = 'net.allenpixel.vmrt.FrameArenaCheck'
 }
 tasks.named('check') { dependsOn 'verifyFrameArena' }
+tasks.register('verifyRuntimeInjection', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmtool.RuntimeInjectionCheck'
+}
+tasks.named('check') { dependsOn 'verifyRuntimeInjection' }
 tasks.register('verifyDifferential', Exec) {
     dependsOn jar
     workingDir rootProject.projectDir
