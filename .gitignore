@@ -4,6 +4,9 @@
 __pycache__/
 build/
 out/
+# Eclipse/Buildship and VS Code Java output layout; matches bin/ at any depth
+# (bin/, benchmark/bin/, facet-native/bin/). Regenerable copies of tracked sources.
+bin/
 .idea/*
 *.iml
 
