@@ -90,6 +90,12 @@ tasks.register('verifyContracts', JavaExec) {
     mainClass = 'net.allenpixel.nativetool.ContractCheck'
 }
 tasks.named('check') { dependsOn 'verifyContracts' }
+tasks.register('verifyFrameArena', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmrt.FrameArenaCheck'
+}
+tasks.named('check') { dependsOn 'verifyFrameArena' }
 tasks.register('verifyDifferential', Exec) {
     dependsOn jar
     workingDir rootProject.projectDir

@@ -13,6 +13,19 @@ public final class Frame {
     Object[] mons;
     int monCount;
 
+    /** Lease state, carried on the Frame itself so tracking a lease never allocates.
+     *  owner holds the acquiring arena, not a Thread: an active frame must keep its arena
+     *  reachable, and holding the arena instead of the thread keeps every idle frame free
+     *  of thread references. Cleared on release. */
+    boolean active;
+    FrameArena owner;
+    int depth;
+    long generation;
+    /** Largest register extent ever acquired in this frame. Retained across release so a
+     *  narrow method reusing a wide frame still clears the whole written range. */
+    int wHigh;
+    int rHigh;
+
     public Frame(int wc, int rc) {
         w = new long[wc];
         r = new Object[rc];

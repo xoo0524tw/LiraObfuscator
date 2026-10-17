@@ -860,7 +860,8 @@ public final class VmRewriter {
             }
         }
         for (String need : new String[]{"net/allenpixel/vmrt/VM.class", "net/allenpixel/vmrt/Frame.class",
-                "net/allenpixel/vmrt/Pool.class", "net/allenpixel/vmrt/Isa.class"}) {
+                "net/allenpixel/vmrt/Pool.class", "net/allenpixel/vmrt/Isa.class",
+                "net/allenpixel/vmrt/FrameArena.class", "net/allenpixel/vmrt/Frames.class"}) {
             if (!out.containsKey(need)) throw new IllegalStateException("missing runtime resource: " + need);
         }
         return out;
