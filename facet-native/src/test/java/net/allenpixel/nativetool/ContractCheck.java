@@ -65,7 +65,7 @@ public final class ContractCheck {
                     throw new AssertionError("Accepted malformed " + kind + " on " + backend);
                 }
             }
-            for(String kind:List.of("underflow","valid-no-init")) {
+            for(String kind:List.of("underflow","max-stack","local","wrong-kind","bad-branch","bad-handler","valid-no-init","optional-signatures","optional-invalid","missing-super","missing-interface","interface","static-get-class","interface-static-get-class")) {
                 Path candidate=dir.resolve(kind+".jar");
                 try(var jar=new java.util.jar.JarOutputStream(Files.newOutputStream(candidate))) {
                     jar.putNextEntry(new java.util.jar.JarEntry("sample/Owner.class"));jar.write(malformed(kind));jar.closeEntry();
@@ -73,7 +73,17 @@ public final class ContractCheck {
                 boolean rejected=false;
                 try { BytecodeGuard.verifyCandidate(candidate,Set.of("sample/Owner")); }
                 catch(IllegalStateException expected) { rejected=true; }
-                if(rejected!=kind.equals("underflow"))throw new AssertionError("Candidate verification: "+kind);
+                boolean valid=List.of("valid-no-init","optional-signatures","interface","static-get-class","interface-static-get-class").contains(kind);
+                if(rejected==valid)throw new AssertionError("Candidate verification: "+kind);
+                if(valid || kind.equals("optional-invalid")) {
+                    ClassFile cf=net.allenpixel.nativetool.classfile.ClassReader.parse(malformed(kind));
+                    try(var scope=BytecodeGuard.input(candidate.toString())) {
+                        for(String backend:List.of("vm","native")) {
+                            if(valid) BytecodeGuard.verify(cf,cf.findMethod("m","()I"),backend);
+                            else refuses("eligibility","INVALID_BYTECODE",() -> BytecodeGuard.verify(cf,cf.findMethod("m","()I"),backend));
+                        }
+                    }
+                }
                 count++;
             }
             Path profilePath = dir.resolve("profile.json");
@@ -112,7 +122,7 @@ public final class ContractCheck {
         base.visitEnd();
         ClassWriter owner = new ClassWriter(0);
         owner.visit(Opcodes.V1_8,Opcodes.ACC_PUBLIC,"probe/Owner",null,"sample/Base",null);
-        for (String name : List.of("zero", "wide", "put", "get", "indexed", "wide-local")) {
+        for (String name : List.of("zero", "wide", "put", "get", "indexed", "wide-local", "ldc-long", "ldc-double")) {
             String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : name.equals("indexed") ? "(IIIIIILprobe/Owner;)J" : "(Lprobe/Owner;)J";
             MethodVisitor mv = owner.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,name,desc,null,null);
             mv.visitCode(); mv.visitVarInsn(Opcodes.ALOAD,name.equals("indexed") ? 6 : 0);
@@ -122,6 +132,8 @@ public final class ContractCheck {
                 mv.visitInsn(Opcodes.LCONST_0); mv.visitFieldInsn(Opcodes.PUTFIELD,"sample/Base","wide","J"); mv.visitInsn(Opcodes.LCONST_0);
             } else if (List.of("get", "indexed", "wide-local").contains(name)) mv.visitFieldInsn(Opcodes.GETFIELD,"sample/Base","wide","J");
             else mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL,"sample/Base","answer",name.equals("wide") ? "(JD)J" : "()J",false);
+            if(name.equals("ldc-long")) { mv.visitLdcInsn(1234567890123L); mv.visitInsn(Opcodes.LADD); }
+            if(name.equals("ldc-double")) { mv.visitLdcInsn(12345.6789); mv.visitInsn(Opcodes.POP2); }
             mv.visitInsn(Opcodes.LRETURN); mv.visitMaxs(5,name.equals("wide-local") ? 257 : name.equals("indexed") ? 7 : name.equals("wide") ? 5 : 1); mv.visitEnd();
         }
         owner.visitEnd();
@@ -133,7 +145,7 @@ public final class ContractCheck {
         }
         ClassFile cf = net.allenpixel.nativetool.classfile.ClassReader.parse(owner.toByteArray());
         try (var scope = BytecodeGuard.input(input.toString())) {
-            for (String name : List.of("zero", "wide", "put", "get", "indexed", "wide-local")) {
+            for (String name : List.of("zero", "wide", "put", "get", "indexed", "wide-local", "ldc-long", "ldc-double")) {
                 String desc = name.equals("wide") ? "(Lprobe/Owner;JD)J" : name.equals("indexed") ? "(IIIIIILprobe/Owner;)J" : "(Lprobe/Owner;)J";
                 int pc = name.equals("wide-local") ? 9 : name.equals("indexed") ? 2 : name.equals("wide") ? 3 : name.equals("put") ? 2 : 1;
                 String[] types = BytecodeGuard.verifierReceivers(cf,cf.findMethod(name,desc),new int[]{pc});
@@ -148,13 +160,28 @@ public final class ContractCheck {
         }
     }
     private static byte[] malformed(String kind) {
-        ClassWriter cw = new ClassWriter(0); cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "sample/Owner", null, "java/lang/Object", null);
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | (kind.startsWith("interface") ? Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT : 0),
+                "sample/Owner", null, kind.equals("missing-super") ? "absent/Base" : "java/lang/Object",
+                kind.equals("missing-interface") ? new String[]{"absent/Face"} : null);
+        if(kind.endsWith("static-get-class")) {
+            MethodVisitor shadow=cw.visitMethod(Opcodes.ACC_PUBLIC|Opcodes.ACC_STATIC,"getClass","()Ljava/lang/Class;",null,null);
+            shadow.visitCode();shadow.visitInsn(Opcodes.ACONST_NULL);shadow.visitInsn(Opcodes.ARETURN);shadow.visitMaxs(1,0);shadow.visitEnd();
+        }
+        if(kind.startsWith("optional-")) {
+            cw.visitField(Opcodes.ACC_PUBLIC,"unusedField","Labsent/Missing;",null,null).visitEnd();
+            cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_NATIVE,"unused","(Labsent/Missing;)Labsent/Missing;",null,null).visitEnd();
+            MethodVisitor ctor=cw.visitMethod(Opcodes.ACC_PUBLIC,"<init>","(Labsent/Missing;)V",null,null);
+            ctor.visitCode(); ctor.visitVarInsn(Opcodes.ALOAD,0);
+            ctor.visitMethodInsn(Opcodes.INVOKESPECIAL,"java/lang/Object","<init>","()V",false);
+            ctor.visitInsn(Opcodes.RETURN);ctor.visitMaxs(1,2);ctor.visitEnd();
+        }
         MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC|Opcodes.ACC_STATIC,"m","()I",null,null); mv.visitCode();
         Label start = new Label(), end = new Label(); mv.visitLabel(start);
         if (kind.equals("local")) mv.visitVarInsn(Opcodes.ILOAD,10);
         else if (kind.equals("wrong-kind")) mv.visitInsn(Opcodes.ACONST_NULL);
         else if (kind.equals("bad-branch")) mv.visitJumpInsn(Opcodes.GOTO,end);
-        else if (!kind.equals("underflow")) mv.visitInsn(Opcodes.ICONST_1);
+        else if (!kind.equals("underflow") && !kind.equals("optional-invalid")) mv.visitInsn(Opcodes.ICONST_1);
         mv.visitInsn(Opcodes.IRETURN); mv.visitLabel(end);
         if (kind.equals("bad-handler")) mv.visitTryCatchBlock(end,start,end,"java/lang/Exception");
         mv.visitMaxs(kind.equals("max-stack")?0:1,0); mv.visitEnd();

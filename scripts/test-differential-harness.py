@@ -16,6 +16,36 @@ spec.loader.exec_module(d)
 
 
 class HarnessCheck(unittest.TestCase):
+    def test_real_baseline_completion_and_nonzero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "fixtures/completion/src/probe"
+            src.mkdir(parents=True)
+            (src / "Main.java").write_text('''package probe;
+public class Main {
+ public static int value(){return 42;}
+ public static void main(String[] args){
+  if(args.length > 0) { try { Class.forName("absent.Dependency"); }
+   catch(Throwable t) { System.out.println(t.getClass().getName()); } return; }
+  System.out.println("completed="+value()); System.exit(17);
+ }
+}''', encoding="utf-8")
+            manifest = root / "fixtures.json"
+            for name, main, args, success in [("nonzero", "probe.Main", [], True),
+                    ("wrong-main", "probe.Missing", [], False),
+                    ("swallowed", "probe.Main", ["swallow"], False)]:
+                contract = {"expectedExitCode": 17 if name != "swallowed" else 0, "requiredLines": ["completed=42"]}
+                manifest.write_text(json.dumps({"fixtures": [{"id": "completion", "main": main,
+                    "args": args, "vmSelect": ["probe/Main#value#()I"], "completion": contract}]}), encoding="utf-8")
+                out = root / name
+                with patch.object(d, "MANIFEST", manifest), patch.object(d, "FIXTURE_ROOT", root / "fixtures"), \
+                     patch.object(d, "TOOL_JAR", d.ROOT / "facet-native/build/libs/facet-native.jar"), \
+                     patch.object(sys, "argv", ["check", "--modes", "vm", "--out", str(out)]):
+                    self.assertEqual(d.main(), 0 if success else 1)
+                result = json.loads((out / "report.json").read_text())["fixtures"][0]
+                self.assertEqual(result["oracle"]["valid"], success)
+                self.assertEqual(result["status"], "match" if success else "baseline-invalid")
+
     def test_replay_dependencies_and_source_oracle(self):
         spec = importlib.util.spec_from_file_location("replay", Path(__file__).with_name("replay-differential.py"))
         replay = importlib.util.module_from_spec(spec)
@@ -37,7 +67,7 @@ class HarnessCheck(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertTrue(all(row["status"] == "match" for row in report["rows"]))
             self.assertTrue(list((out / "bridge-identity/artifacts/dependencies").rglob("dep.jar")))
-            for fault in ("missing", "tampered", "empty-with-valid-hash", "oracle-tampered", "no-dependency-list", "legacy-schema"):
+            for fault in ("missing", "tampered", "empty-with-valid-hash", "oracle-tampered", "no-dependency-list", "legacy-schema", "old-schema", "contract-mismatch", "invalid-source"):
                 with self.subTest(fault=fault):
                     case = root / fault
                     shutil.copytree(source, case)
@@ -61,6 +91,16 @@ class HarnessCheck(unittest.TestCase):
                         del receipt["fixtures"][0]["runtimeDependencies"]
                     elif fault == "legacy-schema":
                         del receipt["schemaVersion"]
+                    elif fault == "old-schema":
+                        receipt["schemaVersion"] = 2
+                    elif fault == "contract-mismatch":
+                        receipt["fixtures"][0]["oracle"]["completion"]["requiredLines"] = ["failure"]
+                    elif fault == "invalid-source":
+                        oracle_file = case / "bridge-identity/plain.normalized.txt"
+                        oracle_file.write_bytes(b"java.lang.NoClassDefFoundError\n")
+                        digest = d.sha256(oracle_file)
+                        receipt["artifacts"]["bridge-identity/plain.normalized.txt"] = digest
+                        receipt["fixtures"][0]["oracle"]["normalizedOutput"]["sha256"] = digest
                     (case / "report.json").write_text(json.dumps(receipt), encoding="utf-8")
                     code, report, out = run(case, fault)
                     self.assertNotEqual(code, 0)
@@ -73,12 +113,18 @@ class HarnessCheck(unittest.TestCase):
                         self.assertFalse(list(out.rglob("plain.log")))
                     print("replay fault:", fault, report["rows"][0]["status"], flush=True)
 
-            # Deliberate nonzero fixtures are valid only for their recorded exit AND bytes.
+            # Deliberate nonzero fixtures need an independent frozen contract as well.
             case = root / "nonzero"
             shutil.copytree(source, case)
             receipt = json.loads((case / "report.json").read_text())
             receipt["fixtures"][0]["modes"]["plain"]["exitCode"] = 17
             receipt["fixtures"][0]["oracle"]["expectedExitCode"] = 17
+            receipt["fixtures"][0]["oracle"]["completion"]["expectedExitCode"] = 17
+            manifest = case / "inputs/fixtures.json"
+            fixtures = json.loads(manifest.read_text(encoding="utf-8"))
+            next(f for f in fixtures["fixtures"] if f["id"] == "bridge-identity")["completion"]["expectedExitCode"] = 17
+            manifest.write_text(json.dumps(fixtures), encoding="utf-8")
+            receipt["artifacts"]["inputs/fixtures.json"] = d.sha256(manifest)
             (case / "report.json").write_text(json.dumps(receipt), encoding="utf-8")
             output = (case / "bridge-identity/plain.normalized.txt").read_bytes().decode("utf-8", errors="surrogateescape")
             with patch.object(replay.d, "run_jar", return_value=(17, output, False)):
@@ -86,6 +132,49 @@ class HarnessCheck(unittest.TestCase):
             for code, text, timeout in [(0, output, False), (17, output + "wrong", False), (17, output, True)]:
                 with patch.object(replay.d, "run_jar", return_value=(code, text, timeout)):
                     self.assertNotEqual(run(case, "nonzero-bad-" + str(code) + "-" + str(timeout))[0], 0)
+
+    def test_baseline_completion_failures_stop_conversion(self):
+        fixtures = d.load_fixtures({"bridge-identity"})
+        output = "\n".join(fixtures[0]["completion"]["requiredLines"]) + "\n"
+        for label, code, text, timeout in [
+                ("wrong-main", 1, "Could not find or load main class", False),
+                ("swallowed-linkage", 0, "java.lang.NoClassDefFoundError\n", False),
+                ("partial", 0, "probe=107\n", False),
+                ("crash", -11, output, False),
+                ("timeout", None, output, True)]:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                d.TOOL_JAR = d.ROOT / "facet-native/build/libs/facet-native.jar"
+                out = Path(tmp) / "run"
+                with patch.object(sys, "argv", ["check", "--fixtures", "bridge-identity", "--modes", "vm", "--out", str(out)]), \
+                     patch.object(d, "run_jar", return_value=(code, text, timeout)), patch.object(d, "convert") as convert:
+                    self.assertEqual(d.main(), 1)
+                    convert.assert_not_called()
+                report = json.loads((out / "report.json").read_text())
+                self.assertEqual(report["fixtures"][0]["status"], "baseline-invalid")
+                self.assertFalse(report["fixtures"][0]["oracle"]["valid"])
+
+    def test_completion_contract_validation(self):
+        for bad in [None, {}, {"requiredLines": []}, {"requiredLines": [""]},
+                    {"requiredLines": ["done"], "expectedExitCode": True},
+                    {"requiredLines": ["done"], "expectedExitCode": -11}]:
+            with self.assertRaises(ValueError):
+                d.completion_contract(dict(id="test", completion=bad))
+        contract = d.completion_contract(dict(id="test", completion={"requiredLines": ["done", "done"], "expectedExitCode": 17}))
+        self.assertIsNone(d.completion_failure(contract, 17, "done\r\ndone\r\n", False))
+        self.assertIsNotNone(d.completion_failure(contract, 17, "done\n", False))
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "hs_err_pid1.log").write_text("crash")
+            self.assertIsNotNone(d.completion_failure(contract, 17, "done\ndone\n", False, Path(tmp)))
+
+    def test_minimizer_refuses_invalid_baseline(self):
+        spec = importlib.util.spec_from_file_location("minimize", Path(__file__).with_name("minimize-differential.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "report.json").write_text(json.dumps({"fixtures": [{
+                "id": "broken", "status": "baseline-invalid", "modes": {"plain": {"exitCode": 1}}}]}))
+            self.assertIsNone(module.signature(root, "broken", "vm"))
 
     def test_retention_growth_does_not_count_released_pages(self):
         spec=importlib.util.spec_from_file_location("retention",Path(__file__).with_name("check-native-retention.py"))

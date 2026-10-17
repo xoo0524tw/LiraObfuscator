@@ -1,6 +1,8 @@
 # ADR-003：呼叫、monitor、constructor 與固定緩衝區的實際支援狀態
 
-> 2026-10-15：前文歷史稽核結果保留；當前 S8／解析／存取與生命週期結論以本文件末段及 [新收尾](../CLOSEOUT-RESULTS-2026-10-15.md) 為準。
+> 本 ADR 保留決策與當時驗證依據；目前進度、工具身分及仍需處理的工作以 [PROGRESS](../PROGRESS.md) 為準，不將歷史狀態作現行待辦。
+
+> 2026-10-15：前文歷史稽核結果保留；當前 S8／解析／存取與生命週期結論以本文件末段及 [歷史修復摘要](../P0-P1-REVIEW-ARCHIVE.md) 為準。
 
 日期／phase／status：2026-10-14／P1／accepted。本 ADR 依 [ADR-001](ADR-001-baseline-and-budgets.md) 第〈取代／被取代的 ADR〉節的要求撰寫，並回頭修訂該 ADR 的 invoke 與 exceptions 預算判定依據。
 
@@ -356,7 +358,7 @@ bridge 名稱變更會改變輸出的 class file 位元組。這不是 ABI 變�
 
 D1 有實際 C interpreter＋JNI function-table fault injection，驗證越界 class index 保留 pending InternalError；D2 有合法 Java 8 B7／null receiver 專測，三模式雙 JDK 保留 NPE 與先前副作用。D2 僅覆蓋合法可解析 target，其他 resolution-vs-null 順序仍待驗。新並行 spec publication 的 ClassCastException 反例與縮減也已保存並修復。
 
-新增 caller-sensitive gate 後，super-call 的 runtime auto Native 為 31；這不回改歷史 37／40。VM.run、fieldGet／fieldPut、部分 lookup helpers 仍有 Java body。機讀 report 用 actual conversions 與 candidate artifact 檢查，歷史 selection.resolved 計數法不再作充分證據。S8 剩餘訊息／特殊 allocation、shared loader／卸載與受控 litmus 仍使 P1 維持 partial。最新狀態與 hash 見 [收尾結果](../CLOSEOUT-RESULTS-2026-10-14.md)。
+新增 caller-sensitive gate 後，super-call 的 runtime auto Native 為 31；這不回改歷史 37／40。VM.run、fieldGet／fieldPut、部分 lookup helpers 仍有 Java body。機讀 report 用 actual conversions 與 candidate artifact 檢查，歷史 selection.resolved 計數法不再作充分證據。S8 剩餘訊息／特殊 allocation、shared loader／卸載與受控 litmus 仍使 P1 維持 partial。最新狀態與 hash 見 [歷史交付摘要](../P0-P1-REVIEW-ARCHIVE.md)。
 
 ## 2026-10-15 取代當前能力結論
 

@@ -1,6 +1,6 @@
 # Facet VMP 式位元組碼虛擬化實作計畫(facet-vm)
 
-> 2026-10-15 狀態：P0／P1 completed（指定能力矩陣與契約），[結果與限制](Native-Optimize-Project/CLOSEOUT-RESULTS-2026-10-15.md)。雙 JDK 各 78 執行相符／14 拒絕／4 未選取、32M retention、T4、產品五模式及 66 點新基線完成。super-call auto runtime 33 converted／26 refused，部分核心方法留 Java；P2 planned，未通過 performance／protection／promotion。以下保留原設計與歷史驗證，當前能力以本日結果為準。
+> 目前狀態以 [PROGRESS](Native-Optimize-Project/PROGRESS.md) 與 [P2 計畫](Native-Optimize-Project/P2-DEVELOPMENT-PLAN.md) 為準：P0 基線交付保留、P1 partial、P2 planned。本文其餘內容為既有設計與歷史實作說明，不作目前驗收或完成宣告。
 
 > **驗證補充（2026-10-13）**：已建立 JMH 多工作負載、Java 8／17、三個獨立 JVM 的效能證據，
 > 見 [benchmark/README.md](../benchmark/README.md) 與 [本次報告](../benchmark/results/2026-10-13/report.md)。

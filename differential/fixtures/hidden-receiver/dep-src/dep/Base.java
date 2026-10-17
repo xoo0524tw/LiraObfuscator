@@ -1,0 +1,1 @@
+package dep; public class Base { public int value=9; public int answer(){return 9;} }

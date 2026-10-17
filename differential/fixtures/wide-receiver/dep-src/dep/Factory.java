@@ -1,0 +1,1 @@
+package dep; public class Factory { public static Hidden make(){return new Hidden();} } class Hidden extends Base {}

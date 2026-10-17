@@ -1,6 +1,6 @@
 # 接手指南、決策與紀錄範本
 
-目前入口為 [2026-10-14 收尾結果](CLOSEOUT-RESULTS-2026-10-14.md)。P0 completed、P1 partial；先補 T2／T4 及人工／外部資料驗收，不提前進 P2。精確 artifacts 在本地 evidence 與 OpenArchive，舊 baseline tag 不覆寫。
+目前先讀 [P0／P1 歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[PROGRESS](PROGRESS.md) 與 [P2 詳細計畫](P2-DEVELOPMENT-PLAN.md)。截至 2026-10-17，P0 基線交付保留、P1 partial、P2 planned；A1～A4 的限定修復複核通過，完整 P1 資格與乾淨工具身分尚待收尾。P2 接手提示在該計畫第 17 節；舊的逐輪收尾提示已移除；目前待辦以 PROGRESS 為準。
 
 ## 1. 接手模型的第一輪工作
 
@@ -10,7 +10,7 @@
 
 以原始紀錄核對宣稱完成的項目：commit 是否存在、source／artifact hash 是否對應、命令是否實際成功、full capability／policy 是否驗收。對話中的「應該可以」「預期更快」不算通過。
 
-閱讀 [2026-10-13 審查紀錄](REVIEW-2026-10-13.md)。尤其核對 synchronized 目標是否經 JVM 入口、caller-sensitive 是否保留原 caller／Lookup、IR 衍生政策是否完整，以及 cache 是否包含生成內容與多樣化身份。`function-verified` 可以供相依開發，不能當成 promotion-ready；P5 不必等待 P4 在 legacy Java 後端取得 20% 收益。
+閱讀 [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md) 與現行技術計畫，核對 synchronized 目標是否經 JVM 入口、caller-sensitive 是否保留原 caller／Lookup、IR 衍生政策是否完整，以及 cache 是否包含生成內容與多樣化身份。`function-verified` 可以供相依開發，不能當成 promotion-ready；P5 不必等待 P4 在 legacy Java 後端取得 20% 收益。
 
 接手時輸出簡短工作範圍，再執行下一個可驗證 task。不要一輪全面重寫全部後端。若既有實作與計劃有差異，保存證據，修改 ADR／任務再動工。
 
@@ -108,8 +108,8 @@ hash／SHA 尚無時寫「未建立」，不要填示例 SHA 冒充。新模型�
 
 ## 7. 給下一個模型的起始任務
 
-2026-10-14 P0/P1 已部分實作，最新接手範本改用 [收尾清單第 7 節](P0-P1-CLOSEOUT-2026-10-14.md)。產品位置與 ProtectedLaunch 已提供，先做 C1～C3，保留未提交審核文件與精確產物；下段僅保留初始開工範本作歷史參考。
+先核對 PROGRESS 的 P1 剩餘四項交付與當前工作樹，完成乾淨工具身分及必要資格驗收。P2 的完整起始提示見 [P2 計畫第 17 節](P2-DEVELOPMENT-PLAN.md#17-接手模型的起始任務)，入口條件未通過前先完成 P1 收尾。
 
-「在此專案讀取 `docs/Native-Optimize-Project` 全部計劃與 `PROGRESS.md`。先核對工作區及 Git，依 01 文件保全上一輪未提交的環境／benchmark／修正，於實作前建立獨立 `codex/native-optimize-project` 分支。完成 P0 的可重現 baseline 後，執行 P1 語意檢查、policy schema 及 capability report。分段 commit，保存 last-good、原始證據及 rollback；不要開始完整後端重寫，也不要改新後端預設值。」
+產品在 `C:/Users/USER/IdeaProjects/Tenacity`，ProtectedLaunch 是既有產品驗證入口；操作產品前讀其 AGENTS 與 policy。不要重跑已過時的 C1～C12 中途任務，已修復的缺陷以正式 regression corpus 保留。
 
-這段是交接範本，不表示本次已啟動其他模型或已授權自動發佈。
+這是交接說明，不表示已啟動其他模型或授權自動發佈。

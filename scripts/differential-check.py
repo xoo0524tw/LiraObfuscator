@@ -35,7 +35,7 @@ CRASH_MARKERS = ("hs_err_pid", "replay_pid")
 
 STATUS_ORDER = ["match", "skip", "reject", "incomplete-selection", "mismatch",
                 "convert-rejected", "convert-failed", "run-crashed", "run-failed",
-                "timeout", "harness-error"]
+                "timeout", "baseline-invalid", "harness-error"]
 
 
 def die(msg):
@@ -96,6 +96,35 @@ def write_output(path, text):
     # TextIO on Windows expands LF even when the input already contains CRLF.
     # Encode reversibly and bypass that translation for raw process streams.
     path.write_bytes(text.encode("utf-8", errors="surrogateescape"))
+
+
+def completion_contract(fx):
+    """An independent, reviewed fixture assertion; never inferred from a run."""
+    value = fx.get("completion")
+    if not isinstance(value, dict) or set(value) - {"expectedExitCode", "requiredLines"}:
+        raise ValueError("missing or invalid completion contract: " + fx["id"])
+    code = value.get("expectedExitCode", 0)
+    lines = value.get("requiredLines")
+    if (type(code) is not int or code < 0 or code > 255 or not isinstance(lines, list)
+            or not lines or any(not isinstance(line, str) or not line or "\n" in line or "\r" in line for line in lines)):
+        raise ValueError("invalid completion assertions: " + fx["id"])
+    return dict(expectedExitCode=code, requiredLines=list(lines))
+
+
+def completion_failure(contract, code, output, timed_out, cwd=None):
+    if timed_out:
+        return "baseline timed out"
+    if cwd is not None and any(next(cwd.glob(marker + "*"), None) is not None for marker in CRASH_MARKERS):
+        return "JVM crash artifact present"
+    if type(code) is not int or code != contract["expectedExitCode"]:
+        return "expected exit %s, got %s" % (contract["expectedExitCode"], code)
+    # Ordered complete lines, including repeated expectations. This does not
+    # normalize the byte-exact plain/variant comparison below.
+    lines = iter(output.splitlines())
+    for expected in contract["requiredLines"]:
+        if not any(line == expected for line in lines):
+            return "missing completion line: " + expected
+    return None
 
 
 def jni_diagnostics(text, allowed):
@@ -370,6 +399,10 @@ def load_fixtures(only):
             die("fixture %s has no src dir at %s" % (fid, entry["_dir"]))
         if only and fid not in only:
             continue
+        try:
+            completion_contract(entry)
+        except ValueError as error:
+            die(str(error))
         fixtures.append(entry)
     if only:
         missing = [o for o in only if o not in seen]
@@ -504,16 +537,15 @@ def main():
                                    extra_cp=[dep_jar] if dep_jar else [])
         oracle, plain_diagnostics = jni_diagnostics(pout, fx.get("allowJvmDiagnostics", []))
         write_output(fx_out / "plain.normalized.txt", oracle)
-        if pto:
-            results.append(record(fid, "timeout", {"plain": {"exitCode": None}},
-                                  "plain oracle timed out"))
-            print("  plain TIMEOUT - fixture is not a usable oracle", flush=True)
+        failure = completion_failure(completion_contract(fx), pcode, oracle, pto, plain_dir)
+        if failure:
+            results.append(record(fid, "baseline-invalid", {"plain": {
+                "status": "baseline-invalid", "exitCode": pcode, "timedOut": pto,
+                "completionPassed": False, "reason": failure}}, failure))
+            print("  baseline-invalid: " + failure, flush=True)
             continue
-        if pcode != 0:
-            # A fixture may deliberately exit non-zero; the comparison is still on the output.
-            print("  note: plain exited %s" % pcode, flush=True)
 
-        per_mode = {"plain": {"exitCode": pcode, "timedOut": False, "jniDiagnostics": plain_diagnostics}}
+        per_mode = {"plain": {"exitCode": pcode, "timedOut": False, "completionPassed": True, "jniDiagnostics": plain_diagnostics}}
         worst = "match"
         for mode in modes:
             identities = selection_for(fx, mode)
@@ -574,16 +606,15 @@ def main():
                                                extra_cp=[dep_jar] if dep_jar else [])
                 got, diagnostics = jni_diagnostics(out, fx.get("allowJvmDiagnostics", []))
                 write_output(fx_out / (mode + ".normalized.txt"), got)
-                crashed = code is not None and code != 0 and (
+                crashed = any(next(rdir.glob(m + "*"), None) is not None for m in CRASH_MARKERS) or (code is not None and code != 0 and (
                     "SIGSEGV" in out or "EXCEPTION_ACCESS_VIOLATION" in out
-                    or "Internal Error" in out or code < 0
-                    or any(list(rdir.glob(m + "*")) for m in CRASH_MARKERS))
+                    or "Internal Error" in out or code < 0))
                 if timed_out:
                     status = "timeout"
-                elif got == oracle and code == pcode:
-                    status = "match"
                 elif crashed:
                     status = "run-crashed"
+                elif got == oracle and code == pcode:
+                    status = "match"
                 elif code != pcode:
                     status = "run-failed"
                 else:
@@ -619,22 +650,24 @@ def main():
                 cache.resolve().relative_to(out_root)
                 shutil.rmtree(cache)
 
+    contracts = {fx["id"]: completion_contract(fx) for fx in fixtures}
     for result in results:
         fid = result["id"]
         result["runtimeDependencies"] = deps_by_fid.get(fid, [])
         plain = result["modes"].get("plain", {})
         oracle_path = out_root / fid / "plain.normalized.txt"
         result["oracle"] = {
-            "valid": isinstance(plain.get("exitCode"), int) and plain.get("timedOut") is False and oracle_path.is_file(),
-            "expectedExitCode": plain.get("exitCode"),
+            "valid": plain.get("completionPassed") is True and oracle_path.is_file(),
+            "expectedExitCode": contracts[fid]["expectedExitCode"],
+            "completion": contracts[fid],
             "normalizedOutput": {"path": fid + "/plain.normalized.txt", "sha256": sha256(oracle_path)} if oracle_path.is_file() else None,
-            "completionRule": "recorded-exit-and-exact-output",
+            "completionRule": "fixture-contract-and-exact-output",
         }
     counts = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     report = {
-        "schemaVersion": 2,
+        "schemaVersion": 3,
         "generatedUtc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "javaVersion": version_out.strip(),
         "runtimeJava": runtime_java,

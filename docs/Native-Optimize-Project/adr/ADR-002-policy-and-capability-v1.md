@@ -1,5 +1,7 @@
 # Policy／capability v1 契約
 
+> 本 ADR 保留決策與當時驗證依據；目前進度、工具身分及仍需處理的工作以 [PROGRESS](../PROGRESS.md) 為準，不將歷史狀態作現行待辦。
+
 狀態：已實作，驗證範圍見收尾結果。schema 為 `facet-policy/1`，規範檔為 `schemas/policy-v1.schema.json`。本 ADR 固定原輸入的方法／region 契約；P3 的 IR provenance 與衍生政策傳遞尚未實作。
 
 政策綁定整份輸入 JAR 的 SHA-256，方法使用精確的 `owner#name#descriptor`。重複 JSON key、未知欄位／版本、錯誤 descriptor、重複 region／方法及過期 input hash 都會拒絕。跨 region 同時保留所有最低要求，allowed backend 取交集；空交集拒絕。`critical` 的最低後端固定為 `native-vm`，目前沒有任何實際後端能滿足它。`--vm-nativeize-runtime` 的部分 Native 化仍是 `java-vm`，不能滿足 critical。protected／critical 另需固定的 `--profile` 契約。
@@ -14,4 +16,4 @@ T4 已完成 discovery 接受／拒絕逐列、穩定 policy／selection reason 
 
 Native／VM 的原 caller JVM helpers 有 source／bridge identity、execution kind 與 Code hash。內部 candidate verifier 與獨立 Python reader 檢查 helper body／flags、原中間輸入、actual conversions 及拒絕後保留的 Java body；候選另經 JVM linkage／method metadata 驗證，不執行 initializer。23 個 report／CLI cases 包含 profile、critical、discovery、selection／policy 負例與六類偽造收據拒絕；51 contracts 通過。
 
-Native receipt 明列 `single-artifact-and-loader/registration-checked`，執行時驗 target／NativeLoader 的 defining loader 與非空 CodeSource URL。混合 context 是註冊期拒絕，與 eligibility 拒絕分開；不是任意 loader 拓樸保證。critical 的最低 native-vm 與 profile contract 不變，P7 protection 仍 not-evaluated。詳細來源／工具／產物見 [本日收尾](../CLOSEOUT-RESULTS-2026-10-15.md)。
+Native receipt 明列 `single-artifact-and-loader/registration-checked`，執行時驗 target／NativeLoader 的 defining loader 與非空 CodeSource URL。混合 context 是註冊期拒絕，與 eligibility 拒絕分開；不是任意 loader 拓樸保證。critical 的最低 native-vm 與 profile contract 不變，P7 protection 仍 not-evaluated。詳細來源／工具／產物見 [歷史交付摘要](../P0-P1-REVIEW-ARCHIVE.md)。

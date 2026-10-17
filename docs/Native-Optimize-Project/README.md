@@ -1,10 +1,10 @@
 # Native／VM 效能與防護重構計劃
 
-2026-10-16 最新修復：**P0 基線交付保留；P1 partial**。R10 protected receiver 與 R11 replay 假通過已完成本輪修復及相關驗證；乾淨來源正常 check、雙 JDK 相關六例及 durable 正反例通過，完整跨 JDK oracle 差異另列。先讀 [修復結果](FIX-R10-R11-RESULTS-2026-10-16.md)、[index](FIX-R10-R11-INDEX-2026-10-16.json)、[收據](FIX-R10-R11-RECEIPT-2026-10-16.json) 與 [PROGRESS](PROGRESS.md)。[最新獨立複核](AUDIT-P1-R7-R9-2026-10-16.md) 與 [暫停點](PAUSED-R10-R11-FIX-2026-10-16.md) 保留其歷史狀態。新來源尚未完成完整三模式／產品／retention／效能／防護驗收；[10/15 收尾](CLOSEOUT-RESULTS-2026-10-15.md)、基線、收據及 tags 不改寫。P2 planned，沒有 release／promotion 候選。
+2026-10-17 文件入口已整理為 [P0／P1 缺陷審核歸檔摘要](P0-P1-REVIEW-ARCHIVE.md) 與 [P2 詳細開發計畫](P2-DEVELOPMENT-PLAN.md)。**P0 基線交付保留；P1 partial；P2 planned。** A1～A4 的限定修復已通過複核，範圍見 [目前進度](PROGRESS.md)，目前仍為 `16c76a2` 加未提交修復；乾淨來源與完整三模式／受影響產品及生命週期驗收尚待收尾。P2 計畫已備妥，實作須先符合其開工條件，不代表已啟動。過期審核／收尾報告已從目前文件樹刪除；歷史 tags 與外部封存保留其原身分；沒有 release／promotion 候選。當前狀態見 [PROGRESS](PROGRESS.md)。
 
-建立日期：2026-10-13。各次審核與收尾保留其當時狀態；最新獨立審核優先，不以歷史 completion 取代新增合法輸入的回歸驗證。
+建立日期：2026-10-13。現行待辦統一以 PROGRESS 為準；歷史原件只在 Git／外部快照追溯，不以舊 completion 宣告取代目前資格驗收。
 
-[Astra 審查](REVIEW-2026-10-13.md)、[獨立 audit](AUDIT-P0-P1-2026-10-14.md) 與 [原 C1～C12 清單](P0-P1-CLOSEOUT-2026-10-14.md) 保留各自當時的事實。新的真實產品／基線決策見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)，不以歷史 2026-09 的 Phase 命名代替本計劃 P0～P10 狀態。
+歷次缺陷與修復教訓統一閱讀 [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)，不再以過期 review 或 C1～C12 中途清單作現行待辦。新的真實產品／基線決策見 [ADR-012](adr/ADR-012-product-and-corrected-baseline.md)，不以歷史 2026-09 的 Phase 命名代替本計劃 P0～P10 狀態。
 
 本目錄位於 LiraObfuscator 專案的 `docs/Native-Optimize-Project`。專案中的工具名稱為 Facet；本文的 Native 與 VM 指 `facet-native` 現有後處理器及自訂 VM，不表示已整合商用 VMProtect／Themida。
 
@@ -24,16 +24,18 @@
 4. 每項變更以可驗證、可回滾的 commit 交付。每個里程碑保存 last-good SHA、正確性結果、效能證據及保護驗收結果。詳細流程見 [Git 與交付規範](01-Git-and-Delivery.md)。
 5. 新後端先以明確選項啟用。通過各項門檻後，才由獨立 commit 調整預設值；禁止直接刪除既有後端。
 
-上述第 2 與第 3 項已於 2026-10-14 的 P0 執行：分支 `codex/native-optimize-project` 已建立，上一輪的環境設定、修正、benchmark 與計劃文件已分組提交，前置狀態已封存到 git-ignored 的 `.evidence/`。第 5 項尚未適用，新後端還沒有實作。逐項證據見 [PROGRESS.md](PROGRESS.md) 的事件紀錄與 [ADR-001](adr/ADR-001-baseline-and-budgets.md)。
+上述第 2 與第 3 項已於 2026-10-14 的 P0 執行：分支 `codex/native-optimize-project` 已建立，上一輪的環境設定、修正、benchmark 與計劃文件已分組提交，前置狀態已封存到 git-ignored 的 `.evidence/`。第 5 項尚未適用，新後端還沒有實作。目前資格與證據入口見 [PROGRESS.md](PROGRESS.md)，歷史基線決策見 [ADR-001](adr/ADR-001-baseline-and-budgets.md)。
 
 ## 文件導覽
 
-實作進度審核另見 [AUDIT-P0-P1-2026-10-14.md](AUDIT-P0-P1-2026-10-14.md)，包含獨立重現、保存產物復驗與下一步建議。
+目前狀態與待辦見 [PROGRESS](PROGRESS.md)；歷史缺陷只保留 [單份摘要](P0-P1-REVIEW-ARCHIVE.md)。
 
-本輪已執行的歷史工作清單是 [P0-P1-CLOSEOUT-2026-10-14.md](P0-P1-CLOSEOUT-2026-10-14.md)，包含 Tenacity／ProtectedLaunch 測試、C1～C12 修正與完成標準；產品只讀盤點見 [TENACITY-INVENTORY-2026-10-14.json](TENACITY-INVENTORY-2026-10-14.json)。
+Tenacity／ProtectedLaunch 的產品與基線決策見 ADR-012；[日期化 inventory](TENACITY-INVENTORY-2026-10-14.json) 只記錄當時盤點身分，不是最新功能驗收。保留的 JSON 收據亦不可代替目前進度。
 
 | 文件 | 接手時要解決的問題 |
 | --- | --- |
+| [P0-P1-REVIEW-ARCHIVE.md](P0-P1-REVIEW-ARCHIVE.md) | 歷次缺陷、修復教訓與外部原件追溯方式 |
+| [P2-DEVELOPMENT-PLAN.md](P2-DEVELOPMENT-PLAN.md) | P2 開工條件、Frame／typed bridge 實作、雷點、任務、驗收與回滾 |
 | [00-Baseline-and-Goals.md](00-Baseline-and-Goals.md) | 現有證據、問題、範圍、成功標準 |
 | [01-Git-and-Delivery.md](01-Git-and-Delivery.md) | 分支、基線、commit、rollback、發佈 |
 | [02-IR-and-Compiler.md](02-IR-and-Compiler.md) | 型別化 IR、資料流、最佳化、後端契約 |
@@ -46,7 +48,6 @@
 | [09-Handoff.md](09-Handoff.md) | 接手步驟、決策紀錄、交接與報告範本 |
 | [adr/ADR-001-baseline-and-budgets.md](adr/ADR-001-baseline-and-budgets.md) | 已固定的基線 SHA、代理產品清單、ns 與配置預算、防護測試預算與 blocked 缺口 |
 | [PROGRESS.md](PROGRESS.md) | 本計劃當前進度，持續更新的交接入口 |
-| [REVIEW-2026-10-13.md](REVIEW-2026-10-13.md) | Astra 意見的判斷、修訂範圍與新增驗收要求 |
 
 ## 目標資料流
 

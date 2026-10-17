@@ -54,10 +54,11 @@ public final class BytecodeGuard {
         verifier.setClassLoader(scope.loader);
         return new Analyzer<>(verifier).analyze(owner.name,method);
     }
-    /** R10: the original verifier's static receiver type (internal name, or an array
+    /** The original verifier's static receiver type (internal name, or an array
      *  descriptor) at each requested instruction pc of the original method body.
-     *  Erased bridges use this type to re-establish the exact access context of the
-     *  original site instead of guessing a cast from the protected modifier. A null
+     *  This is analysis evidence, NOT a legal checkcast target: an inferred subtype
+     *  may be inaccessible to the caller. Bridge casts use declaringAwareReceiver.
+     *  A null
      *  entry means no usable type for that pc (unreachable frame, null-only receiver,
      *  symbolic-owner assignability failed, or a class the analysis must load is
      *  absent); the caller then falls back to declaring-member metadata. Returns
@@ -112,7 +113,7 @@ public final class BytecodeGuard {
         }
     }
 
-    /** R10 fallback when the verifier analysis is unavailable: pick the erased-bridge
+    /** Pick the erased-bridge
      *  receiver from the actual declaring member rather than the protected modifier.
      *  A same-package declaring class keeps the symbolic owner (R10a: any receiver
      *  shape is legal there, so narrowing to the caller would be a ClassCastException
@@ -217,7 +218,7 @@ public final class BytecodeGuard {
                     size = sub == 0x84 ? 6 : 4;
                     break;
                 }
-                case 0x13: op = 0x12; size = 3; break;          // ldc_w -> ldc
+                case 0x13: case 0x14: op = 0x12; size = 3; break; // ldc_w / ldc2_w -> ASM LDC
                 case 0xC8: op = 0xA7; size = 5; break;          // goto_w -> goto
                 case 0xC9: op = 0xA8; size = 5; break;          // jsr_w -> jsr (lifter refuses)
                 case 0xAA: {                                    // tableswitch
@@ -238,7 +239,7 @@ public final class BytecodeGuard {
                 case 0x15: case 0x16: case 0x17: case 0x18: case 0x19:
                 case 0x36: case 0x37: case 0x38: case 0x39: case 0x3A:
                     size = 2; break;
-                case 0x11: case 0x14: case 0x84:
+                case 0x11: case 0x84:
                 case 0xB2: case 0xB3: case 0xB4: case 0xB5: case 0xB6: case 0xB7: case 0xB8:
                 case 0xBB: case 0xBD: case 0xC0: case 0xC1: case 0xC6: case 0xC7:
                     size = 3; break;
@@ -270,8 +271,21 @@ public final class BytecodeGuard {
         private void verify(String owner) throws ClassNotFoundException {
             if (verified.contains(owner)) return;
             Class<?> cls = Class.forName(owner.replace('/','.'), false, loader);
-            // Reflection triggers JVM linking/verification, without executing <clinit>.
-            cls.getDeclaredMethods(); cls.getDeclaredConstructors();
+            // Constructor resolution links/verifies this exact class without
+            // enumerating unrelated signatures. ()V needs no optional types; the
+            // constructor need not exist (interfaces also have none). Never invoke
+            // the handle: neither a constructor nor <clinit> may execute here.
+            try {
+                java.lang.invoke.MethodHandles.privateLookupIn(cls, java.lang.invoke.MethodHandles.lookup())
+                        .findConstructor(cls, java.lang.invoke.MethodType.methodType(void.class));
+            } catch (NoSuchMethodException linkedWithoutNoArgConstructor) {
+                // Resolution checked the class before discovering the absent member.
+            } catch (IllegalAccessException e) {
+                // MethodHandle resolution wraps verifier/linker failures. Preserve
+                // the original failure so invalid input keeps INVALID_BYTECODE.
+                if (e.getCause() instanceof LinkageError) throw (LinkageError)e.getCause();
+                throw new IllegalStateException("Cannot link verifier class: " + owner, e);
+            }
             verified.add(owner);
         }
     }

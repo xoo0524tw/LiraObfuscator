@@ -350,37 +350,15 @@ public final class VmRewriter {
         return false;
     }
 
-    /** R10: erased bridges that re-establish instance access must reproduce the
-     *  original verifier receiver type, so the JVM's protected/verifier checks see
-     *  exactly the original context instead of a protected-modifier guess. Primary
-     *  source is the original dataflow (SimpleVerifier frames over the still-original
-     *  body, PCs preserved by lowerCheckedCasts); when that analysis cannot run (e.g.
-     *  an absent optional dependency), the actual declaring member decides
-     *  owner-vs-caller; a null result keeps the symbolic owner so laziness (R6) and
-     *  conversion success are preserved. The lifter recorded the site pc at index 9;
-     *  it is replaced here with the resolved type (or null). */
+    /** Choose an existing, accessible class reference satisfying the member's
+     * protected constraint. Inferred subtypes are not necessarily accessible to
+     * this caller, even when they are verifier-assignable to the symbolic owner.
+     * Replace the temporary site PC with the final cast before bridge deduplication. */
     private static void attachReceiverTypes(ClassFile cf, ClassFile.Member m, VmMethod vm) {
-        Map<Integer, Integer> pcIndex = new LinkedHashMap<>();
         for (String[] b : vm.erasedBridges) {
             if (!carriesReceiver(b)) continue;
-            pcIndex.putIfAbsent(Integer.parseInt(b[9]), pcIndex.size());
-        }
-        if (pcIndex.isEmpty()) return;
-        int[] pcs = new int[pcIndex.size()];
-        int k = 0;
-        for (int pc : pcIndex.keySet()) pcs[k++] = pc;
-        String[] types = null;
-        try { types = BytecodeGuard.verifierReceivers(cf, m, pcs); }
-        catch (RuntimeException analysisUnavailable) { }
-        for (String[] b : vm.erasedBridges) {
-            if (!carriesReceiver(b)) continue;
-            String type = types == null ? null : types[pcIndex.get(Integer.parseInt(b[9]))];
-            if (type == null) {
-                boolean field = !b[6].equals("method");
-                try { type = BytecodeGuard.declaringAwareReceiver(cf.className(), b[1], b[2], b[3], field); }
-                catch (RuntimeException metadataUnavailable) { }
-            }
-            b[9] = type;
+            String type = BytecodeGuard.declaringAwareReceiver(cf.className(), b[1], b[2], b[3], !b[6].equals("method"));
+            b[9] = type != null ? type : b[1];
         }
     }
 
@@ -626,23 +604,12 @@ public final class VmRewriter {
         else a.op(Asm.IRETURN);
     }
 
-    /** R10: the checkcast target for an erased bridge's receiver. Super/private calls
-     *  keep the R9 caller shape (invokespecial's verifier constraint is satisfied by
-     *  the caller, and that is what the audited R9 fix established). Virtual,
-     *  interface and field sites reproduce the original verifier receiver type when
-     *  the dataflow could establish it; otherwise the actual declaring member decides
-     *  (same runtime package keeps the symbolic owner, cross-package protected from a
-     *  subclass caller needs the caller shape), and the symbolic owner is the last
-     *  resort so R6 laziness and conversion success are never traded away for a
-     *  protected-modifier guess that narrows legal receivers (the R10a regression). */
+    /** Super/private invocation retains its caller constraint. Other sites use
+     * the declaring-aware decision made before bridge deduplication. */
     private static String receiverCast(ClassFile cf, int origKind, String origOwner,
-                                       String origName, String origDesc, String verifierRecv, boolean field) {
+                                       String origName, String origDesc, String receiver, boolean field) {
         if (origKind == Isa.CALL_PRIVATE || origKind == Isa.CALL_SUPER) return cf.className();
-        if (verifierRecv != null) return verifierRecv;
-        String fallback = null;
-        try { fallback = BytecodeGuard.declaringAwareReceiver(cf.className(), origOwner, origName, origDesc, field); }
-        catch (RuntimeException metadataUnavailable) { }
-        return fallback != null ? fallback : origOwner;
+        return receiver != null ? receiver : origOwner;
     }
 
     private static String emitErasedBridge(ClassFile cf, String[] b) {
@@ -653,7 +620,7 @@ public final class VmRewriter {
         // an InterfaceMethodref call keeps its interface identity without
         // loading the (possibly missing) dependency to decide.
         boolean isIfaceRef = b.length > 7 && Integer.parseInt(b[7]) == Cp.IFACEMETHODREF;
-        // R10: the original verifier receiver type reconstructed by attachReceiverTypes;
+        // Declaring-aware receiver selected by attachReceiverTypes;
         // null means it was unobtainable and the declaring-member fallback decides.
         String verifierRecv = b.length > 8 ? b[8] : null;
         Asm a = new Asm(cf);
