@@ -6,7 +6,9 @@ import net.allenpixel.nativetool.classfile.ClassWriter;
 import net.allenpixel.nativetool.classfile.Cp;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
@@ -15,6 +17,13 @@ import java.util.Random;
  *  latin-1 roundtrip so non-class content is untouched. */
 public final class Renamer {
     private final Map<String, String> map = new LinkedHashMap<>();
+    /** map's entries ordered by descending source length. rewrite is a plain substring
+     *  replacement over whole Utf8 payloads, and runtime names share prefixes (Frame,
+     *  FrameArena, Frames), so a shorter key applied first would eat the head of a longer
+     *  one: FrameArena renamed to "<frame>Arena" while its jar entry stayed at the
+     *  unrenamed net/allenpixel/vmrt/FrameArena. Every injected class must appear in the
+     *  list below; RuntimeInjectionCheck fails the build otherwise. */
+    private final String[][] ordered;
     public final String pkg;
 
     public Renamer(Random rnd) {
@@ -24,9 +33,13 @@ public final class Renamer {
             p.append(randIdent(rnd, 2, 6, true));
         }
         pkg = p.toString();
-        for (String cls : new String[]{"Isa", "Pool", "Frame", "VM", "Context"}) {
+        for (String cls : new String[]{"Isa", "Pool", "Frame", "VM", "Context", "FrameArena", "Frames"}) {
             map.put("net/allenpixel/vmrt/" + cls, pkg + "/" + randIdent(rnd, 3, 8, false));
         }
+        List<String[]> rows = new ArrayList<>();
+        for (Map.Entry<String, String> e : map.entrySet()) rows.add(new String[]{e.getKey(), e.getValue()});
+        rows.sort((x, y) -> y[0].length() - x[0].length());
+        ordered = rows.toArray(new String[0][]);
     }
 
     public String name(String internal) {
@@ -47,8 +60,8 @@ public final class Renamer {
     private byte[] rewrite(byte[] utf) {
         String s = new String(utf, StandardCharsets.ISO_8859_1);
         boolean changed = false;
-        for (Map.Entry<String, String> e : map.entrySet()) {
-            if (s.contains(e.getKey())) { s = s.replace(e.getKey(), e.getValue()); changed = true; }
+        for (String[] kv : ordered) {
+            if (s.contains(kv[0])) { s = s.replace(kv[0], kv[1]); changed = true; }
         }
         return changed ? s.getBytes(StandardCharsets.ISO_8859_1) : utf;
     }
