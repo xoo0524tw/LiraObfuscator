@@ -2,6 +2,8 @@
 
 ## 1. 主要修改位置
 
+2026-10-17 補充：逐步實作與驗收以 [P2 詳細開發計畫](P2-DEVELOPMENT-PLAN.md) 為準；本文件保留初始架構方向。P1 已建立 caller ClassValue／實際 Pool 的 Context 隔離，第 4 節的全域 cache 描述屬初始動機，不是目前仍未修改的狀態。
+
 現有 [Frame.java](../../facet-native/src/main/loaderjava/net/allenpixel/vmrt/Frame.java)、[VM.java](../../facet-native/src/main/loaderjava/net/allenpixel/vmrt/VM.java)、[VmRewriter.java](../../facet-native/src/main/java/net/allenpixel/vmtool/VmRewriter.java)、[CodePoolGen.java](../../facet-native/src/main/java/net/allenpixel/vmtool/CodePoolGen.java) 是 P2 的入口。第一版不需要等待完整 IR；P3 後沿用相同生命週期與 bridge 契約。
 
 ## 2. 可重入的 Frame 儲存空間

@@ -1,5 +1,7 @@
 # 真實產品輸入、敏感政策與新基線
 
+> 本 ADR 保留決策與當時驗證依據；目前進度、工具身分及仍需處理的工作以 [PROGRESS](../PROGRESS.md) 為準，不將歷史狀態作現行待辦。
+
 > 2026-10-15：本 ADR 末段的新基線／產品證據取代前文當前分母與 pending 狀態；10/14 的原始觀察與工具身份保留。
 
 本 ADR 取代 ADR-001 的「只有八個合成 kernel 代理產品」部分；保留 ADR-001 與 2026-10-13 的原始數字、標籤及當時未重測的紀錄。效能設計目標與 release／防護門檻分開，不因建立新基線就宣稱提升或符合強防護。
@@ -24,7 +26,7 @@ General source 為 `b5f5872`，immediate source 為 `d2f4ea1`，開始時兩者 
 
 產品初始工程預算固定為 fresh-process 主選單 30 s、ProtectedLaunch.start 3 s、NativeLoader.load0 100 ms。此分配由實際 plain 啟動約 17.838 s／bootstrap 1.577 s 加上餘裕建立，作後續測試的設計上界；單次、帶 observer、未控制 OS cache 的觀察不能證明 p95／p99 已達標。五模式觀察 wall 為 13.367～18.179 s，bootstrap 1.200～1.577 s，兩個 Native 模式 load0 為 7.529／9.956 ms。這些區間可能重疊，不相加為總耗時。SilentRotation.update 的遊戲輸入與呼叫頻率尚未驗收，先保留每 tick 一次、50 μs 的工程分配假設（50 ms tick 的 0.1%），不稱為實測 SLO；P10 用真實分布再定。
 
-P0 的資料、重建與新基線缺口已補齊。P1 的剩餘驗收仍見 [收尾結果](../CLOSEOUT-RESULTS-2026-10-14.md)；baseline 完成不等於 performance／protection／promotion passed。
+P0 的資料、重建與新基線缺口已補齊。P1 的剩餘驗收仍見 [歷史交付摘要](../P0-P1-REVIEW-ARCHIVE.md)；baseline 完成不等於 performance／protection／promotion passed。
 
 
 ## 2026-10-15 新基線與產品補驗
@@ -53,4 +55,4 @@ Java 17 tiny 的 plain／Native／VM／partial vm-native 為 2.071／248.572／1
 
 每模式一個新 JVM，含 observer、polling／終止成本，OS cache 未控制；到 draw 返回後由 harness 結束程序，不作完整關閉流程或啟動 p95／p99 驗收。各區間可能重疊，不相加為總耗時。
 
-五模式實際 world／rotation／listener／config、Discord 正向與 error branches 及十張 framebuffer 已補驗；相關選取語意 completed。完整 KillAura／外部 Via server／跨主機及無 observer 的 SLO 留 P10，未擴張本輪範圍。完整身份與原始資料見 [本日收尾](../CLOSEOUT-RESULTS-2026-10-15.md)。
+五模式實際 world／rotation／listener／config、Discord 正向與 error branches 及十張 framebuffer 已補驗；相關選取語意 completed。完整 KillAura／外部 Via server／跨主機及無 observer 的 SLO 留 P10，未擴張本輪範圍。完整身份與原始資料見 [歷史交付摘要](../P0-P1-REVIEW-ARCHIVE.md)。

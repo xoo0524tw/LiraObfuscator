@@ -17,7 +17,7 @@ def signature(run, fid, mode):
     fixture = next(f for f in report["fixtures"] if f["id"] == fid)
     state = fixture["modes"].get(mode, {})
     status = state.get("status", fixture["status"])
-    if status in ("match", "skip", "reject", "harness-error", "timeout"):
+    if status in ("match", "skip", "reject", "harness-error", "timeout", "baseline-invalid"):
         return None
     receipts = list((run / fid / (mode+"-work")).glob("run-*/capability-report.json"))
     reason = None

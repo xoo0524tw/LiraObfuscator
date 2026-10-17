@@ -1,8 +1,10 @@
 # ADR-001：基線、代理產品清單與效能／防護預算
 
+> 本 ADR 保留決策與當時驗證依據；目前進度、工具身分及仍需處理的工作以 [PROGRESS](../PROGRESS.md) 為準，不將歷史狀態作現行待辦。
+
 日期／phase／status：2026-10-14／P0／accepted。產品端欄位與原生靜態分析工具欄位為 blocked，見〈尚未取得而必須記錄的缺口〉。
 
-後續輸入（2026-10-14）：使用者已提供 `C:/Users/USER/IdeaProjects/Tenacity`，位置與現有選取／artifact hash 已記於 [inventory](../TENACITY-INVENTORY-2026-10-14.json)，產品定位的 blocked 已解除。本文原始決策與代理預算保留；正式產品政策、匹配 build provenance及新基線由 [收尾 C8～C10](../P0-P1-CLOSEOUT-2026-10-14.md) 以 superseding ADR 完成，不能把資料清點當成產品驗收。
+後續輸入（2026-10-14）：使用者已提供 `C:/Users/USER/IdeaProjects/Tenacity`，位置與現有選取／artifact hash 已記於 [inventory](../TENACITY-INVENTORY-2026-10-14.json)，產品定位的 blocked 已解除。本文原始決策與代理預算保留；正式產品政策、匹配 build provenance及新基線由 [產品／基線交付摘要](../P0-P1-REVIEW-ARCHIVE.md) 以 superseding ADR 完成，不能把資料清點當成產品驗收。
 
 本輪後續決策已交付於 [ADR-012](ADR-012-product-and-corrected-baseline.md)：正式 Tenacity inputs／敏感候選政策與新 66 點 baseline 已補齊。本文仍保留舊代理、舊數字及當時 deferred 紀錄，不回寫成當時已完成。
 

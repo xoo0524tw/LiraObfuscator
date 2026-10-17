@@ -1,4 +1,4 @@
-"""Replay schema-2 frozen artifacts with verified dependencies and the source oracle."""
+"""Replay schema-3 frozen artifacts with independent completion assertions."""
 import argparse
 import importlib.util
 import json
@@ -27,8 +27,8 @@ def verified_file(source, hashes, name, expected=None):
 
 
 def preflight(source, report):
-    if report.get("schemaVersion") != 2:
-        raise ValueError("replay requires schemaVersion 2; regenerate the source run with dependency/oracle receipts")
+    if report.get("schemaVersion") != 3:
+        raise ValueError("replay requires schemaVersion 3; regenerate legacy runs with fixture completion contracts")
     hashes = {name.replace("\\", "/"): value for name, value in report["artifacts"].items()}
     manifest = verified_file(source, hashes, "inputs/fixtures.json")
     fixtures = {f["id"]: f for f in json.loads(manifest.read_text(encoding="utf-8"))["fixtures"]}
@@ -41,13 +41,19 @@ def preflight(source, report):
         seen.add(fid)
         plain = result["modes"].get("plain", {})
         oracle = result["oracle"]
-        if (not oracle["valid"] or plain.get("timedOut") is not False
+        contract = d.completion_contract(fixtures[fid])
+        if (oracle["valid"] is not True or plain.get("timedOut") is not False
+                or plain.get("completionPassed") is not True
                 or type(oracle["expectedExitCode"]) is not int
                 or oracle["expectedExitCode"] != plain.get("exitCode")
-                or oracle.get("completionRule") != "recorded-exit-and-exact-output"):
+                or oracle["expectedExitCode"] != contract["expectedExitCode"]
+                or oracle.get("completion") != contract
+                or oracle.get("completionRule") != "fixture-contract-and-exact-output"):
             raise ValueError("source oracle is not valid: " + fid)
         receipt = oracle["normalizedOutput"]
         oracle_file = verified_file(source, hashes, receipt["path"], receipt["sha256"])
+        if d.completion_failure(contract, plain["exitCode"], oracle_file.read_bytes().decode("utf-8", errors="surrogateescape"), False):
+            raise ValueError("source output fails completion contract: " + fid)
         dependencies = result["runtimeDependencies"]  # Explicit [], never silently omitted.
         deps = [(dep["path"], verified_file(source, hashes, dep["path"], dep["sha256"])) for dep in dependencies]
         jars = {"plain": verified_file(source, hashes, fid + "/plain.jar")}
@@ -75,7 +81,7 @@ def main():
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     rows = []
-    summary = dict(schemaVersion=2, sourceRun=str(source), java=str(a.java), rows=rows)
+    summary = dict(schemaVersion=3, sourceRun=str(source), java=str(a.java), rows=rows)
     try:
         summary["sourceReportSha256"] = d.sha256(source / "report.json")
         report = json.loads((source / "report.json").read_text(encoding="utf-8"))
@@ -121,10 +127,12 @@ def main():
             pc, raw_plain, pt = execute("plain")
             po, plain_diagnostics = d.jni_diagnostics(raw_plain, allowed)
             d.write_output(dest / "plain.normalized.txt", po)
-            oracle_ok = (not pt and pc == result["oracle"]["expectedExitCode"]
+            failure = d.completion_failure(d.completion_contract(fx), pc, po, pt, dest / "plain")
+            oracle_ok = (failure is None and pc == result["oracle"]["expectedExitCode"]
                          and po.encode("utf-8", errors="surrogateescape") == expected_output)
             rows.append(dict(fixture=fid, mode="plain", status="match" if oracle_ok else "oracle-mismatch",
                              exitCode=pc, expectedExitCode=result["oracle"]["expectedExitCode"], timedOut=pt,
+                             completionFailure=failure,
                              jniDiagnostics=plain_diagnostics, runtimeDependencies=result["runtimeDependencies"]))
             print(fid, "plain", rows[-1]["status"], flush=True)
             for mode, state in result["modes"].items():
@@ -143,7 +151,8 @@ def main():
                 code, output, timeout = execute(mode)
                 program, diagnostics = d.jni_diagnostics(output, allowed)
                 d.write_output(dest / (mode + ".normalized.txt"), program)
-                passed = not timeout and pc == code and po == program
+                passed = (d.completion_failure(d.completion_contract(fx), code, program, timeout, dest / mode) is None
+                          and pc == code and po == program)
                 rows.append(dict(fixture=fid, mode=mode, status="match" if passed else "mismatch",
                                  strictOutputMatch=raw_plain == output, exitCode=code, timedOut=timeout,
                                  plainJniDiagnostics=plain_diagnostics, jniDiagnostics=diagnostics,

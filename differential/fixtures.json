@@ -16,7 +16,15 @@
         "diff/SuperCall$Rec#viaSuper#()Ljava/lang/String;",
         "diff/SuperCall$Rec#depth#()Ljava/lang/String;"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "viaSuper=base",
+          "viaThis=sub",
+          "recViaSuper=base-depth"
+        ]
+      }
     },
     {
       "id": "super-bridge-collision",
@@ -33,7 +41,15 @@
         "diff/SuperBridge$Sub#useBeta#()Ljava/lang/String;",
         "diff/SuperBridge$Solo#useBeta#()Ljava/lang/String;"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "useAlpha=base-alpha",
+          "useBeta=base-beta",
+          "soloBeta=base-beta"
+        ]
+      }
     },
     {
       "id": "super-retarget",
@@ -54,7 +70,18 @@
         "diff/SuperRetarget$Sub#both#()Ljava/lang/String;",
         "diff/SuperRetarget$Sub#again#()Ljava/lang/String;"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "G",
+          "A:B",
+          "G",
+          "A:B:A",
+          "B:G",
+          "existing0:existing2"
+        ]
+      }
     },
     {
       "id": "pop-reference",
@@ -77,7 +104,15 @@
         "diff/PopReference#identity#(I)I",
         "diff/PopReference#wideIdentity#(J)J"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "int=0",
+          "long=0",
+          "sb=abcd"
+        ]
+      }
     },
     {
       "id": "new-object-args",
@@ -106,7 +141,15 @@
         "diff/NewObject#mixedArgs#(ILjava/lang/String;)Ljava/lang/String;",
         "diff/NewObject#echo#(Ljava/lang/String;)Ljava/lang/String;"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "objectArg=wrapper:hi",
+          "twoObjectArgs=pair:p/q",
+          "mixedArgs=mixed:3:z"
+        ]
+      }
     },
     {
       "id": "monitor-identity",
@@ -129,6 +172,14 @@
       "rejectCodes": {
         "vm": "JVM_MONITOR",
         "vm-native": "JVM_MONITOR"
+      },
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "distinct=true equal=true",
+          "bIndependent=true",
+          "bEventually=true"
+        ]
       }
     },
     {
@@ -150,6 +201,13 @@
       "rejectCodes": {
         "vm": "JVM_MONITOR",
         "vm-native": "JVM_MONITOR"
+      },
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "javaBlocked=true",
+          "javaEventually=true"
+        ]
       }
     },
     {
@@ -171,6 +229,12 @@
       "rejectCodes": {
         "vm": "JVM_MONITOR",
         "vm-native": "JVM_MONITOR"
+      },
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "wait=waited"
+        ]
       }
     },
     {
@@ -194,6 +258,13 @@
       "rejectCodes": {
         "vm": "JVM_MONITOR",
         "vm-native": "JVM_MONITOR"
+      },
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "monitorReleased=true",
+          "final=true"
+        ]
       }
     },
     {
@@ -215,7 +286,15 @@
         "diff/ClinitOrder#failingTwice#()Ljava/lang/String;",
         "diff/ClinitOrder#snapshot#()Ljava/lang/String;"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "staticCall=7",
+          "getstatic=42",
+          "trace4=Failing.clinit"
+        ]
+      }
     },
     {
       "id": "overflow-wrap",
@@ -276,7 +355,15 @@
         "diff/OverflowWrap#i2c#(I)I",
         "diff/OverflowWrap#i2s#(I)I"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "iadd=-2147483648,2147483647",
+          "lneg=-9223372036854775808",
+          "rem0=ArithmeticException:/ by zero"
+        ]
+      }
     },
     {
       "id": "wide-params",
@@ -291,7 +378,14 @@
         "diff/WideParams#call40#(I)I",
         "diff/WideParams#call41#(I)I"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "at40=41",
+          "at41=41"
+        ]
+      }
     },
     {
       "id": "deep-array",
@@ -308,7 +402,15 @@
         "diff/DeepArray#dims16#()Ljava/lang/Object;",
         "diff/DeepArray#dims17#()Ljava/lang/Object;"
       ],
-      "timeoutSeconds": 90
+      "timeoutSeconds": 90,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "d2=2/int",
+          "d16=16/int",
+          "d17=17/int"
+        ]
+      }
     },
     {
       "id": "local-refs",
@@ -327,7 +429,13 @@
       "timeoutSeconds": 180,
       "allowJvmDiagnostics": [
         "JDK8_NETWORKINTERFACE_LOCAL_REFS"
-      ]
+      ],
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "again=13680"
+        ]
+      }
     },
     {
       "id": "method-handle-call",
@@ -356,6 +464,14 @@
         "vm": "SIGNATURE_POLYMORPHIC",
         "native": "SIGNATURE_POLYMORPHIC",
         "vm-native": "SIGNATURE_POLYMORPHIC"
+      },
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "ordinary=5",
+          "exact=5",
+          "invoke=5"
+        ]
       }
     },
     {
@@ -382,7 +498,14 @@
       "timeoutSeconds": 180,
       "allowJvmDiagnostics": [
         "JDK8_NETWORKINTERFACE_LOCAL_REFS"
-      ]
+      ],
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "root=true",
+          "reenter=true"
+        ]
+      }
     },
     {
       "id": "exception-fields",
@@ -401,7 +524,16 @@
         "diff/ExceptionFields#nested#(I)I",
         "diff/ExceptionFields#fields#(Ldiff/ExceptionFields;Ljava/lang/Object;)J"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "order=1:13",
+          "nested=7:4568",
+          "normal=2:458",
+          "fields=1311768467463790320"
+        ]
+      }
     },
     {
       "id": "isolated-loaders",
@@ -414,7 +546,13 @@
       "nativeSelect": [
         "diff/IsolatedLoaders$Payload#step#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "isolated=true"
+        ]
+      }
     },
     {
       "id": "caller-sensitive",
@@ -437,6 +575,12 @@
         "vm": "CALLER_SENSITIVE",
         "native": "CALLER_SENSITIVE",
         "vm-native": "CALLER_SENSITIVE"
+      },
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "diff.CallerSensitive"
+        ]
       }
     },
     {
@@ -452,7 +596,18 @@
         "diff/ConcurrentCallback#work#(Ldiff/ConcurrentCallback$Box;Ldiff/ConcurrentCallback$Callback;I)I",
         "diff/ConcurrentCallback#nested#(I)I"
       ],
-      "timeoutSeconds": 180
+      "timeoutSeconds": 180,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "sum=8022000",
+          "sum=8022000",
+          "sum=8022000",
+          "sum=8022000",
+          "sum=8022000",
+          "sum=8022000"
+        ]
+      }
     },
     {
       "id": "shared-runtime-loaders",
@@ -480,7 +635,14 @@
       "timeoutSeconds": 180,
       "allowJvmDiagnostics": [
         "JDK8_NETWORKINTERFACE_LOCAL_REFS"
-      ]
+      ],
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "concurrent=9000",
+          "unloaded=16/16"
+        ]
+      }
     },
     {
       "id": "member-resolution",
@@ -507,7 +669,16 @@
         "diff/MemberResolution#overloads#(Ldiff/MemberResolution$Overloads;)Ljava/lang/String;",
         "diff/MemberResolution#covariant#(Ldiff/MemberResolution$Covariant;)Ljava/lang/Object;"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "field=42:I",
+          "default=43",
+          "specific=44,override=45",
+          "covariant=covariant"
+        ]
+      }
     },
     {
       "id": "member-linkage",
@@ -539,7 +710,15 @@
       "nativeRuntimeSelect": [
         "diff/MemberLinkage#marker#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "missing-field=java.lang.NoSuchFieldError",
+          "missing-method=java.lang.NoSuchMethodError",
+          "abstract=java.lang.AbstractMethodError"
+        ]
+      }
     },
     {
       "id": "review-recheck",
@@ -558,7 +737,16 @@
         "review/Semantics#classLiteral#()Ljava/lang/String;",
         "review/Semantics#newOrder#()Ljava/lang/String;"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "field=42",
+          "default=43",
+          "literal=",
+          "new=CA"
+        ]
+      }
     },
     {
       "id": "class-initialization",
@@ -585,7 +773,15 @@
         "diff/ClassInitialization#failingRead#()I",
         "diff/ClassInitialization#badInterfaceRead#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "interface=42:I",
+          "write=61:IB",
+          "after=true:true:false:2:2:IBFX"
+        ]
+      }
     },
     {
       "id": "interface-caller",
@@ -596,7 +792,13 @@
         "diff/InterfaceCaller$Child#call#()I",
         "diff/InterfaceCaller$Child#number#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "42:43"
+        ]
+      }
     },
     {
       "id": "resolution-order",
@@ -625,7 +827,14 @@
         "diff/ResolutionOrder#passiveField#()I",
         "diff/ResolutionOrder#passiveCall#()I",
         "diff/ResolutionOrder#catchPassive#()I"
-      ]
+      ],
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "8:9:F",
+          "5:java.lang.NoClassDefFoundError:"
+        ]
+      }
     },
     {
       "id": "memory-model",
@@ -645,7 +854,13 @@
       "vmNativeSelect": [
         "diff/MemoryModel#publish#(I)V",
         "diff/MemoryModel#consume#()I"
-      ]
+      ],
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "publication=2000 synchronized=8000"
+        ]
+      }
     },
     {
       "id": "loader-lifecycle",
@@ -667,7 +882,13 @@
         "JDK8_NETWORKINTERFACE_LOCAL_REFS",
         "JDK8_BOOTSTRAP_EXCEPTION_CHECK"
       ],
-      "timeoutSeconds": 180
+      "timeoutSeconds": 180,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "unloaded=12"
+        ]
+      }
     },
     {
       "id": "error-observation",
@@ -684,7 +905,15 @@
         "diff/ErrorObservation#arrayCast#(Ljava/lang/Object;)[Ljava/lang/String;",
         "diff/ErrorObservation#own#(Z)Ljava/lang/String;"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "null",
+          "java.lang.IllegalStateException:stable-user-message",
+          "ok"
+        ]
+      }
     },
     {
       "id": "protected-access",
@@ -701,7 +930,14 @@
         "diff/ProtectedAccess#write#(Ldiff/ProtectedAccess;I)V",
         "diff/ProtectedAccess#knownNull#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "null-child",
+          "known-null"
+        ]
+      }
     },
     {
       "id": "constructor-access",
@@ -722,7 +958,14 @@
         "diff/ConstructorAccess#literal#()Ljava/lang/Class;",
         "diff/ConstructorAccess#instance#(Ljava/lang/Object;)Z"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "0:java.lang.NoSuchMethodError:1",
+          "1:java.lang.IllegalAccessError:1"
+        ]
+      }
     },
     {
       "id": "class-identity",
@@ -775,7 +1018,14 @@
         "ClassIdentity#multiInts#()[[I",
         "ClassIdentity#multiAs#()[[LA;"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "newInts=3",
+          "multiInts=2x3"
+        ]
+      }
     },
     {
       "id": "optional-dependency",
@@ -799,7 +1049,15 @@
         "diff/OptionalDependency#ifaceCall#()I",
         "diff/OptionalDependency#instanceFieldRead#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "probe=7",
+          "newMissing=java.lang.NoClassDefFoundError",
+          "instanceFieldRead=7"
+        ]
+      }
     },
     {
       "id": "bridge-identity",
@@ -813,7 +1071,17 @@
         "bdg/Caller#icall#()I",
         "bdg/Caller#c$0#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "probe=107",
+          "overload=1013",
+          "other=500",
+          "icall=170",
+          "direct=100"
+        ]
+      }
     },
     {
       "id": "bridge-interface",
@@ -827,7 +1095,17 @@
         "bdg/IfaceProbe#classStatic#()I",
         "bdg/IfaceProbe#classInstance#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "ifaceStatic=7",
+          "ifaceOptStatic=7",
+          "defaultSuper=3",
+          "classStatic=7",
+          "classInstance=8"
+        ]
+      }
     },
     {
       "id": "bridge-super",
@@ -842,7 +1120,18 @@
         "bdg/Sub#probePriv#()I",
         "bdg/Sub#nullRecv#()I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "probe=9",
+          "field=9",
+          "defaultSuper=4",
+          "virt=5",
+          "priv=6",
+          "nullRecv=-1"
+        ]
+      }
     },
     {
       "id": "protected-external",
@@ -866,7 +1155,91 @@
         "probe/Leaf#openSuper#()I",
         "probe/Leaf#openMiddle#(Ldep/Middle;)I"
       ],
-      "timeoutSeconds": 120
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "fieldGet=9",
+          "virtualCall=9",
+          "callOrdered=java.lang.ArithmeticException",
+          "putOrdered=java.lang.ArithmeticException"
+        ]
+      }
+    },
+    {
+      "id": "hidden-receiver",
+      "main": "probe.Main",
+      "vmSelect": [
+        "probe/Main#field#()I",
+        "probe/Main#call#()I",
+        "probe/Main#write#()I",
+        "probe/Main#nullRead#()I",
+        "probe/Main#nullWrite#()I"
+      ],
+      "timeoutSeconds": 30,
+      "nativeSelect": [
+        "probe/Main#field#()I",
+        "probe/Main#call#()I",
+        "probe/Main#write#()I",
+        "probe/Main#nullRead#()I",
+        "probe/Main#nullWrite#()I"
+      ],
+      "jvmArgs": [
+        "-Xverify:all"
+      ],
+      "completion": {
+        "requiredLines": [
+          "field=9",
+          "call=9",
+          "write=17",
+          "null-read",
+          "argument-before-null"
+        ]
+      }
+    },
+    {
+      "id": "optional-caller",
+      "main": "probe.Main",
+      "vmSelect": [
+        "probe/Worker#probe#()I"
+      ],
+      "timeoutSeconds": 30,
+      "jarExcludes": [
+        "probe/Missing.class"
+      ],
+      "nativeSelect": [
+        "probe/Worker#probe#()I"
+      ],
+      "jvmArgs": [
+        "-Xverify:all"
+      ],
+      "completion": {
+        "requiredLines": [
+          "42"
+        ]
+      }
+    },
+    {
+      "id": "wide-receiver",
+      "main": "probe.Main",
+      "vmSelect": [
+        "probe/Main#call#()J",
+        "probe/Main#field#()D"
+      ],
+      "timeoutSeconds": 30,
+      "nativeSelect": [
+        "probe/Main#call#()J",
+        "probe/Main#field#()D"
+      ],
+      "jvmArgs": [
+        "-Xverify:all"
+      ],
+      "completion": {
+        "requiredLines": [
+          "call=1234567890132",
+          "field=12354.6789"
+        ]
+      }
     }
   ]
 }

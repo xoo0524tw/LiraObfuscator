@@ -49,7 +49,7 @@ Invoke-FacetGradle :jar :facet-native:check :benchmark:jar :benchmark:payloadJar
 python ./scripts/summarize-benchmarks.py <新的-result-directory>
 ```
 
-`<...>` 是須替換的實際路徑。Smoke 只作功能／工具檢查，不作正式效能結論。舊全 runtime Native 化的失敗仍保留。2026-10-14 的 partial vm-native 在 general 7,168 cases 已通過，但以少轉換 caller-sensitive／signature-polymorphic runtime methods 達成，不能稱完整 Native VM。新資料見 [本輪結果](CLOSEOUT-RESULTS-2026-10-14.md)。
+`<...>` 是須替換的實際路徑。Smoke 只作功能／工具檢查，不作正式效能結論。舊全 runtime Native 化的失敗仍保留。2026-10-14 的 partial vm-native 在 general 7,168 cases 已通過，但以少轉換 caller-sensitive／signature-polymorphic runtime methods 達成，不能稱完整 Native VM。歷史交付範圍見 [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)，目前資格以 PROGRESS 為準。
 
 新 backend 尚未加入現有 build/run scripts。P2 起加入新 mode、精確 selection、artifact identity、預期正確性案例數與 startup main；不能只在 CLI 加旗標卻沿用錯誤 verifier。每組 unsupported／失敗列入 report，不把模式從圖表無聲消失。
 

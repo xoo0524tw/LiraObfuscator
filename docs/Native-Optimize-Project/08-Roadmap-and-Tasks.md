@@ -33,6 +33,8 @@
 
 ## P2：Frame 與 typed bridge
 
+詳細設計、P1 開工條件、P2-T0～T10、雷點與 qualification 矩陣見 [P2 開發計畫](P2-DEVELOPMENT-PLAN.md)。本節保留階段概要；計畫已撰寫不等於 P2 已開始。
+
 - 實作 `FrameArena` 深度堆疊、容量限制及 reference／敏感 slot 清理。
 - 改 `VmRewriter` stub 的 acquire／typed result／finally release，重新生成正確 bytecode metadata。
 - 逐批增加 typed invoke、typed field，維持 access、dispatch、clinit 與目標例外。
