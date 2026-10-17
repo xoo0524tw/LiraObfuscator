@@ -55,6 +55,7 @@ public final class VmRewriter {
     private final boolean suggestOnly;
     private final long seed;
     private final boolean nativeizeRuntime;
+    private final StubEmitter.FrameMode frameMode;
     private final Set<String> matched = new LinkedHashSet<>();
     private String poolName;
     private java.util.function.Consumer<CapabilityRejected> rejectionObserver = e -> {};
@@ -68,6 +69,13 @@ public final class VmRewriter {
 
     public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed,
                       boolean shuffleBlocks, boolean foldImmediates, boolean nativeizeRuntime) {
+        this(selected, annotationFqcn, suggestOnly, seed, shuffleBlocks, foldImmediates,
+                nativeizeRuntime, StubEmitter.FrameMode.FRESH);
+    }
+
+    public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed,
+                      boolean shuffleBlocks, boolean foldImmediates, boolean nativeizeRuntime,
+                      StubEmitter.FrameMode frameMode) {
         this.selected = new LinkedHashSet<>(selected);
         this.selfAnnoDesc = annotationFqcn != null ? descOf(annotationFqcn) : null;
         this.vetoDesc = descOf(SELF_VETO);
@@ -76,6 +84,9 @@ public final class VmRewriter {
         Lifter.SHUFFLE_BLOCKS = shuffleBlocks;
         Lifter.FOLD_IMMEDIATES = foldImmediates;
         this.nativeizeRuntime = nativeizeRuntime;
+        // Default-off per P2 §16: frame reuse changes the stub's shape and must be opt-in until it
+        // has passed the same matrix the legacy path passed.
+        this.frameMode = frameMode;
     }
 
     private static String descOf(String fqcn) { return "L" + fqcn.replace('.', '/') + ";"; }
@@ -395,88 +406,13 @@ public final class VmRewriter {
     }
 
     private void replaceWithStub(ClassFile cf, ClassFile.Member m, VmMethod vm, Renamer ren, String lookupBridge) {
-        String frame = ren.name(RUNTIME_PREFIX + "Frame");
-        String vmt = ren.name(RUNTIME_PREFIX + "VM");
-        Asm a = new Asm(cf);
-        int[] pk = Descriptor.paramKinds(vm.desc);
-        int paramSlots = 0;
-        for (int k : pk) paramSlots += (k == 6 || k == 8) ? 2 : 1;
-        int frameSlot = paramSlots + (vm.isStatic ? 0 : 1);
-
-        a.invokestatic(a.cpMethodRef(poolName, "install$", "()V"));
-        a.newObject(a.cpClass(frame));
-        a.op(Asm.DUP);
-        a.pushInt(vm.wCount);
-        a.pushInt(vm.rCount);
-        a.invokespecial(a.cpMethodRef(frame, "<init>", "(II)V"));
-        a.astore(frameSlot);
-        for (int[] p : vm.paramMap) {
-            int jvmSlot = p[0], kind = p[1], reg = p[2];
-            if (kind == K_A) {
-                a.aload(frameSlot);
-                a.getfield(a.cpFieldRef(frame, "r", "[Ljava/lang/Object;"));
-                a.pushInt(reg);
-                a.aload(jvmSlot);
-                a.op(Asm.AASTORE);
-            } else {
-                a.aload(frameSlot);
-                a.getfield(a.cpFieldRef(frame, "w", "[J"));
-                a.pushInt(reg);
-                if (kind == 6) a.lload(jvmSlot);
-                else if (kind == 7) { a.fload(jvmSlot); a.invokestatic(a.cpMethodRef("java/lang/Float", "floatToRawIntBits", "(F)I")); a.op(Asm.I2L); }
-                else if (kind == 8) { a.dload(jvmSlot); a.invokestatic(a.cpMethodRef("java/lang/Double", "doubleToRawLongBits", "(D)J")); }
-                else { a.iload(jvmSlot); a.op(Asm.I2L); }
-                a.op(Asm.LASTORE);
-            }
-        }
-        a.pushInt(vm.codeId);
-        a.aload(frameSlot);
-        a.getstatic(a.cpFieldRef(poolName, "INSTANCE", "L" + poolName + ";"));
-        // The synthetic Java helper stays Java even when this stub is nativeized.
-        a.invokestatic(a.cpMethodRef(lookupBridge == null ? "java/lang/invoke/MethodHandles" : cf.className(),
-                lookupBridge == null ? "lookup" : lookupBridge, "()Ljava/lang/invoke/MethodHandles$Lookup;"));
-        a.invokestatic(a.cpMethodRef(vmt, "run", "(IL" + frame + ";L" + ren.name(RUNTIME_PREFIX + "Pool")
-                + ";Ljava/lang/invoke/MethodHandles$Lookup;)V"));
-        char ret = vm.desc.charAt(vm.desc.indexOf(')') + 1);
-        // Typed return paths: primitive returns read the raw-bits slot directly — no
-        // boxed value is ever allocated for the hand-off.
-        int retW = a.cpFieldRef(frame, "retW", "J");
-        switch (ret) {
-            case 'V':
-                a.op(Asm.VRETURN);
-                break;
-            case 'J':
-                a.aload(frameSlot); a.getfield(retW);
-                a.op(Asm.LRETURN);
-                break;
-            case 'F':
-                a.aload(frameSlot); a.getfield(retW);
-                a.op(0x88);   // l2i
-                a.invokestatic(a.cpMethodRef("java/lang/Float", "intBitsToFloat", "(I)F"));
-                a.op(Asm.FRETURN);
-                break;
-            case 'D':
-                a.aload(frameSlot); a.getfield(retW);
-                a.invokestatic(a.cpMethodRef("java/lang/Double", "longBitsToDouble", "(J)D"));
-                a.op(Asm.DRETURN);
-                break;
-            case 'L': case '[':
-                String rd = vm.desc.substring(vm.desc.indexOf(')') + 1);
-                if (rd.startsWith("L") && rd.endsWith(";")) rd = rd.substring(1, rd.length() - 1);
-                a.aload(frameSlot); a.getfield(a.cpFieldRef(frame, "ret", "Ljava/lang/Object;"));
-                a.checkcast(a.cpClass(rd)); a.op(Asm.ARETURN);
-                break;
-            default:
-                a.aload(frameSlot); a.getfield(retW);
-                a.op(0x88);   // l2i
-                a.op(Asm.IRETURN);
-        }
-        ClassFile.CodeAttr code = new ClassFile.CodeAttr();
-        code.maxStack = 8;
-        code.maxLocals = frameSlot + 1;
-        code.code = a.toByteArray();
-        m.code = code;
-        // keep only the (re-serialized) Code attribute on the method
+        StubEmitter.Result res = StubEmitter.emit(cf, m, vm, ren, poolName, lookupBridge, frameMode);
+        // ADR-006 §2.4: the receipt records the bytes actually assigned to m.code, so the caller
+        // clones target.code.code after this returns and keeps feeding stubSha256 and codeId from it.
+        m.code = res.code;
+        // ClassWriter re-serializes Code from the model whenever an attribute is named "Code", so
+        // the stale Attr.data is never read; the entry only has to exist for the attribute to be
+        // written at all.
         boolean hasCodeAttr = false;
         for (ClassFile.Attr at : m.attributes) if ("Code".equals(at.name)) hasCodeAttr = true;
         if (!hasCodeAttr) m.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
@@ -556,7 +492,9 @@ public final class VmRewriter {
         }
     }
 
-    private static final int K_A = 9;
+    /** Descriptor kind for a reference. Package scope because StubEmitter encodes the same
+     *  paramMap and must agree on which entries go to Frame.r rather than Frame.w. */
+    static final int K_A = 9;
 
     private static List<String> splitParams(String desc) {
         List<String> out = new ArrayList<>();

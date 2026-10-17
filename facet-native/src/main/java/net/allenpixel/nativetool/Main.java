@@ -3,6 +3,7 @@ import net.allenpixel.nativetool.compile.Toolchain;
 import net.allenpixel.nativetool.gen.CEmitter;
 import net.allenpixel.nativetool.pack.BlobPacker;
 import net.allenpixel.nativetool.rewrite.JarRewriter;
+import net.allenpixel.vmtool.StubEmitter;
 import net.allenpixel.vmtool.VmRewriter;
 import net.allenpixel.nativetool.contract.ConversionReport;
 import net.allenpixel.nativetool.classfile.BytecodeGuard;
@@ -17,10 +18,12 @@ public final class Main {
  public static void main(String[] args) throws Exception {
   Map<String,String> opts=new LinkedHashMap<>();
   Set<String> valid=new HashSet<>(Arrays.asList("in","out","select","mapping","targets","cc","work","merge",
-          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed","vm-no-shuffle","vm-no-fold","vm-nativeize-runtime","policy","report","profile","classpath"));
+          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed","vm-no-shuffle","vm-no-fold","vm-nativeize-runtime",
+          "vm-frame-mode","policy","report","profile","classpath"));
   for(int i=0;i<args.length;i++) {
    if(args[i].equals("--help")){System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
            + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]"
+           + " [--vm-frame-mode fresh|arena]"
            + " [--classpath dependencies] [--policy bound-policy.json] [--profile protection-contract.json] [--report new-report.json]");return;}
    if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")||args[i].equals("--vm-suggest")){if(opts.put(args[i].substring(2),"1")!=null)throw new IllegalArgumentException("Duplicate argument: "+args[i]);continue;}
    if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
@@ -41,6 +44,11 @@ public final class Main {
   if(!vmMode&&!opts.containsKey("select"))throw new IllegalArgumentException("Missing --select or --vm-*");
   if(!opts.containsKey("out"))throw new IllegalArgumentException("Missing --out");
   if(opts.containsKey("vm-nativeize-runtime")&&(!vmMode||!opts.containsKey("select")))throw new IllegalArgumentException("--vm-nativeize-runtime requires VM mode and --select");
+  StubEmitter.FrameMode frameMode=StubEmitter.FrameMode.FRESH;
+  if(opts.containsKey("vm-frame-mode")) {
+   if(!vmMode)throw new IllegalArgumentException("--vm-frame-mode requires VM mode");
+   frameMode=StubEmitter.FrameMode.fromOption(opts.get("vm-frame-mode"));
+  }
   Path input=canonical(Paths.get(opts.get("in"))), output=canonical(Paths.get(opts.get("out")));
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
   Path workRoot=canonical(Paths.get(opts.getOrDefault("work",output+"-work")));
@@ -68,11 +76,11 @@ public final class Main {
    long seed=opts.containsKey("vm-seed")?Long.parseLong(opts.get("vm-seed")):new SecureRandom().nextLong();
    Path vmOut=work.resolve("vm-stage.jar");
    VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed,
-           !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime"))
+           !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime"), frameMode)
            .onRejection(capability::rejection).run(current.toString(),vmOut.toString());
    vmResult=r;
    for(String s:r.skipped)System.out.println("[facet-vm] skipped "+s);
-   System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+") -> "+vmOut);
+   System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+", frame-mode "+frameMode+") -> "+vmOut);
    current=vmOut;vmInjected=r.injectedClasses;vmInjectedPool=r.poolClass;
   }
   if(!opts.containsKey("select")) {
