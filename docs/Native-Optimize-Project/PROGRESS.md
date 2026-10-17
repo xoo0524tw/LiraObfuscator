@@ -1,33 +1,47 @@
 # Native／VM 重構目前進度
 
-最後更新：2026-10-17。本檔只記目前狀態、仍需交付的內容與對應證據；歷史缺陷整理在 [P0／P1 摘要](P0-P1-REVIEW-ARCHIVE.md)，不再列出過期 review 或中途暫停任務。
+最後更新：2026-10-18。本檔只記目前狀態、仍需交付的內容與對應證據；歷史缺陷整理在 [P0／P1 摘要](P0-P1-REVIEW-ARCHIVE.md)，不再列出過期 review 或中途暫停任務。
 
 ## 當前狀態
 
-**P0 基線交付保留；P1 partial；P2 planned。** A1～A4 的限定範圍修復與獨立複核已通過，目前沒有把這四項原始反例再列為待修缺陷。P1 整體仍缺乾淨來源身分與完整 qualification，不能以限定測試宣告整階段完成。
+**P0 基線交付保留；P1 function-verified；P2 ready。** P1 以乾淨來源的凍結工具身分完成 41 fixture × 3 模式矩陣、JDK 8 重播、產品轉換、啟動 smoke 與 retention，逐項分母與限制記在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)。function-verified 不等於 promotion-ready。
 
 - 分支：`codex/native-optimize-project`。
-- A1～A4 修復與正式測試已提交於 `07f6b21`。該 commit 另混入 79 個建置產物、agent 中介檔與 11 份 review／closeout 文件刪除，且 body 空白，不符合 [Git 規範](01-Git-and-Delivery.md) 的分組提交要求；已用 `a6f0cac`、`df597d1` 前進修正，未改寫已推送歷史。
-- 受審工具 SHA-256 `2c59c9acf12ccf18d4ea0ff5dc013d16b5050463bcf754c9c1a90e94aa2cde21` 建於 dirty tree：其 report.json 記 `source.head` 為 `16c76a2`，`source.status` 列出 10 個修改檔，且只涵蓋 3 個 fixture × 3 模式。這個身分不能當作乾淨來源工具，`p1BaseSource`／`p1BaseToolSha256` 未建立。
-- P2：[詳細開發計畫](P2-DEVELOPMENT-PLAN.md) 已備妥，實作尚未開始；先完成其 P1 開工條件，再建立獨立 P2 分支。
+- `p1BaseSource` = `c2bd8313fe40c0ff34c4ca940f703d428450eec6`，`p1BaseToolSha256` = `153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b`，凍結副本在 `.evidence/native-optimize/p1-base-tool-153693d9/facet-native.jar`。jar 內 `nativetool/build-provenance.json` 的 `dirtyStatus` 為空字串、`sourceHead` 等於 `c2bd831`。所有後續 run 一律以 `--tool-jar` 指向該凍結副本，因為 `writeBuildProvenance` 設 `outputs.upToDateWhen { false }`，jar 位元組不可重現。
+- `07f6b21` 的 commit 訊息寫「P1 done」，但同一 commit 提交的 `PROGRESS.md` 把 P1 標為 partial 並列出四項未交付，兩者矛盾。以本次的 tag `native-opt/p1-function-verified-2026-10-18` 與本檔為權威記錄，不假裝 `07f6b21` 的訊息正確；已推送的歷史不改寫。
+- 該 commit 另混入 79 個建置產物、agent 中介檔與 11 份 review／closeout 文件刪除，且 body 空白，不符合 [Git 規範](01-Git-and-Delivery.md) 的分組提交要求；已用 `a6f0cac`（untrack `bin/`）、`df597d1`（untrack agent 中介檔）、`c2bd831`（證據身分與文件更正）前進修正。
+- 舊受審工具 SHA-256 `2c59c9acf12ccf18d4ea0ff5dc013d16b5050463bcf754c9c1a90e94aa2cde21` 建於 dirty tree（report.json 記 `source.head` 為 `16c76a2`、`source.status` 列出 10 個修改檔），且只涵蓋 3 個 fixture × 3 模式。該身分已被 `153693d9` 取代，只作歷史記錄保留。
+- P2：[詳細開發計畫](P2-DEVELOPMENT-PLAN.md) §1 的入口條件中，第 1～3 項（P1 語意與政策合格、乾淨來源工具身分、完整三模式與雙 JDK 證據）已成立；第 4～5 項接在本 commit 之後完成。獨立分支 `codex/native-optimize-project-p2` 由本 commit 開出，本 commit 時點尚未存在。`adr/ADR-005-frame-arena-and-bridge-lifecycle.md`（arena／bridge 生命週期契約）與 `adr/ADR-006-asm-tree-stub-generation.md`（stub 改用 ASM tree 產生）已撰寫，將在該分支以純文件 commit 提交，所以這裡只列路徑不作連結。P2 實作尚未開始。
 - last-release-good／promotion 候選：未建立。功能、效能、防護與 promotion 分開判定。
 
 ## 最新已驗證範圍
 
+全部以 `153693d9` 凍結工具執行，來源 `c2bd831`。機讀分母在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)，原始 run 在 `.evidence/native-optimize/p1-closeout-20261017/`。
+
 | 證據 | 已完成內容 | 判讀限制 |
 | --- | --- | --- |
-| 10/17 獨立複核 | 75 contracts、10 harness tests、8 VM fixtures；同批 VM JAR 在 Java 8 重播相符 | 不是完整三模式獨立重跑 |
-| 新增三個案例 | hidden-receiver／optional-caller／wide-receiver 的 VM／Native／vm-native frozen 產物，在 Java 8／17 重播均相符 | 限定三個案例，不能擴張到全部 Native 能力 |
-| 開發者完整 VM corpus | 兩個 JDK 各 41 fixtures：35 executions match、6 expected reject | 本次獨立複核核對封存，沒有重新執行整批 |
-| 開發者正常 check | 75 contracts、10 harness tests；25 fixtures × VM／Native 為 39 executions、3 rejects、8 skips | 不等於完整 41-fixture 三模式矩陣 |
-| 證據身分 | 開發封存 10,645 個檔案重新核對零不符；受審來源一致 | hash 完整性、來源可重建與功能成功是不同證據 |
+| 三模式完整矩陣 | 41 fixture × `vm,native,vm-native` = 123 列：95 execution match、14 expected reject、14 not selected、0 incomplete selection、0 infrastructure failure。逐模式 vm 35／6、native 31／2／8 skip、vm-native 29／6／6 skip。exit 0 | `counts` 以 fixture 為單位加總 41，逐模式數字在 `outcomes` 與 `perMode`，兩個分母不可混用 |
+| skip 與 reject 的正當性 | 14 個 skip 列來自 8 個 fixture（`bridge-identity`、`bridge-interface`、`bridge-super`、`interface-caller`、`member-linkage`、`optional-dependency`、`protected-external`、`shared-runtime-loaders`），理由全為 `no selection for this backend`，沒有任何 fixture 宣告了與實際選取矛盾的 expectation。14 個 reject 全對應 fixture 宣告的 `expect: reject`：monitor 四例 × `vm`／`vm-native` 共 8、method-handle-call 3、caller-sensitive 3 | skip 不是通過，是該 backend 未選取；reject 是能力邊界的預期結果 |
+| JDK 8 重播 | 123 列：92 match、14 expected-reject-no-runtime-artifact、14 not-selected-no-runtime-artifact、3 oracle-mismatch | 重播 exit 1，原因見下一列 |
+| JDK 版本 oracle 差異 | 3 個 oracle-mismatch 全在 `error-observation`，且未混淆的 `plain` 同樣不符。逐位元組比對顯示只有兩行 `ClassCastException` 文字不同：JDK 9+ 在 `getMessage()` 加入 module 與 loader 描述。差異源於 JDK 自身的例外文字 | `replay-differential.py` 在 plain oracle 不符時會短路，三個混淆模式在 JDK 8 根本沒有被重播執行 |
+| JDK 8 跨模式獨立 oracle | 以 harness 自己的 `run_jar`／`jni_diagnostics`／`completion_failure` 在 JDK 8 實際執行四個 frozen jar，四者 normalized 輸出逐位元組相同（`fdb365ae…`），completion contract 在兩個 JDK 都成立。exit 0。更早的一次手動 JDK 8 檢查留下四個檔案，hash 與腳本結果完全相同，index 以閘門強制這條 corroboration | 依 P2 計畫 §12.2 允許的版本化 target-JDK plain oracle 處理，兩份 oracle 凍結於 `oracles/ORACLES.json`。沒有全面去除例外文字，沒有覆寫任何診斷，原始失敗重播原樣保留 |
+| gradle `:facet-native:check` | BUILD SUCCESSFUL，exit 0。75 contracts、10 harness tests、25 fixture × `vm,native`（match 25）、`verifyRuntimeSelection`／`verifyNameCapacity`／`verifyNativeLoaderContext`／`verifyOutputTransaction`／`verifyReportContracts` | 25 × 2 不等於 41 × 3，也不含 `vm-native`、JDK 8、產品與 retention；它只是能擋下壞工具的閘門 |
+| 產品轉換 | `plain`／`facet-only` copied-matching-input；`facet-vm` 9.2 s、`facet-native` 54.4 s、`facet-vm-native` 56.3 s 全部 converted，exit 0。兩個 `start-*` probe 在 eligibility 階段以 `INVOKEDYNAMIC` 拒絕 | `ProtectedLaunch#start` 不是轉換目標，這是既有能力邊界；其 `capability.json` 仍解析出 `client/tenacity/yh#U#()V`，供 smoke 使用。輸入取自凍結 snapshot `.evidence/native-optimize/product-20261014`，`C:/Users/USER/IdeaProjects/Tenacity` 底下沒有任何檔案的 mtime 晚於 2026-10-18 |
+| 啟動 smoke | 五模式（`plain,facet-only,facet-vm,facet-native,facet-vm-native`）fresh JVM 全部 `menu-draw-return-observed`，exit 0。每個模式都觀察到 `ENTER ProtectedLaunch.start`，兩個 native 模式都觀察到 `ENTER`／`EXIT NativeLoader.load0`。零 linkage error、零 crash report、artifact hash 與產品報告逐一相符 | `exitCode=1` 且 `terminatedByHarness=True` 是預期行為，harness 在觀察到選單繪製後主動終止。只跑五模式 fresh launch，未跑 `--scenarios`，2026-10-15 收尾的場景與截圖涵蓋未在這次重現 |
+| retention | 8／8 passed（2 JDK × 4 模式），exit 0。每 process 4 000 000 iterations、10 個批次、前 2 批為 warmup，合計 32 000 000 iterations。最大成長 working set 1 712 128 B、private 1 114 112 B、heap 1 152 B，門檻分別為 24 MiB／16 MiB／4 MiB | 靜止檢查點的 bounded-growth 證據，不是無洩漏的證明。兩項指標都含 Java／JIT／OS 成本，且未呼叫 working set trimming API |
+| 證據封存 | 1010 個文字檔、704 643 B，`sha256sum -c` 在複製樹與原樹各驗一次皆通過；另 532 個二進位檔、30.3 MiB 以逐檔重算 digest 的方式保存。四份工具 jar 副本（`facet-native/build/libs/`、凍結副本、矩陣 run 的 `inputs/facet-native.jar`、產品 run 的 `inputs/tool.jar`）hash 全等於 `153693d9`。index 的 `toolJarBuild.sourceFiles` 另記工具 41 個來源檔與 3 個 ASM 相依 jar 的逐一 hash，讓「乾淨來源」可獨立核對 | A5 凍結之後到封存之間沒有執行任何 gradle 任務，所以工具身分沒有漂移；jar 本身仍不可重現 |
 
-## P1 仍需完成
+## P1 已交付與仍未建立
 
-1. 在乾淨來源重建工具，固定實際 `p1BaseSource`／`p1BaseToolSha256`／provenance 與 rollback 配套。修復與 fixture 已提交，但 `07f6b21` 未按分組提交，該偏差以前進 commit 修正並記錄於此，不改寫已推送歷史。
-2. 以該工具補完整 corpus 的三模式、雙 JDK 驗收，依各 backend 的精確 selection／capability／預期拒絕核對，分列 execution／reject／skip／infra failure。
-3. 補目前工具下受影響的產品選取、ProtectedLaunch 與必要 loader／生命週期／retention 證據。若沿用不受影響的歷史證據，須列明來源差異及沿用理由，不能直接換標籤。
-4. 更新當次機讀 index／receipt、精確產物封存與 last-function-good，再判定 P1 結案。效能改善及 P7 實際防護評估各自驗收，不新增為 P1 的純效能結案條件。
+已交付：乾淨來源工具身分與 provenance、41 × 3 完整矩陣、JDK 8 重播與其差異的獨立解法、產品選取與 ProtectedLaunch 啟動證據、retention 證據、機讀 index 與精確產物封存、`native-opt/p1-function-verified-2026-10-18` tag。
+
+仍未建立，不得由本次收尾推論：
+
+1. `last-release-good` 與 promotion 候選。沒有做 release acceptance。
+2. 效能改善。benchmark 未重跑，`run-allocation-probes.ps1` 的量測屬於 P2-T0，不是 P1 的結案條件。
+3. P7 實際防護強度。產品報告記 `protection: not-evaluated`。
+4. 跨機重現性。全部 run 都在同一台 windows-x64。
+5. jar 位元組可重現性。凍結副本加 `--tool-jar` 是唯一的身分錨點。
 
 ## 能力邊界
 
@@ -42,8 +56,8 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 | 階段 | 狀態 | 下一步 |
 | --- | --- | --- |
 | P0 分支與基線 | completed | 保留既有基線、matching inputs 及可還原證據 |
-| P1 語意／policy | partial | 完成本檔列出的四項剩餘交付 |
-| P2 Frame／bridge | planned | 按詳細計畫的入口條件及 T0～T10 實作 |
+| P1 語意／policy | function-verified | 保留 tag `native-opt/p1-function-verified-2026-10-18` 與收尾 index；release acceptance、效能與防護各自另驗 |
+| P2 Frame／bridge | ready | 由本 commit 開出分支 `codex/native-optimize-project-p2`，提交 ADR-005／ADR-006，接著 T0 基線量測與 T1 邊界 corpus |
 | P3 IR | planned | P2 之後的模型／前端／驗證與 adapter |
 | P4 IR 最佳化 | planned | passes／配置與消融，功能與效能分開 |
 | P5 原生 ISA | planned | 已驗證 IR 子集、ABI 與 primitive 垂直切片 |
@@ -57,12 +71,17 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 
 開發證據一律放在專案內 gitignored 的 `.evidence/native-optimize/`。`D:/OpenArchive/` 只放參考資料，不是 work folder，目前不含任何 Lira 開發證據。
 
-- 14 個封存目錄位於 `.evidence/native-optimize/openarchive-return-20261017/`，包含 `fix-a1-a4-20261017`、`audit-a1-a4-20261017`、`docs-p2-planning-20261017`、`fix-r10-r11-20261016`、`closeout-*`、`audit-p1-*`、`recheck-feacc03-20261014`。
-- 最新開發封存：`.evidence/native-optimize/openarchive-return-20261017/fix-a1-a4-20261017/`。暫放在 `docs/a4-fix-20261017/` 的 78 MB 產物已移入其下 `docs-a4-fix-20261017/`。
-- 最新獨立複核封存：`.evidence/native-optimize/openarchive-return-20261017/audit-a1-a4-20261017/`。暫放在 `docs/a4-final-20261017/` 的 11 MB 產物已移入其下 `docs-a4-final-20261017/`，含記錄 `2c59c9ac` 工具身分的 schema-3 `report.json`。
+- 本次收尾的權威 index：[P1-CLOSEOUT-INDEX-2026-10-18.json](P1-CLOSEOUT-INDEX-2026-10-18.json)，schema `native-opt-closeout-index/2`，由 `.evidence/native-optimize/p1-closeout-20261017/scripts/build-p1-closeout-index.py` 從各 report 實際推導；該 script 在任何分母、hash、身分或狀態閘門不通過時拒絕寫檔。
+- 本次收尾封存：`.evidence/native-optimize/p1-closeout-20261017/`。含 `MANIFEST.json`＋`differential.sha256`＋`differential/`（1010 個文字檔）、`binaries/`（532 個 jar／dll，30.3 MiB，逐檔重算 digest）、`product-153693d9/`、`smoke-launch-153693d9/`、`retention-153693d9/`、`jdk8-cross-mode-oracle-error-observation/`、`oracles/`（兩份版本化 plain oracle）、`logs/`（A5 check 與 A6 五個 run）、`git/`（branch／head／log／status）。
+- 凍結工具：`.evidence/native-optimize/p1-base-tool-153693d9/facet-native.jar`。往後任何 run 都以 `--tool-jar` 指向它。
+- `preliminary-manual-jdk8-check-superseded/` 是手動 JDK 8 檢查的原始輸出，已被 `jdk8-cross-mode-oracle-error-observation/` 取代，本身不是證據（沒有 report.json、沒有 hash 驗證的產物、沒有 completion contract 檢查）。但它的四個 normalized 輸出與腳本結果 hash 完全相同，構成對腳本結果的獨立背書，所以保留；index 的 `supersededArtifacts` 記其 hash，並以閘門強制兩者一致。
+- 原始 run 仍在 `differential/build/p1-full-3mode-20261018-153693d9/` 與 `…-replay8/`。`differential/build` 是建置目錄，clean 會清掉，所以二進位產物已另行複製進 `binaries/`。
+- 14 個歷史封存目錄位於 `.evidence/native-optimize/openarchive-return-20261017/`，包含 `fix-a1-a4-20261017`、`audit-a1-a4-20261017`、`docs-p2-planning-20261017`、`fix-r10-r11-20261016`、`closeout-*`、`audit-p1-*`、`recheck-feacc03-20261014`。
+- 前一次開發封存：`.evidence/native-optimize/openarchive-return-20261017/fix-a1-a4-20261017/`。曾暫放在 `docs/a4-fix-20261017/` 的 78 MB 產物已移入其下 `docs-a4-fix-20261017/`。
+- 前一次獨立複核封存：`.evidence/native-optimize/openarchive-return-20261017/audit-a1-a4-20261017/`。曾暫放在 `docs/a4-final-20261017/` 的 11 MB 產物已移入其下 `docs-a4-final-20261017/`，含記錄 `2c59c9ac` 工具身分的 schema-3 `report.json`。
 - 文件整理前快照：`.evidence/native-optimize/openarchive-return-20261017/docs-p2-planning-20261017/`；原始 review／暫停／收尾報告已從目前文件樹刪除，需要追溯時查該快照及 Git。
 - `AUDIT-P1-A1-A4-2026-10-17.md` 與 `FIX-A1-A4-RESULTS-2026-10-17.md` 僅存於封存，不在目前文件樹。
 - 日期化 JSON index／receipt 內記錄的 `D:/OpenArchive/LiraObfuscator/native-optimize/<dir>` 是搬回專案之前的位置，對應現在的 `.evidence/native-optimize/openarchive-return-20261017/<dir>`。那些 receipt 是固定身分的歷史記錄，含檔案 hash 與 binding，不改寫路徑字面。
-- [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[P2 開發計畫](P2-DEVELOPMENT-PLAN.md)、[Git 與 rollback 規範](01-Git-and-Delivery.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)。
+- [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[P2 開發計畫](P2-DEVELOPMENT-PLAN.md)、[Git 與 rollback 規範](01-Git-and-Delivery.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)。ADR-005 與 ADR-006 在 P2 分支提交後才進入文件樹。
 
-保留的日期化 JSON index／receipt、inventory 與 ADR 是固定身分的歷史證據或設計決策，不作目前進度宣告。過期 review 的刪除不表示新的功能／效能驗收通過。本次除了文件更正，也把 `docs/` 底下 89 MB 未追蹤二進位產物移入對應封存，讓 `docs/` 只留追蹤中的文件。沒有修改 runtime、fixture、harness 或既有 Git tags。
+保留的日期化 JSON index／receipt、inventory 與 ADR 是固定身分的歷史證據或設計決策，不作目前進度宣告。過期 review 的刪除不表示新的功能／效能驗收通過。P1 的 function-verified 只涵蓋本檔「最新已驗證範圍」列出的項目，`last-release-good`、promotion、效能與 P7 防護強度各自另驗。

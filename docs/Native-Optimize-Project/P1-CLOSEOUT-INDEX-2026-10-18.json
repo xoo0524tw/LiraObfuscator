@@ -1,0 +1,378 @@
+{
+  "schema": "native-opt-closeout-index/2",
+  "date": "2026-10-18",
+  "scope": "P1 function-verified closeout on a clean-source frozen tool identity",
+  "p0": "baseline-delivery-preserved",
+  "p1": "function-verified",
+  "p1BaseSource": "c2bd8313fe40c0ff34c4ca940f703d428450eec6",
+  "p1BaseToolSha256": "153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b",
+  "sourceClean": true,
+  "functionVerification": "passed-with-declared-capability-boundaries",
+  "platform": "windows-x64",
+  "jdk": [
+    "openjdk version \"17.0.20.1\" 2026-08-18\r\nOpenJDK Runtime Environment Temurin-17.0.20.1+1 (build 17.0.20.1+1)\r\nOpenJDK 64-Bit Server VM Temurin-17.0.20.1+1 (build 17.0.20.1+1, mixed mode, sharing)",
+    "openjdk version \"1.8.0_504\"\r\nOpenJDK Runtime Environment (Temurin)(build 1.8.0_504-b01)\r\nOpenJDK 64-Bit Server VM (Temurin)(build 25.504-b01, mixed mode)"
+  ],
+  "toolJarBuild": {
+    "schema": "facet-tool-build/1",
+    "sourceHead": "c2bd8313fe40c0ff34c4ca940f703d428450eec6",
+    "dirtyStatus": "",
+    "sourceFiles": {
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\CapabilityRejected.java": "114021bce399c78a8d26d54f53d32fa2b9a759bde6ff39d8601211f80cd1fcc9",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\Main.java": "c7e77b27b27601afc4f6c7a7be8409efceffae827d70e32661f24870d65ef630",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\Selection.java": "f955685ebd606630303311ff734ebfcd6cf655a52048a5fec5ef3d1d05b09e2c",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\BytecodeGuard.java": "134f05791b6c36b4e769ab1d47cacbe6a5a1c87fd1f48de8069cc1ab20a94f04",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\ClassFile.java": "d2e0708865be3087c5507a19b116316b2bad4dfbe98634d461a84a11cc30d665",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\ClassReader.java": "a562dd683eff4162bca4af50174bd2ebe40f80e2d3291f563e2fa484cc3d0417",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\ClassWriter.java": "e6b6ef1e75008699b3dda03b74f42b599ef2d8a77092be2415c714befa2bd3e7",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\Cp.java": "b3ca5060997ecdf56ce84ecc37d19128e02e2eff7e9a6ea8b2269be54c9d5fff",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\classfile\\SignaturePolymorphic.java": "2c4374283575656effe415d4f329de884a642fa01c0835300f9af5c35a81c0ca",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\compile\\Toolchain.java": "598a1b0f20f006eac7ea324002c9bf538c08ff82dc71769f4da32cf24dc6eca4",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\contract\\ConversionReport.java": "da41f62dfd9bda1a7f2132ebf41aac3ab44c41b4a52852c39ea842990f1b839f",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\contract\\Json.java": "2d7611fa28ba592a6b612c4c8261b6e8698994775259613a4744567022383313",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\contract\\Policy.java": "9e7b8c9f97498a110859d0dc006d1f5677842293a808df0f785a310b2b6d088f",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\contract\\ProtectionProfile.java": "c02bfcf08a3ffa01c564f6f5d2bb889bad45ab841afb86b748e2cc53901f42cf",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\gen\\CEmitter.java": "70c462d5a3b47255aff5cda46ddeb8d807e69422d44dbf7c5cea747cbc5e8e98",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\pack\\BlobPacker.java": "4613041e76929143df0b24f7d6e24e377271783f85685a8e3cc986b9c5b056ca",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\pack\\Keystream.java": "d5a9f54c5ce13e0b58bc1429e084d503a35d28bb69e67889507d78676d415b0e",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\rewrite\\ClinitPrefix.java": "3d0783a0c507e77cf519a01f9a479eef2f3b1c1e682dd7a4a9a011aedc47210d",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\rewrite\\JarRewriter.java": "a1f4c1c12fef6ebd5d7979b84dbe99586ca4c9f8084fa90ad95537c56ec5fc7f",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\rewrite\\NativeSemantics.java": "b1b3b922ec0aa705e4f97b81d5332535cc40866784c7c2d675c3372fc7dff436",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\serialize\\Conversion.java": "d32ae84892589d0371638b016874fd7a9dd5c69b80ec565f159f8261fb7a9f0e",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\serialize\\Descriptor.java": "15384e1e7b9a3f811b24906f2c2d1d122f4d9092fe254610b90316b6a0b3b7fe",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\nativetool\\serialize\\Serializer.java": "b0c0a3bc535c7f07bb17c52d232538de8441c9e5d00075081f32d28af3d7fd90",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Asm.java": "f287226f387605eacf8c0d52f1edd336a28ae41880c5f7e3366d4d0bfc891fc6",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Bytecode.java": "f97d1f76750a75d49faee9ddd583127c71e0a9d823f07465f1363e52a3c56d35",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\CodePoolGen.java": "3ce459e89a3ccd91a68655d6501ab5b9de447ae6f4efb99d773d7996c9c5c03e",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Lifter.java": "b26f73f5a19ba546315737cccd8c5a8c3bf563cafb4b6df2e47bc2e92bb01d44",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\Renamer.java": "ee13fe023f9b49b0c84eaa319cdb2efa59c0e149fd7ed8aa7fd09962559743a7",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\VmEncoder.java": "6245d631f1b2639c9580b957cdf17ee06e55ae30dbe7affbef3dda40c64941ee",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\VmMethod.java": "d980686e70b2fa86acb83862e5936899b302671bd7f1f41b8299d765ea19aead",
+      "facet-native\\src\\main\\java\\net\\allenpixel\\vmtool\\VmRewriter.java": "18a187fe4ff87e713258b0f54aff25e490b396d0b286aaf978f1d50f015ef1b3",
+      "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\nativeloader\\NativeLoader.java": "29fd9aa2c6b813a2466b2e1463a283e4571ef65a32bcc98acfb731edd793eeb1",
+      "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\Context.java": "02fa326f394c4950ea9b12fa069a6ba4e8e804596e8fad4c4e3507321292c906",
+      "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\Frame.java": "ee3d6402795c309b50cefa36c2f8e00c472745ea90a9de8ef2ee6c8fd30a9b5a",
+      "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\Isa.java": "23a13021b237c7075d9c6c95baeece7df3f9cf0898b821a25761fdd83efa85b5",
+      "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\Pool.java": "7ac951b680a91a42e686ff80bc5b64ea7222a352d0b546d1fbde4f421dd37245",
+      "facet-native\\src\\main\\loaderjava\\net\\allenpixel\\vmrt\\VM.java": "f8a8f332d6a2dc55b69c12657ec6ac8b58c367f1ef8f654708c7f4197166e0d8",
+      "facet-native\\src\\main\\resources\\nativetool\\jnic_interp.c": "bce13e6fccabf65e9c1f4179b81ebc2a1631392992d60d838709cf84d8aabe4a",
+      "facet-native\\src\\main\\resources\\nativetool\\jnic_interp.h": "fd1dda90ef9d2b9bb8c34493143df72a7a8d1886b942476c37dc6ff66fbaddb0",
+      "facet-native\\build.gradle": "660f7077cfbbe431732c97bc461846970e6978d6f4f8d5376c0c69119cefad98",
+      "settings.gradle": "4c77a70d2a3da650f8ac0c303e1bb4f529c3015a6f25f52b3111a10822218911"
+    },
+    "compilerJava": "17.0.20.1",
+    "dependencies": {
+      "asm-analysis-9.8.jar": "e640732fbcd3c6271925a504f125e38384688f4dfbbf92c8622dfcee0d09edb9",
+      "asm-tree-9.8.jar": "14b7880cb7c85eed101e2710432fc3ffb83275532a6a894dc4c4095d49ad59f1",
+      "asm-9.8.jar": "876eab6a83daecad5ca67eb9fcabb063c97b5aeb8cf1fca7a989ecde17522051"
+    }
+  },
+  "corpusFixtures": 41,
+  "modes": [
+    "vm",
+    "native",
+    "vm-native"
+  ],
+  "perMode": {
+    "vm": {
+      "match": 35,
+      "reject": 6
+    },
+    "native": {
+      "match": 31,
+      "reject": 2,
+      "skip": 8
+    },
+    "vm-native": {
+      "match": 29,
+      "reject": 6,
+      "skip": 6
+    }
+  },
+  "perModeTotals": {
+    "match": 95,
+    "reject": 14,
+    "skip": 14
+  },
+  "outcomes": {
+    "executionMatch": 95,
+    "expectedRejection": 14,
+    "incompleteSelection": 0
+  },
+  "fixtureStatusCounts": {
+    "match": 41
+  },
+  "jdk8Replay": {
+    "expected-reject-no-runtime-artifact": 14,
+    "match": 92,
+    "not-selected-no-runtime-artifact": 14,
+    "oracle-mismatch": 3
+  },
+  "jdk8ReplayRows": 123,
+  "jdk8ReplayExitCode": 1,
+  "jdk8OracleDifference": {
+    "fixture": "error-observation",
+    "affectedRows": 4,
+    "reason": "JDK 9+ adds module and loader wording to ClassCastException.getMessage(). The unobfuscated plain program differs identically, so the divergence is the JDK runtime's own exception text, not the obfuscator.",
+    "differingLines": [
+      {
+        "line": 1,
+        "jdk17": "java.lang.ClassCastException:class java.lang.Integer cannot be cast to class java.lang.String (java.lang.Integer and java.lang.String are in module java.base of loader 'bootstrap')",
+        "jdk8": "java.lang.ClassCastException:java.lang.Integer cannot be cast to java.lang.String"
+      },
+      {
+        "line": 2,
+        "jdk17": "java.lang.ClassCastException:class [I cannot be cast to class [Ljava.lang.String; ([I and [Ljava.lang.String; are in module java.base of loader 'bootstrap')",
+        "jdk8": "java.lang.ClassCastException:[I cannot be cast to [Ljava.lang.String;"
+      }
+    ],
+    "resolution": "P2-DEVELOPMENT-PLAN.md 12.2 permits a versioned target-JDK plain oracle. An independent JDK 8 run executed all four modes: normalized output is byte-identical across plain/vm/native/vm-native and the fixture completion contract holds on both JDKs. Nothing was normalized or overridden, and the raw failed replay is preserved.",
+    "independentJdk8CrossModeOracle": {
+      "verdict": "jdk8-cross-mode-equivalent; strict byte oracle is JDK-version sensitive",
+      "crossModeNormalizedSha256": {
+        "plain": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82",
+        "vm": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82",
+        "native": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82",
+        "vm-native": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82"
+      },
+      "frozenJdk17OracleSha256": "7ec24d8d616b20bc4f2185b86373de878056f1b92b04f7eab6acaef2dd9916e7"
+    },
+    "versionedPlainOracles": "oracles/ORACLES.json",
+    "note": "The replay short-circuits vm/native/vm-native when the plain oracle mismatches, so those three JDK 8 rows were never executed by the replay itself; the independent cross-mode run is what covers them."
+  },
+  "productConversion": {
+    "snapshot": ".evidence/native-optimize/product-20261014",
+    "toolJarSha256": "153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b",
+    "statuses": {
+      "converted": 3,
+      "copied-matching-input": 2,
+      "rejected": 2
+    },
+    "records": [
+      {
+        "mode": "plain",
+        "status": "copied-matching-input",
+        "exitCode": null,
+        "conversionSeconds": 0.0,
+        "artifactSha256": "f9fb8dd36436fec754173fd63d067a4d584950671e58812231ae2fe4007d78c5",
+        "reasonCode": null
+      },
+      {
+        "mode": "facet-only",
+        "status": "copied-matching-input",
+        "exitCode": null,
+        "conversionSeconds": 0.0,
+        "artifactSha256": "a40f9b396caf7b29281a3f5d6c2e37e39edc959251b3381df76b8958b90543f0",
+        "reasonCode": null
+      },
+      {
+        "mode": "facet-vm",
+        "status": "converted",
+        "exitCode": 0,
+        "conversionSeconds": 9.2,
+        "artifactSha256": "879061e39885d303722be62e5ba704288e0f0ad07a38cf01640c7b474d28083b",
+        "reasonCode": null
+      },
+      {
+        "mode": "facet-native",
+        "status": "converted",
+        "exitCode": 0,
+        "conversionSeconds": 54.4,
+        "artifactSha256": "0d00eb2279480b9e51f5247fbafdb2eb160cb5c43687bb90a1920496957a3637",
+        "reasonCode": null
+      },
+      {
+        "mode": "facet-vm-native",
+        "status": "converted",
+        "exitCode": 0,
+        "conversionSeconds": 56.3,
+        "artifactSha256": "8702d545133ac25ce91fc5b122f1675f19904d795b543ffc3a7232f7d0375f2c",
+        "reasonCode": null
+      },
+      {
+        "mode": "start-vm-probe",
+        "status": "rejected",
+        "exitCode": 1,
+        "conversionSeconds": 1.6,
+        "artifactSha256": null,
+        "reasonCode": "INVOKEDYNAMIC"
+      },
+      {
+        "mode": "start-native-probe",
+        "status": "rejected",
+        "exitCode": 1,
+        "conversionSeconds": 1.2,
+        "artifactSha256": null,
+        "reasonCode": "INVOKEDYNAMIC"
+      }
+    ],
+    "probeRejections": "start-vm-probe and start-native-probe are refused with reasonCode INVOKEDYNAMIC at the eligibility phase; ProtectedLaunch#start is not a conversion target. They are excluded from the script's exit code by design and their capability.json still carries the resolved name the launch smoke watches.",
+    "protection": "not-evaluated"
+  },
+  "launchSmoke": {
+    "schema": "tenacity-launch-smoke/1",
+    "observerSha256": "af760685bf561cb2be386bcc1ddd2f96e906e8bf9a299e95c849c31dc5ecc2ec",
+    "modes": 5,
+    "statuses": {
+      "menu-draw-return-observed": 5
+    },
+    "protectedLaunchEntryObserved": true,
+    "linkageErrors": 0,
+    "crashReports": 0,
+    "nativeLoaderObserved": [
+      "facet-native",
+      "facet-vm-native"
+    ],
+    "cacheControl": "fresh JVM/gameDir; OS caches uncontrolled",
+    "scenarios": "not-run; the plan's A6 requires the five-mode fresh launch only"
+  },
+  "retention": {
+    "records": 8,
+    "statuses": {
+      "passed": 8
+    },
+    "contract": {
+      "schema": "native-retention-contract/1",
+      "iterationsPerProcess": 4000000,
+      "batches": 10,
+      "warmupBatches": 2,
+      "maxPrivateGrowthBytes": 16777216,
+      "maxWorkingSetGrowthBytes": 25165824,
+      "maxHeapGrowthBytes": 4194304,
+      "measurements": "Windows private committed bytes, working set; quiescent after explicit full GC; no working set trimming"
+    },
+    "iterationsPerProcess": 4000000,
+    "totalIterations": 32000000,
+    "maxGrowthBytes": {
+      "heapBytes": 1152,
+      "workingSetBytes": 1712128,
+      "privateBytes": 1114112
+    },
+    "jdkAndModeSeconds": {
+      "temurin-17.0.20.1/plain": 4.5,
+      "temurin-17.0.20.1/vm": 9.3,
+      "temurin-17.0.20.1/native": 25.3,
+      "temurin-17.0.20.1/vm-native": 166.1,
+      "temurin-1.8.0_504/plain": 4.1,
+      "temurin-1.8.0_504/vm": 10.6,
+      "temurin-1.8.0_504/native": 179.5,
+      "temurin-1.8.0_504/vm-native": 482.5
+    },
+    "interpretation": "bounded-growth evidence at quiescent checkpoints, not a proof of leak freedom; both metrics include Java, JIT and OS cost, and no working set trimming API was called"
+  },
+  "benchmark": "not-remeasured",
+  "protection": "not-evaluated",
+  "performanceTargets": "not-passed",
+  "lastReleaseGood": null,
+  "promotion": "not-ready",
+  "nextPhase": "P2 branch codex/native-optimize-project-p2 is to be opened from this closeout commit; ADR-005 and ADR-006 are drafted and land as pure-documentation commits on that branch, not in this one",
+  "tag": {
+    "name": "native-opt/p1-function-verified-2026-10-18",
+    "object": "1795774e849b89ca51bcad1d2c8e967d86d0f5fe",
+    "target": "c2bd8313fe40c0ff34c4ca940f703d428450eec6",
+    "type": "tag",
+    "note": "annotated tag on the verified build source, not on this documentation commit; it does not overwrite native-opt/p1-function-verified-2026-10-15"
+  },
+  "artifactArchive": ".evidence/native-optimize/p1-closeout-20261017",
+  "gradleCheck": {
+    "command": "Invoke-FacetGradle :facet-native:check --no-daemon --console=plain",
+    "result": "BUILD SUCCESSFUL in 14m 31s, exit 0",
+    "log": ".evidence\\native-optimize\\p1-closeout-20261017\\logs\\a5-check.log",
+    "contracts": 75,
+    "harnessTests": 10,
+    "harnessNote": "unittest 'Ran 10 tests ... OK'. The baseline-invalid, CONVERT-FAILED and 'replay fault' lines in the log are the deliberate negative controls those tests inject, not failures of this closeout.",
+    "reportContractCases": 23,
+    "verifyDifferential": "25 fixtures x vm,native only; totals: match=25",
+    "alsoRan": [
+      "verifyRuntimeSelection",
+      "verifyNameCapacity",
+      "verifyNativeLoaderContext",
+      "verifyOutputTransaction",
+      "verifyReportContracts"
+    ],
+    "doesNotProve": "41 fixtures, the vm-native mode, JDK 8 replay, product conversion or retention; those come from the separate runs recorded here"
+  },
+  "archive": {
+    "manifest": ".evidence\\native-optimize\\p1-closeout-20261017\\MANIFEST.json",
+    "manifestSha256": "467430dbcb01d03710648238aba70c83d758b31c3779d4e3e070eac9e8999868",
+    "schema": "native-optimize-differential/2",
+    "textFiles": 1010,
+    "textBytes": 704643,
+    "headAtArchiveTime": "c2bd8313fe40c0ff34c4ca940f703d428450eec6",
+    "branchAtArchiveTime": "codex/native-optimize-project",
+    "hashVerification": "sha256sum -c passed for both the copied tree and the live tree",
+    "binarySnapshot": {
+      "path": ".evidence\\native-optimize\\p1-closeout-20261017\\binaries\\BINARIES.json",
+      "sha256": "5f27b066fd690a9e91a7483fcd0981be819f96ed45d45c688643362331263467",
+      "fileCount": 532,
+      "bytes": 31819638,
+      "contents": "inputs/ reproducibility anchor plus every converted jar and native DLL from both the JDK 17 matrix and the JDK 8 replay; each digest was re-read from the copy and compared to its source",
+      "reason": "archive-differential-evidence.py copies text only, and differential/build is a build directory a clean can wipe"
+    },
+    "nativeDllCount": 60
+  },
+  "sourceTimeline": {
+    "note": "sourceClean refers to the two independent capture points below, not to an assertion that the tree was empty for the whole run",
+    "toolBuildProvenance": {
+      "capturedAt": "A5 gradle build",
+      "sourceHead": "c2bd8313fe40c0ff34c4ca940f703d428450eec6",
+      "dirtyStatus": ""
+    },
+    "runSourceSnapshot": {
+      "capturedAt": "2026-10-17T16:48:57Z",
+      "capturedAtRunStartLocal": "2026-10-18 00:08:54 +0800",
+      "head": "c2bd8313fe40c0ff34c4ca940f703d428450eec6",
+      "status": ""
+    },
+    "workingTreeDuringRun": "two documentation-only ADR files (ADR-005, ADR-006) were written at 00:12 and 00:16, after the run's source snapshot; they are untracked, are not part of the tool build, and were committed later on the P2 branch"
+  },
+  "timestampAuthority": "generatedUtc and javaVersion inside each report are authoritative; the p1-closeout-20261017 directory name is a campaign label and the matrix completed on 2026-10-18 UTC+8 local time",
+  "supersedes": {
+    "path": "docs\\Native-Optimize-Project\\CLOSEOUT-INDEX-2026-10-15.json",
+    "sha256": "5cc2bd530e107997ebb20b7896db423fa3c5cd594220ac5a35dc213978328fee",
+    "note": "that index records p1=completed on a 32-fixture corpus built from a dirty tree; it is a frozen historical record and is not rewritten"
+  },
+  "supersededArtifacts": {
+    "preliminary-manual-jdk8-check-superseded/": {
+      "files": {
+        "native.j8.txt": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82",
+        "plain.j8.txt": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82",
+        "vm-native.j8.txt": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82",
+        "vm.j8.txt": "fdb365ae5a69ebde0baea6e5853538f7616fc429b49feadf0174d2cdbb502a82"
+      },
+      "corroboratesCrossModeOracle": true,
+      "note": "a manual JDK 8 run of the four error-observation jars, done by hand before jdk8-cross-mode-oracle.py existed. It is not evidence: it has no report.json, no hash-verified artifacts and no completion-contract check. Its four normalized outputs nonetheless hash identically to the scripted cross-mode run's, so the scripted result is corroborated by an earlier independent manual run. Kept so the superseded raw output is still readable, and hashed so it cannot be swapped."
+    }
+  },
+  "limitations": [
+    "last-release-good is not established; no release acceptance was performed.",
+    "No promotion candidate exists; function-verified is not promotion-ready.",
+    "Performance is not remeasured; no allocation or latency improvement is claimed.",
+    "P7 protection strength is not evaluated; product conversion records protection as not-evaluated.",
+    "Cross-machine reproducibility is not demonstrated; all runs are windows-x64 single host.",
+    "Tool jar bytes are not reproducible: writeBuildProvenance sets outputs.upToDateWhen { false }, so the frozen copy plus --tool-jar is the only identity anchor.",
+    "The gradle :facet-native:check that built this tool covers 25 fixtures x vm,native only; it is not the 41 x 3 denominator recorded here.",
+    "replay-differential.py on JDK 8 exits 1, not 0: one fixture's strict byte oracle is JDK-version sensitive. The raw failed run is preserved unmodified and the difference is resolved by an independent JDK 8 cross-mode oracle, not by normalization or by rerunning on a different JDK.",
+    "The launch smoke ran the plan's five-mode fresh launch only; --scenarios (integrated world, rotation, controlled Discord branch, framebuffer export) was not run, so the 2026-10-15 closeout's scenario and screenshot coverage is not reproduced here.",
+    "Retention is bounded-growth evidence at quiescent checkpoints over a fixed finite run; it is not a proof of leak freedom.",
+    "Dated historical index and receipt JSON files keep their original archive paths; PROGRESS.md records the correspondence rule to the in-project .evidence/ tree."
+  ],
+  "evidence": {
+    "differential\\build\\p1-full-3mode-20261018-153693d9\\report.json": "d94aeea0faef70aaf08be8402db21eb2c5a8c88f778573e2bcdb282f73830c80",
+    "differential\\build\\p1-full-3mode-20261018-153693d9-replay8\\report.json": "c71c2c3ed94a81bdd222b6abc9d19fd09654b181fd084c7143bbf68629803ac0",
+    ".evidence\\native-optimize\\p1-base-tool-153693d9\\facet-native.jar": "153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\product-153693d9\\report.json": "6d4b5a9099bba466d8432819a7d9266b5bafaf91fe157e910738e9b6c17c1228",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\smoke-launch-153693d9\\report.json": "d1f3ba58ede92c8f92af9d13e4f350b000d11f5e620a5263ff26819c4e16f814",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\retention-153693d9\\report.json": "689d7f2d3e5d8451cab8c0c4cdb924b4e6871f453ced147b332aa2d8217eeffe",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\jdk8-cross-mode-oracle-error-observation\\report.json": "3dadf39617e1b4cc2d9f826ba268f0f3f71d617483b4ceddd82d37044f7bef9d",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\MANIFEST.json": "467430dbcb01d03710648238aba70c83d758b31c3779d4e3e070eac9e8999868",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\binaries\\BINARIES.json": "5f27b066fd690a9e91a7483fcd0981be819f96ed45d45c688643362331263467",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\oracles\\ORACLES.json": "fa5dd1926daa096569fe96802f9b63eacc4d89a8f3e8829b959284155059bb8d",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\logs\\a5-check.log": "dda38b1488f377637a952ad8888cbdadf9c54a97f0a26cda7807362cdd78b8d7",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\logs\\a6-matrix.log": "7a9f8b194bd2f21647ed8424ddf6fce04a0d2aef3c5e8d2a98d4cb2c01ae7a5a",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\logs\\a6-replay8.log": "e0829d5157b7db3194d7a8147ecbce70cebfc69746bff60a4c70c5d7511ccf8c",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\logs\\a6-product.log": "f44da1beaabbb58e5e4478f738a0299c67ff8f28ac0d0f1745480e8f71cab0d7",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\logs\\a6-smoke-launch.log": "60ae552f40ce1f23409ef80172cf06a17dee7cde390f2405b7bc4015a35be573",
+    ".evidence\\native-optimize\\p1-closeout-20261017\\logs\\a6-retention.log": "bb69c9a98f1307345363bbb803985ccc0556430aa6778305fb6ab578f1b14a3c"
+  }
+}

@@ -1,6 +1,6 @@
 # P2 開發計畫：Frame 重用與型別化橋接
 
-日期：2026-10-17。狀態：planned。本檔供後續工作模型直接拆分實作，補充 [03 Java VM runtime](03-Java-VM-Runtime.md) 與 [08 roadmap](08-Roadmap-and-Tasks.md) 的 P2。本文新增的類別、API、CLI、report 欄位與 task 名稱均是待實作設計，不能當成目前已存在的能力。
+日期：2026-10-17。狀態：ready，入口條件於 2026-10-18 成立。本檔供後續工作模型直接拆分實作，補充 [03 Java VM runtime](03-Java-VM-Runtime.md) 與 [08 roadmap](08-Roadmap-and-Tasks.md) 的 P2。本文新增的類別、API、CLI、report 欄位與 task 名稱均是待實作設計，不能當成目前已存在的能力。
 
 ## 1. 目標、範圍與開工條件
 
@@ -8,17 +8,17 @@ P2 要消除 Java VM 呼叫邊界的重複配置與 primitive 裝箱，保住 P1
 
 P2 不實作原生 register ISA、不導入 SSA／全套 IR、不重做 P7 加密封裝，也不承諾所有方法立刻達到 15／25 ns。`vm-native` 仍是部分 Java VM runtime 再 Native 化的既有路徑，不能改名成新的原生 VM。
 
-本計畫可先完成設計與契約討論。修改 P2 產品程式、測試框架或建置前，必須完成以下入口檢查。
+本計畫可先完成設計與契約討論。修改 P2 產品程式、測試框架或建置前，必須完成以下入口檢查。第 1～3 項於 2026-10-18 成立，逐項證據在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)；第 4～5 項在緊接本 commit 的 P2 分支上完成，本 commit 時點尚未完成。
 
-1. 先讀 [P0／P1 歸檔](P0-P1-REVIEW-ARCHIVE.md)、[目前進度](PROGRESS.md)、PROGRESS 與 [Git 規範](01-Git-and-Delivery.md)。目前 P1 partial，不能把 A1～A4 的限定通過當成整階段完成。
-2. A1～A4 修復及正式測試已提交於 `07f6b21`，但該 commit 混入建置產物與 agent 中介檔且 body 空白，不符合分組提交要求。仍需從乾淨來源重建工具，補 P1 目前來源的完整三模式、雙 JDK 與受影響產品／生命週期證據；逐條完成收尾判準。記錄實際 `p1BaseSource`、`p1BaseToolSha256`、完整 fixture／selection／policy 與 evidence manifest。受審工具 `2c59c9ac` 建於 dirty tree（其 report.json 記 `source.head` 為 `16c76a2`），不得當成乾淨來源身分。
-3. P1 的指定語意、能力／政策及證據契約通過後才開始相依 P2 實作。效能或 P7 防護尚未達標可維持 experimental，不能阻止功能已合格的 P2 研發，也不能藉此宣稱 release 合格。
-4. 在乾淨、驗證過的 P1 commit 上，先建立獨立分支 `codex/native-optimize-project-p2`。若同名分支存在，核對 base 與擁有者後沿用，或使用有意義的後綴；禁止 `switch -C`、強制覆蓋或混入目前 WIP。這次撰寫文件不會自動建立分支或啟動實作。
-5. 在 P2 第一個實作 commit 前建立 `adr/ADR-005-frame-arena-and-bridge-lifecycle.md`，固定本檔提出的 arena 保留上限、ThreadLocal 策略、ABI／能力範圍與驗收分母。數值若需調整，先以 prototype 測量並記錄理由，不在看到失敗後回改門檻。
+1. 先讀 [P0／P1 歸檔](P0-P1-REVIEW-ARCHIVE.md)、[目前進度](PROGRESS.md)、PROGRESS 與 [Git 規範](01-Git-and-Delivery.md)。**已成立**：P1 為 function-verified，不再是 partial；A1～A4 的限定通過沒有被當成整階段完成，整階段另以 41 fixture × 3 模式矩陣驗收。
+2. **已成立**：從乾淨來源重建工具。`p1BaseSource` = `c2bd8313fe40c0ff34c4ca940f703d428450eec6`，`p1BaseToolSha256` = `153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b`，jar 內 provenance 的 `dirtyStatus` 為空字串。完整三模式 41 fixture（123 列：95 execution match、14 expected reject、14 not selected、0 incomplete selection）、JDK 8 重播、產品轉換、ProtectedLaunch 啟動 smoke 與 retention 均已補齊，evidence manifest 在 `.evidence/native-optimize/p1-closeout-20261017/`。`07f6b21` 的分組提交偏差以 `a6f0cac`／`df597d1`／`c2bd831` 前進修正，未改寫已推送歷史。受審工具 `2c59c9ac` 建於 dirty tree（其 report.json 記 `source.head` 為 `16c76a2`），已被取代，只作歷史記錄。
+3. P1 的指定語意、能力／政策及證據契約通過後才開始相依 P2 實作。效能或 P7 防護尚未達標可維持 experimental，不能阻止功能已合格的 P2 研發，也不能藉此宣稱 release 合格。**目前狀態**：語意與政策已合格；效能未重測、P7 防護未評估，兩者都不是 P2 開工的阻礙，但 P2 不得宣稱 release 合格。
+4. 在乾淨、驗證過的 P1 commit 上，先建立獨立分支 `codex/native-optimize-project-p2`。**本 commit 時點尚未完成**：分支由本次收尾 commit 開出，此刻還不存在。tag `native-opt/p1-function-verified-2026-10-18` 打在 `c2bd831`，因為那是實際被驗證的建置來源；分支 base 是收尾 commit，兩者不必同點。若同名分支已存在，核對 base 與擁有者後沿用，或使用有意義的後綴；禁止 `switch -C`、強制覆蓋或混入目前 WIP。
+5. 在 P2 第一個實作 commit 前建立 `adr/ADR-005-frame-arena-and-bridge-lifecycle.md`，固定本檔提出的 arena 保留上限、ThreadLocal 策略、ABI／能力範圍與驗收分母。**本 commit 時點尚未提交**：ADR-005 已撰寫，以純文件 commit 提交於 P2 分支；`adr/ADR-006-asm-tree-stub-generation.md` 另立，固定 stub 改以 ASM tree 產生，它與 arena 的風險獨立，所以分開成檔以便單獨 revert。數值若需調整，先以 prototype 測量並記錄理由，不在看到失敗後回改門檻。
 
 ## 2. 已核對的目前程式碼
 
-設計依據為 `07f6b21`，A1～A4 修復已包含在內；正式實作前重新確認差異。以下是現有行為，不把早期設計文字當作現在的缺陷。
+設計依據為 `07f6b21`，A1～A4 修復已包含在內。2026-10-18 於 `c2bd831` 重新確認：`git diff --name-status 07f6b21 c2bd831` 的非刪除項只有 `.gitignore` 與五份文件，`facet-native/src`、`benchmark/src`、`scripts`、`differential` 零變更，所以下表的現有行為仍然成立。以下是現有行為，不把早期設計文字當作現在的缺陷。
 
 | 位置 | 現有行為 | P2 修改責任 |
 | --- | --- | --- |
