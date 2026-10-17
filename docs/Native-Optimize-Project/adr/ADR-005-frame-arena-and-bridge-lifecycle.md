@@ -1,0 +1,156 @@
+# ADR-005：FrameArena 與 bridge 生命週期
+
+> 本 ADR 固定 P2 的設計契約。目前進度、工具身分及仍需處理的工作以 [PROGRESS](../PROGRESS.md) 為準；設計脈絡與雷點清單見 [P2 開發計畫](../P2-DEVELOPMENT-PLAN.md) §3～§9、§11。stub 位元組的產生方式另由 [ADR-006](ADR-006-asm-tree-stub-generation.md) 固定，兩者可獨立 revert。
+
+日期：2026-10-18。狀態：採用，尚未實作。本 ADR 在 P2 第一個實作 commit 之前固定契約，實作不得先於它。
+
+基準來源為 `c2bd8313fe40c0ff34c4ca940f703d428450eec6`，工具 SHA-256 `153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b`，jar 內 `build-provenance.json` 的 `dirtyStatus` 為空字串。P2 的每個功能宣告都要能追回這組身分或更新的一組。
+
+## 1. 要解決的問題
+
+`Frame` 目前每次 invocation 都由 stub 直接 `new`（`VmRewriter.replaceWithStub`），兩個 payload 陣列 `long[] w` 與 `Object[] r` 隨之配置。`VM` 的 INVOKE dispatch 每次再配置一個 `Object[] args`，並對每個 primitive 參數裝箱，最後經 `asSpreader` handle 呼叫 `mh.invoke(args)`。field get／put 全部經 `Object` 進出。
+
+這三處配置與裝箱是純 overhead：它們不承載任何保護語意，卻落在最熱的路徑上。P2 要消除它們，但不能因此犧牲 P1 已驗的語意等價，也不能讓 Frame 變成跨呼叫、跨執行緒的共享狀態。
+
+## 2. 決策
+
+### 2.1 命名與 API
+
+runtime 新增 `net.allenpixel.vmrt.FrameArena`，並提供無狀態 facade `net.allenpixel.vmrt.Frames` 作為 stub 的靜態入口。facade 的存在理由是 stub 的 bytecode 只需要兩個固定 descriptor 的靜態呼叫，不需要在 stub 內取得 arena 實例。
+
+```java
+// Frames：stub 的唯一入口，皆為 static
+static Frame acquire(int wordCount, int referenceCount, int clearPolicy);
+static void  release(Frame frame);
+```
+
+`FrameArena` 上的對應方法簽章相同。`clearPolicy` 是 int 位元旗標，編碼見 §2.5。
+
+v1 不配置每次 invocation 的 Lease 物件。Frame 本身攜帶 `active`、`owner`、`depth`、`generation` 四個欄位，避免為了追蹤租借而再引入一次配置。
+
+兩個類別都必須注入 payload loader，並以 `--release 8` 編譯成 major 52。不得引用 `privateLookupIn`、`VarHandle`、record、sealed class 等 Java 8 沒有的 API。`VmRewriter.runtimeClasses()` 的必要資源清單要同步加入這兩個 class，缺檔必須在轉換期失敗而不是執行期 `NoSuchMethodError`。
+
+### 2.2 shape 的來源與驗證
+
+`acquire` 的 `wordCount`／`referenceCount` 必須來自已驗證的 program metadata，涵蓋 paramMap、excReg、正常與 handler 路徑的 register，以及 typed adapter 的 input／destination register。禁止從原方法的 `maxLocals` 推導 VM register 數，兩者不是同一個座標系。
+
+轉換期要驗證每個 index 屬於正確的 w／r 家族、非負、且容量計算的乘加不溢位。損壞的 shape 或 site metadata 必須在執行前拒絕，不得讓它退化成 `ArrayIndexOutOfBoundsException` 或配置一個巨型陣列。
+
+### 2.3 保留預算
+
+arena 依 depth 保留 Frame。cache key 只包含 register 容量與 clear policy，不包含方法 Class、Pool 或 Lookup。
+
+| 預算 | 值 | 超出時的行為 |
+| --- | --- | --- |
+| 每執行緒 cached depth | 16 | 使用獨立 spill Frame，返回後不保留 |
+| 單一 cached slot payload | 64 KiB | 使用一次性 Frame，不擠掉小型熱點 cache |
+| 每執行緒 cached payload 合計 | 1 MiB | 以固定 LIFO 與容量規則退還 idle slot |
+
+payload 以 `8L * wordCapacity + 8L * referenceCapacity` 保守計帳，所有運算先用 long 檢查再決定是否溢位。這個數字不是精確的 live heap 上限；實作要另外回報實測的 JVM layout、陣列與物件 overhead，兩者不得互相冒充。
+
+Frame 的 `w` 與 `r` 保留 `final`。容量不足時配置一個替代 Frame，成功之後才替換該 idle depth 的 cache slot。不得為了省一次配置而搬動仍在使用中的外層 Frame。
+
+**cache depth 上限不是執行支援上限。** 第 17 層以上的合法遞迴繼續走 spill Frame 並正常執行，直到 JVM 本身或明列的資源政策限制為止。不得在 depth 16 的邊界改拋任何新例外。
+
+### 2.4 acquire 與 release 的順序
+
+`acquire` 的順序固定為：檢查輸入與乘加溢位 → 選取容量與保留策略 → 完成所有必要配置 → 重設 state → 最後才提交 active stack 與 depth。
+
+任一配置失敗都不得留下半個 lease。以 OOME 注入測試每個配置點（arena 本身、Frame、`w`、`r`、active stack 成長），注入關閉後的下一個呼叫要恢復正常，且既有外層 invocation 仍能完整 unwind。
+
+`release` 的正常路徑不得配置記憶體、不得解析類別、不得呼叫使用者程式、不得執行 integrity work。它只做 §2.5 的清除與 LIFO 退還。
+
+重複 release、跨執行緒 release、非 LIFO release 都是明確的 runtime 契約違反，必須可觀察地失敗，不得靜默吞掉。
+
+### 2.5 重設與清除政策
+
+v1 保守保留 fresh Frame 的初值語意。`release` 清除：
+
+- `r` 的使用高水位範圍，以及 `ret`、`mons`／`monCount`、scratch 與 exception references。
+- `w` 的使用範圍與 `retW` 清零。
+
+高水位必須覆蓋曾經寫入過的最大 shape，不只清目前這個較小方法的範圍。交替大小 shape 是這項的專用反例：小 shape 接在大 shape 之後時，只在 handler 路徑寫入的 reference 也要被清掉。
+
+v1 直接按已驗證的 shape 與高水位清理，不為每次 register 寫入加上 dirty-tracking barrier。單一 cached Frame 的容量受 §2.3 限制，因此不會每次清一個無上界的巨型陣列。只有在資料流驗證同時涵蓋正常與 handler 路徑之後，才可另案省略非敏感 primitive 的清零；P2 不假設未初始化的 register 永遠不會被讀。
+
+`clearPolicy` 的位元旗標編碼、以及每種 policy 對應的清除範圍，要寫進 runtime ABI（§2.7），因為它決定產物與 runtime 是否可互換。
+
+明確的 monitor opcode 仍然拒絕。`release` 不接手模擬鎖，也不能拿清空 `mons` 取代解鎖。任何 monitor cleanup 的既有契約由原路徑完成之後才歸還 Frame。
+
+### 2.6 ThreadLocal 與 loader 卸載
+
+使用 `ThreadLocal<WeakReference<FrameArena>>`。ThreadLocal 的 value 必須真的是 JDK 的 `java.lang.ref.WeakReference`，不得再包一層由 payload loader 定義的 holder class；否則即使 reference 指向 arena 是弱的，holder 的 Class 仍會留住整個 loader。
+
+acquire 取得 arena 之後，由 active Frame 與 stub 的 JVM local 強持有到 release 為止，GC 不得回收仍存活的 lease。arena 若記錄 owner thread，只用不會延長該 thread 生命週期的身分檢查，且不儲存 caller、Pool 或 Lookup。
+
+depth 歸零時所有參照資料清乾淨，arena 只透過弱快取保留。停用 arena 時呼叫 `ThreadLocal.remove()` 清除 entry，不留空殼。
+
+這個方案容許 GC 回收 idle arena，因此「暖機後零額外配置」只對仍存活的 arena、穩定 shape 與指定量測區間成立。GC 後的重建成本必須另列 cold cost 並同時回報，不得只挑沒有 GC 的區間量測。
+
+不得一面要求 child loader 可卸載，一面用長命 thread 的強 ThreadLocal value 永久保留 child-defined 的 Frame。若要更強的保留能力，另用已證明可卸載的 parent runtime 或 JDK-only buffer 設計，並另立 ADR。
+
+### 2.7 Runtime ABI 與 feature mask
+
+P2 新增結構化的 runtime ABI 與 feature mask，至少綁定：Frame layout、Pool 介面、typed opcode 與 operand layout、adapter descriptor、arena clear policy、生成器版本。
+
+版本存在於產物 manifest 與 pool metadata，stub 在取得 context 或呼叫 run 之前可驗證。每個新 program 執行前核對。以下情況必須明確拒絕，不得降級執行：
+
+- 未知的 ABI major。
+- 缺少必要 feature。
+- 同名但來自不同 loader 的 `Frame`。
+- 混用舊 Pool 與新 VM。
+
+相同 seed 不表示不同 ABI 可以混用。若宣稱新 runtime 可承接舊 Pool，必須有明確的 adapter 與測試；不得拿 `NoSuchMethodError` 當相容性策略。
+
+### 2.8 adapter 與 bridge 生命週期
+
+typed site 的 adapter descriptor 固定為 `(L<renamed-Frame>;)V`，`renamed-Frame` 是 Renamer 實際輸出的內部名。VM 取得精確相同 MethodType 的 handle，以 `invokeExact(frame)` 執行。
+
+Frame 不得靜態視為 `Object`，void 不得寫成 `Object` 回傳。不使用 `asSpreader`、`invokeWithArguments`，不配置新的 `Object[]`。descriptor 錯配必須在測試中失敗，不得改成 `invoke` 掩蓋。
+
+一般 class caller 的 adapter 為 `private static synthetic`。介面 caller 沿用既有合格 interface helper 的 `PUBLIC | STATIC | SYNTHETIC` 形狀，保留正確的 InterfaceMethodref 並使用原 caller 的 Lookup；新增 public synthetic member 的可見性要列入 profile 與 receipt，指定政策不允許時該 typed 子能力拒絕或明列沿用合格 legacy，不得搬到另一個 helper class 假裝 caller 身分相同。
+
+adapter 的所有參數與結果都在該次 Frame 內，不得存放共享 entry 的 scratch 或 args。cache 以每 Pool identity 與 codeId 的 ProgramState 持有 immutable BridgeSpec；v1 可用 `AtomicReferenceArray` 發佈完整的 AdapterEntry。
+
+第一次 miss 可在鎖外建立候選 metadata 與 handle，再以 CAS 發佈。重複解析只允許不執行使用者副作用的工作。執行 adapter、target clinit、callback 或任何 Java invocation 時不得持有 Context 或全域 cache 鎖。失敗不得發佈半成品；v1 只快取成功的 adapter，不快取 target 每次拋出的 Throwable。
+
+新的 cache 不使用全域 `Map<String, Class>` 或 `Map<String, MethodHandle>`，也不以 WeakHashMap 的弱鍵當免責，因為 value → Lookup／Class／Pool → key 的回路仍可能留住 loader。
+
+### 2.9 integrity tick
+
+若隨 Context 重構 integrity tick，先在實作前固定：每 program 首用檢查一次，之後的 entry 間隔、併發計數方式與實測成本。第一版可用 per-program `AtomicLong`，先量 contention。
+
+不得刪掉既有的 streamSum 檢查，不得以 no-check mode 當正式加速結果，也不得以非同步的資料競態換取較快的數字。這只保留並明確化既有檢查，不宣稱解決任意執行中 patch；完整格式與時間窗仍屬 P7。
+
+## 3. 驗收分母
+
+功能驗收沿用 P1 已建立的完整分母，不得縮小：
+
+- 41 個 fixture 的 differential corpus。
+- 三個模式：`vm`、`native`、`vm-native`。
+- 兩個 JDK：17 與 8（JDK 8 以 `replay-differential.py` 從凍結 manifest 重播）。
+- 逐模式分列 executionMatch、expectedReject、notSelected、infrastructureFailure。
+
+P2 另加自己的分母，三者不得互相替代：
+
+- method strict selection coverage。
+- site typed coverage（requested／typed／legacy／refused，逐 site 記 reason）。
+- policy backend coverage。
+
+§2.3 的三個預算值是待 prototype 確認的保留預算。要調整必須先以 prototype 量測並記錄理由，不得在看到失敗之後回改門檻。
+
+## 4. 回滾
+
+frame、invoke、field 三個模式可獨立停用，這是止損的最小單位。操作回滾使用成套的工具、JAR／DLL、ABI、policy 與 manifest，不能只換 `VM.class` 或 `Frame.class`。
+
+程式碼依相依順序 revert：先停用新模式並還原生成器與 runtime 的成套 API，再處理 typed field／invoke、site schema、stub、arena；具體順序以實際 commit DAG 為準。測試與失敗案例保留。
+
+release policy 不允許的 fallback 必須拒絕，不得用裸 Java 方法應急冒充原保護。
+
+## 5. 本 ADR 不涵蓋
+
+- stub 位元組的產生方式與 StackMapTable：見 [ADR-006](ADR-006-asm-tree-stub-generation.md)。
+- 效能門檻與啟用判準：屬 P2-T9，需同批 8 組配對量測與正式統計。
+- P7 的實際防護強度：未執行攻測，`passed` 只表示這套固定測試未突破門檻。
+- caller-sensitive API 的支援擴充：v1 保留現行的 CALLER_SENSITIVE 拒絕，擴充須另立 ADR 並附雙 loader／Lookup corpus。
+- `last-release-good` 與 promotion：未建立。功能合格不等於 release 合格。
