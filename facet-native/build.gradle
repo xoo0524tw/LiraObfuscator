@@ -102,6 +102,18 @@ tasks.register('verifyRuntimeInjection', JavaExec) {
     mainClass = 'net.allenpixel.vmtool.RuntimeInjectionCheck'
 }
 tasks.named('check') { dependsOn 'verifyRuntimeInjection' }
+tasks.register('verifyCodeRemapper', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmtool.CodeRemapperCheck'
+}
+tasks.named('check') { dependsOn 'verifyCodeRemapper' }
+tasks.register('verifyStubEmitter', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmtool.StubEmitterCheck'
+}
+tasks.named('check') { dependsOn 'verifyStubEmitter' }
 tasks.register('verifyDifferential', Exec) {
     dependsOn jar
     workingDir rootProject.projectDir
