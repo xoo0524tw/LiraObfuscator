@@ -4,14 +4,14 @@
 
 ## 當前狀態
 
-**P0 基線交付保留；P1 function-verified；P2 ready。** P1 以乾淨來源的凍結工具身分完成 41 fixture × 3 模式矩陣、JDK 8 重播、產品轉換、啟動 smoke 與 retention，逐項分母與限制記在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)。function-verified 不等於 promotion-ready。
+**P0 基線交付保留；P1 function-verified；P2 in progress（契約已定，實作未開始）。** P1 以乾淨來源的凍結工具身分完成 41 fixture × 3 模式矩陣、JDK 8 重播、產品轉換、啟動 smoke 與 retention，逐項分母與限制記在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)。function-verified 不等於 promotion-ready。
 
-- 分支：`codex/native-optimize-project`。
+- 分支：P1 收尾在 `codex/native-optimize-project`（tip `0f77e81`），P2 在自它開出的 `codex/native-optimize-project-p2`。origin 上只有前者，且停在 `07f6b21`；`a6f0cac` 起的四個 commit 與整個 P2 分支都還沒推送。
 - `p1BaseSource` = `c2bd8313fe40c0ff34c4ca940f703d428450eec6`，`p1BaseToolSha256` = `153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b`，凍結副本在 `.evidence/native-optimize/p1-base-tool-153693d9/facet-native.jar`。jar 內 `nativetool/build-provenance.json` 的 `dirtyStatus` 為空字串、`sourceHead` 等於 `c2bd831`。所有後續 run 一律以 `--tool-jar` 指向該凍結副本，因為 `writeBuildProvenance` 設 `outputs.upToDateWhen { false }`，jar 位元組不可重現。
 - `07f6b21` 的 commit 訊息寫「P1 done」，但同一 commit 提交的 `PROGRESS.md` 把 P1 標為 partial 並列出四項未交付，兩者矛盾。以本次的 tag `native-opt/p1-function-verified-2026-10-18` 與本檔為權威記錄，不假裝 `07f6b21` 的訊息正確；已推送的歷史不改寫。
 - 該 commit 另混入 79 個建置產物、agent 中介檔與 11 份 review／closeout 文件刪除，且 body 空白，不符合 [Git 規範](01-Git-and-Delivery.md) 的分組提交要求；已用 `a6f0cac`（untrack `bin/`）、`df597d1`（untrack agent 中介檔）、`c2bd831`（證據身分與文件更正）前進修正。
 - 舊受審工具 SHA-256 `2c59c9acf12ccf18d4ea0ff5dc013d16b5050463bcf754c9c1a90e94aa2cde21` 建於 dirty tree（report.json 記 `source.head` 為 `16c76a2`、`source.status` 列出 10 個修改檔），且只涵蓋 3 個 fixture × 3 模式。該身分已被 `153693d9` 取代，只作歷史記錄保留。
-- P2：[詳細開發計畫](P2-DEVELOPMENT-PLAN.md) §1 的入口條件中，第 1～3 項（P1 語意與政策合格、乾淨來源工具身分、完整三模式與雙 JDK 證據）已成立；第 4～5 項接在本 commit 之後完成。獨立分支 `codex/native-optimize-project-p2` 由本 commit 開出，本 commit 時點尚未存在。`adr/ADR-005-frame-arena-and-bridge-lifecycle.md`（arena／bridge 生命週期契約）與 `adr/ADR-006-asm-tree-stub-generation.md`（stub 改用 ASM tree 產生）已撰寫，將在該分支以純文件 commit 提交，所以這裡只列路徑不作連結。P2 實作尚未開始。
+- P2：[詳細開發計畫](P2-DEVELOPMENT-PLAN.md) §1 的五項入口條件全部成立。獨立分支 `codex/native-optimize-project-p2` 自收尾 commit `0f77e81` 開出，[ADR-005](adr/ADR-005-frame-arena-and-bridge-lifecycle.md) 固定 arena／bridge 生命週期契約（`e00c595`），[ADR-006](adr/ADR-006-asm-tree-stub-generation.md) 固定 stub 改用 ASM tree 產生（`a600f20`）。兩者分開提交，可各自獨立 revert。實作尚未開始，下一步是 T0 基線量測與 T1 邊界 corpus。
 - last-release-good／promotion 候選：未建立。功能、效能、防護與 promotion 分開判定。
 
 ## 最新已驗證範圍
@@ -57,7 +57,7 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 | --- | --- | --- |
 | P0 分支與基線 | completed | 保留既有基線、matching inputs 及可還原證據 |
 | P1 語意／policy | function-verified | 保留 tag `native-opt/p1-function-verified-2026-10-18` 與收尾 index；release acceptance、效能與防護各自另驗 |
-| P2 Frame／bridge | ready | 由本 commit 開出分支 `codex/native-optimize-project-p2`，提交 ADR-005／ADR-006，接著 T0 基線量測與 T1 邊界 corpus |
+| P2 Frame／bridge | in progress | 分支 `codex/native-optimize-project-p2` 已開出，ADR-005／ADR-006 已提交並固定契約；接著 T0 基線量測與 T1 邊界 corpus，實作未開始 |
 | P3 IR | planned | P2 之後的模型／前端／驗證與 adapter |
 | P4 IR 最佳化 | planned | passes／配置與消融，功能與效能分開 |
 | P5 原生 ISA | planned | 已驗證 IR 子集、ABI 與 primitive 垂直切片 |
@@ -82,6 +82,6 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 - 文件整理前快照：`.evidence/native-optimize/openarchive-return-20261017/docs-p2-planning-20261017/`；原始 review／暫停／收尾報告已從目前文件樹刪除，需要追溯時查該快照及 Git。
 - `AUDIT-P1-A1-A4-2026-10-17.md` 與 `FIX-A1-A4-RESULTS-2026-10-17.md` 僅存於封存，不在目前文件樹。
 - 日期化 JSON index／receipt 內記錄的 `D:/OpenArchive/LiraObfuscator/native-optimize/<dir>` 是搬回專案之前的位置，對應現在的 `.evidence/native-optimize/openarchive-return-20261017/<dir>`。那些 receipt 是固定身分的歷史記錄，含檔案 hash 與 binding，不改寫路徑字面。
-- [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[P2 開發計畫](P2-DEVELOPMENT-PLAN.md)、[Git 與 rollback 規範](01-Git-and-Delivery.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)。ADR-005 與 ADR-006 在 P2 分支提交後才進入文件樹。
+- [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[P2 開發計畫](P2-DEVELOPMENT-PLAN.md)、[Git 與 rollback 規範](01-Git-and-Delivery.md)、[arena／bridge ADR](adr/ADR-005-frame-arena-and-bridge-lifecycle.md)、[ASM tree stub ADR](adr/ADR-006-asm-tree-stub-generation.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)。
 
 保留的日期化 JSON index／receipt、inventory 與 ADR 是固定身分的歷史證據或設計決策，不作目前進度宣告。過期 review 的刪除不表示新的功能／效能驗收通過。P1 的 function-verified 只涵蓋本檔「最新已驗證範圍」列出的項目，`last-release-good`、promotion、效能與 P7 防護強度各自另驗。
