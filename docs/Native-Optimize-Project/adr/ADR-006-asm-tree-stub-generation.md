@@ -4,6 +4,8 @@
 
 日期：2026-10-18。狀態：採用，尚未實作。
 
+2026-10-18 修訂：§3 的完整分母由 41 fixture 改為 46，跟隨 [ADR-005](ADR-005-frame-arena-and-bridge-lifecycle.md) §3 與 P2-T1（`93cf463a3b68def284a3cde393e1a049527ddc76`）新增的 5 個 arena 邊界 fixture。分母成長，不是縮小。
+
 ## 1. 要解決的問題
 
 P2 的 stub 必須在每一條離開路徑上歸還 Frame，這需要 catch-all handler，因此 stub 不再是直線程式碼。而現有產生器的整個前提就是直線：`vmtool/Asm.java:8-9` 明寫「Everything emitted is branch-free, so no StackMapTable is ever needed」。
@@ -109,7 +111,7 @@ if (!(natives.contains(resolved) && isNative)
 - **CP 完整性**：remap 後的每個 index 都指向目標 pool 內語意相符的 entry；donor pool 的 entry 不得殘留在目標 pool。
 - **雙 JDK 驗證**：`-Xverify:all` 在 JDK 8 與 17 都通過。
 - **bytecode inspection**：handler 範圍、release 位置、結果 local 的 slot 數與型別逐項核對。
-- **完整分母**：[ADR-005](ADR-005-frame-arena-and-bridge-lifecycle.md) §3 的 41 fixture × 3 模式 × 雙 JDK，逐模式分列。
+- **完整分母**：[ADR-005](ADR-005-frame-arena-and-bridge-lifecycle.md) §3 的 46 fixture × 3 模式 × 雙 JDK，逐模式分列。
 - **receipt tamper 負例**：竄改 stub bytes 或 codeId 必須被 `ConversionReport` 抓到。
 
 remapper 的白名單與指令長度表要有獨立的單元測試，涵蓋每個支援的 opcode、`wide` 前綴、以及表外 opcode 的拒絕路徑。

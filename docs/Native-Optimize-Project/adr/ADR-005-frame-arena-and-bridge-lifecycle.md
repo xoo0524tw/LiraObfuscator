@@ -2,7 +2,11 @@
 
 > 本 ADR 固定 P2 的設計契約。目前進度、工具身分及仍需處理的工作以 [PROGRESS](../PROGRESS.md) 為準；設計脈絡與雷點清單見 [P2 開發計畫](../P2-DEVELOPMENT-PLAN.md) §3～§9、§11。stub 位元組的產生方式另由 [ADR-006](ADR-006-asm-tree-stub-generation.md) 固定，兩者可獨立 revert。
 
-日期：2026-10-18。狀態：採用，尚未實作。本 ADR 在 P2 第一個實作 commit 之前固定契約，實作不得先於它。
+日期：2026-10-18。狀態：採用，部分實作。本 ADR 在 P2 第一個實作 commit 之前固定契約，實作不得先於它。
+
+實作範圍以 `f69150257797aba2f12c321e1de1c2c23b06bc41`（P2-T2）為準：§2.1 的命名與 API、§2.3 的三個保留預算、§2.4 的 acquire／release 順序與契約違反拒絕、§2.5 的高水位清除、§2.6 的弱 ThreadLocal 與卸載均已實作。尚未實作的是 §2.2 的轉換期 shape 驗證、§2.7 的 runtime ABI 與 feature mask、§2.8 的 adapter 與 bridge 生命週期、§2.9 的 integrity tick，以及 §10 的 frame／invoke／field 模式旗標；arena 目前沒有任何生成路徑引用，實質 frame mode 仍是 `fresh`。§2.4 列出的五個 OOME 注入點以兩個覆蓋，理由記在該 commit body。
+
+2026-10-18 修訂：§3 的 fixture 分母由 41 改為 46，因為 P2-T1（`93cf463a3b68def284a3cde393e1a049527ddc76`）新增了 5 個 arena 邊界 fixture。這是分母成長，不是縮小；P1 以 41 個 fixture 驗收的歷史記錄不受影響，仍以 [P1 收尾 index](../P1-CLOSEOUT-INDEX-2026-10-18.json) 為準。
 
 基準來源為 `c2bd8313fe40c0ff34c4ca940f703d428450eec6`，工具 SHA-256 `153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b`，jar 內 `build-provenance.json` 的 `dirtyStatus` 為空字串。P2 的每個功能宣告都要能追回這組身分或更新的一組。
 
@@ -126,7 +130,7 @@ adapter 的所有參數與結果都在該次 Frame 內，不得存放共享 entr
 
 功能驗收沿用 P1 已建立的完整分母，不得縮小：
 
-- 41 個 fixture 的 differential corpus。
+- P1 建立的 41 個 fixture differential corpus。P2-T1 另加 5 個 arena 邊界 fixture，P2 的分母因此是 46 個，41 個是它的子集。
 - 三個模式：`vm`、`native`、`vm-native`。
 - 兩個 JDK：17 與 8（JDK 8 以 `replay-differential.py` 從凍結 manifest 重播）。
 - 逐模式分列 executionMatch、expectedReject、notSelected、infrastructureFailure。
