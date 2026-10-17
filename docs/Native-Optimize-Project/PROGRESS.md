@@ -4,14 +4,17 @@
 
 ## 當前狀態
 
-**P0 基線交付保留；P1 function-verified；P2 in progress（契約已定，實作未開始）。** P1 以乾淨來源的凍結工具身分完成 41 fixture × 3 模式矩陣、JDK 8 重播、產品轉換、啟動 smoke 與 retention，逐項分母與限制記在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)。function-verified 不等於 promotion-ready。
+**P0 基線交付保留；P1 function-verified；P2 in progress（T0／T1／T2 已交付並對新工具身分重驗，T3 進行中）。** P1 以乾淨來源的凍結工具身分完成 41 fixture × 3 模式矩陣、JDK 8 重播、產品轉換、啟動 smoke 與 retention，逐項分母與限制記在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)。function-verified 不等於 promotion-ready。
 
 - 分支：P1 收尾在 `codex/native-optimize-project`（tip `0f77e81`），P2 在自它開出的 `codex/native-optimize-project-p2`。origin 上只有前者，且停在 `07f6b21`；`a6f0cac` 起的四個 commit 與整個 P2 分支都還沒推送。
 - `p1BaseSource` = `c2bd8313fe40c0ff34c4ca940f703d428450eec6`，`p1BaseToolSha256` = `153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b`，凍結副本在 `.evidence/native-optimize/p1-base-tool-153693d9/facet-native.jar`。jar 內 `nativetool/build-provenance.json` 的 `dirtyStatus` 為空字串、`sourceHead` 等於 `c2bd831`。所有後續 run 一律以 `--tool-jar` 指向該凍結副本，因為 `writeBuildProvenance` 設 `outputs.upToDateWhen { false }`，jar 位元組不可重現。
 - `07f6b21` 的 commit 訊息寫「P1 done」，但同一 commit 提交的 `PROGRESS.md` 把 P1 標為 partial 並列出四項未交付，兩者矛盾。以本次的 tag `native-opt/p1-function-verified-2026-10-18` 與本檔為權威記錄，不假裝 `07f6b21` 的訊息正確；已推送的歷史不改寫。
 - 該 commit 另混入 79 個建置產物、agent 中介檔與 11 份 review／closeout 文件刪除，且 body 空白，不符合 [Git 規範](01-Git-and-Delivery.md) 的分組提交要求；已用 `a6f0cac`（untrack `bin/`）、`df597d1`（untrack agent 中介檔）、`c2bd831`（證據身分與文件更正）前進修正。
 - 舊受審工具 SHA-256 `2c59c9acf12ccf18d4ea0ff5dc013d16b5050463bcf754c9c1a90e94aa2cde21` 建於 dirty tree（report.json 記 `source.head` 為 `16c76a2`、`source.status` 列出 10 個修改檔），且只涵蓋 3 個 fixture × 3 模式。該身分已被 `153693d9` 取代，只作歷史記錄保留。
-- P2：[詳細開發計畫](P2-DEVELOPMENT-PLAN.md) §1 的五項入口條件全部成立。獨立分支 `codex/native-optimize-project-p2` 自收尾 commit `0f77e81` 開出，[ADR-005](adr/ADR-005-frame-arena-and-bridge-lifecycle.md) 固定 arena／bridge 生命週期契約（`e00c595`），[ADR-006](adr/ADR-006-asm-tree-stub-generation.md) 固定 stub 改用 ASM tree 產生（`a600f20`）。兩者分開提交，可各自獨立 revert。實作尚未開始，下一步是 T0 基線量測與 T1 邊界 corpus。
+- P2：[詳細開發計畫](P2-DEVELOPMENT-PLAN.md) §1 的五項入口條件全部成立。獨立分支 `codex/native-optimize-project-p2` 自收尾 commit `0f77e81` 開出，[ADR-005](adr/ADR-005-frame-arena-and-bridge-lifecycle.md) 固定 arena／bridge 生命週期契約（`e00c595`），[ADR-006](adr/ADR-006-asm-tree-stub-generation.md) 固定 stub 改用 ASM tree 產生（`a600f20`）。兩者分開提交，可各自獨立 revert；驗收分母在 `9298cac` 一次補齊。
+- P2 已交付三項：T0 基線量測（`fec6d18`，記錄在 [T0 基線](P2-T0-BASELINE-2026-10-18.md)）、T1 邊界 corpus 新增 5 個 arena fixture 使分母從 41 變 46（`93cf463`）、T2 `FrameArena` v1 與 `Frames` 租借介面（`f691502`，593 個斷言，behind 預設關閉的 mode flag）。`5c76ae7` 修正 `Renamer` 未涵蓋 `FrameArena`／`Frames` 的注入命名缺陷，`a1cae6c` 把 JDK 8 跨模式 oracle 提升為 `scripts/` 的正式工具。
+- 因為 runtime 打包與驗證路徑都變了，依 §15 以新工具身分 `70d3c2cc…`（建於 `a1cae6c` 的乾淨樹）重跑 46 × 3 矩陣、JDK 8 重播與跨模式 oracle，全部通過；分母、閘門結果與不證明範圍記在 [T1／T2 資格重驗](P2-T1-T2-REQUALIFY-2026-10-18.md)。arena 仍預設關閉，所以那次矩陣證明的是 arena 程式碼進入 runtime 後沒有回歸，不是 arena 已啟用且正確。
+- 下一步是 T3：stub 改用 ASM tree 產生並在每個出口 release Frame（ADR-006）。目前是離線 driver 階段，尚未接進 `VmRewriter`。
 - last-release-good／promotion 候選：未建立。功能、效能、防護與 promotion 分開判定。
 
 ## 最新已驗證範圍
@@ -57,7 +60,7 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 | --- | --- | --- |
 | P0 分支與基線 | completed | 保留既有基線、matching inputs 及可還原證據 |
 | P1 語意／policy | function-verified | 保留 tag `native-opt/p1-function-verified-2026-10-18` 與收尾 index；release acceptance、效能與防護各自另驗 |
-| P2 Frame／bridge | in progress | 分支 `codex/native-optimize-project-p2` 已開出，ADR-005／ADR-006 已提交並固定契約；接著 T0 基線量測與 T1 邊界 corpus，實作未開始 |
+| P2 Frame／bridge | in progress | T0／T1／T2 已交付並對工具身分 `70d3c2cc` 重驗通過；接著 T3 ASM tree stub（ADR-006），之後 T4 typed adapter。`FrameArena` 仍預設關閉 |
 | P3 IR | planned | P2 之後的模型／前端／驗證與 adapter |
 | P4 IR 最佳化 | planned | passes／配置與消融，功能與效能分開 |
 | P5 原生 ISA | planned | 已驗證 IR 子集、ABI 與 primitive 垂直切片 |
@@ -74,6 +77,8 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 - 本次收尾的權威 index：[P1-CLOSEOUT-INDEX-2026-10-18.json](P1-CLOSEOUT-INDEX-2026-10-18.json)，schema `native-opt-closeout-index/2`，由 `.evidence/native-optimize/p1-closeout-20261017/scripts/build-p1-closeout-index.py` 從各 report 實際推導；該 script 在任何分母、hash、身分或狀態閘門不通過時拒絕寫檔。
 - 本次收尾封存：`.evidence/native-optimize/p1-closeout-20261017/`。含 `MANIFEST.json`＋`differential.sha256`＋`differential/`（1010 個文字檔）、`binaries/`（532 個 jar／dll，30.3 MiB，逐檔重算 digest）、`product-153693d9/`、`smoke-launch-153693d9/`、`retention-153693d9/`、`jdk8-cross-mode-oracle-error-observation/`、`oracles/`（兩份版本化 plain oracle）、`logs/`（A5 check 與 A6 五個 run）、`git/`（branch／head／log／status）。
 - 凍結工具：`.evidence/native-optimize/p1-base-tool-153693d9/facet-native.jar`。往後任何 run 都以 `--tool-jar` 指向它。
+- P2 目前身分：凍結工具 `.evidence/native-optimize/p2-t1t2-rerun-a1cae6c/facet-native.jar`，SHA-256 `70d3c2cc…`，建於 `a1cae6c` 的乾淨樹。P1 的 `153693d9` 仍在原地，兩個身分並存且不可互相替代。
+- P2-T1／T2 重驗封存：`.evidence/native-optimize/p2-t1t2-rerun-a1cae6c/`。含 `differential-runs/`（`MANIFEST.json`＋`differential.sha256`＋1155 個檔案，`sha256sum -c` 全數 OK）、`jdk8-cross-mode-oracle-error-observation/`、`logs/`（gradle check、matrix、gate、replay verdict）。權威記錄是 [T1／T2 資格重驗](P2-T1-T2-REQUALIFY-2026-10-18.md)。
 - `preliminary-manual-jdk8-check-superseded/` 是手動 JDK 8 檢查的原始輸出，已被 `jdk8-cross-mode-oracle-error-observation/` 取代，本身不是證據（沒有 report.json、沒有 hash 驗證的產物、沒有 completion contract 檢查）。但它的四個 normalized 輸出與腳本結果 hash 完全相同，構成對腳本結果的獨立背書，所以保留；index 的 `supersededArtifacts` 記其 hash，並以閘門強制兩者一致。
 - 原始 run 仍在 `differential/build/p1-full-3mode-20261018-153693d9/` 與 `…-replay8/`。`differential/build` 是建置目錄，clean 會清掉，所以二進位產物已另行複製進 `binaries/`。
 - 14 個歷史封存目錄位於 `.evidence/native-optimize/openarchive-return-20261017/`，包含 `fix-a1-a4-20261017`、`audit-a1-a4-20261017`、`docs-p2-planning-20261017`、`fix-r10-r11-20261016`、`closeout-*`、`audit-p1-*`、`recheck-feacc03-20261014`。
@@ -82,6 +87,6 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 - 文件整理前快照：`.evidence/native-optimize/openarchive-return-20261017/docs-p2-planning-20261017/`；原始 review／暫停／收尾報告已從目前文件樹刪除，需要追溯時查該快照及 Git。
 - `AUDIT-P1-A1-A4-2026-10-17.md` 與 `FIX-A1-A4-RESULTS-2026-10-17.md` 僅存於封存，不在目前文件樹。
 - 日期化 JSON index／receipt 內記錄的 `D:/OpenArchive/LiraObfuscator/native-optimize/<dir>` 是搬回專案之前的位置，對應現在的 `.evidence/native-optimize/openarchive-return-20261017/<dir>`。那些 receipt 是固定身分的歷史記錄，含檔案 hash 與 binding，不改寫路徑字面。
-- [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[P2 開發計畫](P2-DEVELOPMENT-PLAN.md)、[Git 與 rollback 規範](01-Git-and-Delivery.md)、[arena／bridge ADR](adr/ADR-005-frame-arena-and-bridge-lifecycle.md)、[ASM tree stub ADR](adr/ADR-006-asm-tree-stub-generation.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)。
+- [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[P2 開發計畫](P2-DEVELOPMENT-PLAN.md)、[P2-T0 基線](P2-T0-BASELINE-2026-10-18.md)、[P2-T1／T2 資格重驗](P2-T1-T2-REQUALIFY-2026-10-18.md)、[Git 與 rollback 規範](01-Git-and-Delivery.md)、[arena／bridge ADR](adr/ADR-005-frame-arena-and-bridge-lifecycle.md)、[ASM tree stub ADR](adr/ADR-006-asm-tree-stub-generation.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)。
 
 保留的日期化 JSON index／receipt、inventory 與 ADR 是固定身分的歷史證據或設計決策，不作目前進度宣告。過期 review 的刪除不表示新的功能／效能驗收通過。P1 的 function-verified 只涵蓋本檔「最新已驗證範圍」列出的項目，`last-release-good`、promotion、效能與 P7 防護強度各自另驗。
