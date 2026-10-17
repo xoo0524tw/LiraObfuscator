@@ -77,8 +77,14 @@ public final class ClassFile {
         int at = find(probe);
         if (at > 0) return at;
         cp.add(probe);
+        int index = cp.size() - 1;
+        // A long or double takes two pool slots. The reserved gap has to be appended after the index
+        // is captured, because returning cp.size() - 1 here would hand back the gap slot instead of
+        // the constant, and the dedup path above returns the constant's own index. The two paths
+        // disagreeing means the same value gets a valid index the second time it is added and an
+        // invalid one the first.
         if (tag == Cp.LONG || tag == Cp.DOUBLE) cp.add(null);
-        return cp.size() - 1;
+        return index;
     }
 
     public int addClassRef(int nameUtf8Idx) {
