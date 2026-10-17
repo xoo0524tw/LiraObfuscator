@@ -1240,6 +1240,185 @@
           "field=12354.6789"
         ]
       }
+    },
+    {
+      "id": "arena-recursion-depth",
+      "title": "frame depth at 1, the cached budget, one past it, and a spill depth beyond it",
+      "main": "diff.ArenaRecursionDepth",
+      "audit": "P2-T1 arena lifecycle (cached-depth budget 16, spill beyond, outer wide/reference locals re-read after the nested call)",
+      "vmSelect": [
+        "diff/ArenaRecursionDepth#descend#(II)I",
+        "diff/ArenaRecursionDepth#ping#(II)I",
+        "diff/ArenaRecursionDepth#pong#(II)I",
+        "diff/ArenaRecursionDepth#unwind#(I)I"
+      ],
+      "nativeSelect": [
+        "diff/ArenaRecursionDepth#descend#(II)I",
+        "diff/ArenaRecursionDepth#ping#(II)I",
+        "diff/ArenaRecursionDepth#pong#(II)I",
+        "diff/ArenaRecursionDepth#unwind#(I)I"
+      ],
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "descend1=1",
+          "descend16=136",
+          "descend17=153",
+          "descend64=2080",
+          "mutual1=18",
+          "mutual16=1468",
+          "mutual17=1710",
+          "mutual64=21872",
+          "unwind17=bottom",
+          "unwind64=bottom",
+          "ok"
+        ]
+      }
+    },
+    {
+      "id": "arena-alternating-shape",
+      "title": "a wide frame immediately followed by a narrow one, and a returned reference that must stay collectable",
+      "main": "diff.ArenaAlternatingShape",
+      "audit": "P2-T1 arena lifecycle (alternating shape high-water clear; garbageCleared observes whether release dropped the returned reference)",
+      "vmSelect": [
+        "diff/ArenaAlternatingShape#wide#(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)I",
+        "diff/ArenaAlternatingShape#narrow#(I)I",
+        "diff/ArenaAlternatingShape#allocateGarbage#(I)Ljava/lang/Object;",
+        "diff/ArenaAlternatingShape#mixedShape#(JLjava/lang/Object;DI)I"
+      ],
+      "nativeSelect": [
+        "diff/ArenaAlternatingShape#wide#(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;I)I",
+        "diff/ArenaAlternatingShape#narrow#(I)I",
+        "diff/ArenaAlternatingShape#allocateGarbage#(I)Ljava/lang/Object;",
+        "diff/ArenaAlternatingShape#mixedShape#(JLjava/lang/Object;DI)I"
+      ],
+      "timeoutSeconds": 180,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "checksum=9049000",
+          "garbageCleared=true",
+          "ok"
+        ]
+      }
+    },
+    {
+      "id": "arena-exception-roots",
+      "title": "a throwable and its payload must survive frame release and stay rethrowable",
+      "main": "diff.ArenaExceptionRoots",
+      "audit": "P2-T1 exceptional entry (handler path keeps the throwable and reference payload rooted through release; 19-deep cause chain)",
+      "vmSelect": [
+        "diff/ArenaExceptionRoots#throwWith#(Ljava/lang/String;Ljava/lang/Object;J)I",
+        "diff/ArenaExceptionRoots#rethrowNested#(I)I",
+        "diff/ArenaExceptionRoots#caughtInside#(I)I",
+        "diff/ArenaExceptionRoots#returnWhileThrowing#(Ljava/lang/Object;Z)Ljava/lang/Object;"
+      ],
+      "nativeSelect": [
+        "diff/ArenaExceptionRoots#throwWith#(Ljava/lang/String;Ljava/lang/Object;J)I",
+        "diff/ArenaExceptionRoots#rethrowNested#(I)I",
+        "diff/ArenaExceptionRoots#caughtInside#(I)I",
+        "diff/ArenaExceptionRoots#returnWhileThrowing#(Ljava/lang/Object;Z)Ljava/lang/Object;"
+      ],
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "outer=outer:kept:42",
+          "chain=19:wrapped@17",
+          "caught=50",
+          "normal=true",
+          "throwing=after-fill",
+          "npe=null-payload",
+          "ok"
+        ]
+      }
+    },
+    {
+      "id": "arena-callback-reentry",
+      "title": "nested acquire and release across callback reentry with a different shape at each level",
+      "main": "diff.ArenaCallbackReentry",
+      "audit": "P2-T1 arena lifecycle (callback reentry, six drive levels holding wide and reference locals across two invocations)",
+      "vmSelect": [
+        "diff/ArenaCallbackReentry#leaf#(ILjava/lang/Object;)I",
+        "diff/ArenaCallbackReentry#drive#(ILdiff/ArenaCallbackReentry$Callback;I)I",
+        "diff/ArenaCallbackReentry#applyTwice#(Ldiff/ArenaCallbackReentry$Callback;I)I"
+      ],
+      "nativeSelect": [
+        "diff/ArenaCallbackReentry#leaf#(ILjava/lang/Object;)I",
+        "diff/ArenaCallbackReentry#drive#(ILdiff/ArenaCallbackReentry$Callback;I)I",
+        "diff/ArenaCallbackReentry#applyTwice#(Ldiff/ArenaCallbackReentry$Callback;I)I"
+      ],
+      "timeoutSeconds": 180,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "drive=770000",
+          "calls=12",
+          "twice=389",
+          "twiceCalls=2",
+          "leaf=488",
+          "ok"
+        ]
+      }
+    },
+    {
+      "id": "arena-return-shapes",
+      "title": "every return descriptor the stub must move into a JVM local before release",
+      "main": "diff.ArenaReturnShapes",
+      "audit": "P2-T1 arena lifecycle (result local slot count per descriptor; long above 2^53 so a truncated or boxed round trip cannot match)",
+      "vmSelect": [
+        "diff/ArenaReturnShapes#retVoid#(I)V",
+        "diff/ArenaReturnShapes#retZ#(ZI)Z",
+        "diff/ArenaReturnShapes#retB#(BI)B",
+        "diff/ArenaReturnShapes#retC#(CI)C",
+        "diff/ArenaReturnShapes#retS#(SI)S",
+        "diff/ArenaReturnShapes#retI#(II)I",
+        "diff/ArenaReturnShapes#retF#(FI)F",
+        "diff/ArenaReturnShapes#retJ#(JI)J",
+        "diff/ArenaReturnShapes#retD#(DI)D",
+        "diff/ArenaReturnShapes#retRef#(Ljava/lang/Object;I)Ljava/lang/Object;",
+        "diff/ArenaReturnShapes#retArray#([II)[I",
+        "diff/ArenaReturnShapes#retWide#(JDLjava/lang/Object;)J",
+        "diff/ArenaReturnShapes#retString#(Ljava/lang/String;I)Ljava/lang/String;"
+      ],
+      "nativeSelect": [
+        "diff/ArenaReturnShapes#retVoid#(I)V",
+        "diff/ArenaReturnShapes#retZ#(ZI)Z",
+        "diff/ArenaReturnShapes#retB#(BI)B",
+        "diff/ArenaReturnShapes#retC#(CI)C",
+        "diff/ArenaReturnShapes#retS#(SI)S",
+        "diff/ArenaReturnShapes#retI#(II)I",
+        "diff/ArenaReturnShapes#retF#(FI)F",
+        "diff/ArenaReturnShapes#retJ#(JI)J",
+        "diff/ArenaReturnShapes#retD#(DI)D",
+        "diff/ArenaReturnShapes#retRef#(Ljava/lang/Object;I)Ljava/lang/Object;",
+        "diff/ArenaReturnShapes#retArray#([II)[I",
+        "diff/ArenaReturnShapes#retWide#(JDLjava/lang/Object;)J",
+        "diff/ArenaReturnShapes#retString#(Ljava/lang/String;I)Ljava/lang/String;"
+      ],
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "void=21",
+          "Z=false",
+          "B=42",
+          "C=B",
+          "S=4096",
+          "I=42",
+          "F=1.75",
+          "J=9007199254740994",
+          "D=0.75",
+          "ref=true",
+          "array=true:3",
+          "wide=1003",
+          "wideNull=1002",
+          "string=s!",
+          "sinkSequence=11",
+          "ok"
+        ]
+      }
     }
   ]
 }
