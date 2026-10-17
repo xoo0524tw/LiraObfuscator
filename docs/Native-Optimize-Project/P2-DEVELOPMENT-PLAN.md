@@ -1,6 +1,6 @@
 # P2 開發計畫：Frame 重用與型別化橋接
 
-日期：2026-10-17。狀態：ready，入口條件於 2026-10-18 成立。本檔供後續工作模型直接拆分實作，補充 [03 Java VM runtime](03-Java-VM-Runtime.md) 與 [08 roadmap](08-Roadmap-and-Tasks.md) 的 P2。本文新增的類別、API、CLI、report 欄位與 task 名稱均是待實作設計，不能當成目前已存在的能力。
+日期：2026-10-17。狀態：in progress，五項入口條件於 2026-10-18 全部成立，實作尚未開始。本檔供後續工作模型直接拆分實作，補充 [03 Java VM runtime](03-Java-VM-Runtime.md) 與 [08 roadmap](08-Roadmap-and-Tasks.md) 的 P2。本文新增的類別、API、CLI、report 欄位與 task 名稱均是待實作設計，不能當成目前已存在的能力。已固定的契約以 [ADR-005](adr/ADR-005-frame-arena-and-bridge-lifecycle.md) 與 [ADR-006](adr/ADR-006-asm-tree-stub-generation.md) 為準，兩者與本檔衝突時以 ADR 為準。
 
 ## 1. 目標、範圍與開工條件
 
@@ -8,13 +8,13 @@ P2 要消除 Java VM 呼叫邊界的重複配置與 primitive 裝箱，保住 P1
 
 P2 不實作原生 register ISA、不導入 SSA／全套 IR、不重做 P7 加密封裝，也不承諾所有方法立刻達到 15／25 ns。`vm-native` 仍是部分 Java VM runtime 再 Native 化的既有路徑，不能改名成新的原生 VM。
 
-本計畫可先完成設計與契約討論。修改 P2 產品程式、測試框架或建置前，必須完成以下入口檢查。第 1～3 項於 2026-10-18 成立，逐項證據在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)；第 4～5 項在緊接本 commit 的 P2 分支上完成，本 commit 時點尚未完成。
+本計畫可先完成設計與契約討論。修改 P2 產品程式、測試框架或建置前，必須完成以下入口檢查。五項於 2026-10-18 全部成立：第 1～3 項的逐項證據在 [P1 收尾 index](P1-CLOSEOUT-INDEX-2026-10-18.json)，第 4～5 項在分支 `codex/native-optimize-project-p2` 上以純文件 commit 完成。
 
 1. 先讀 [P0／P1 歸檔](P0-P1-REVIEW-ARCHIVE.md)、[目前進度](PROGRESS.md)、PROGRESS 與 [Git 規範](01-Git-and-Delivery.md)。**已成立**：P1 為 function-verified，不再是 partial；A1～A4 的限定通過沒有被當成整階段完成，整階段另以 41 fixture × 3 模式矩陣驗收。
 2. **已成立**：從乾淨來源重建工具。`p1BaseSource` = `c2bd8313fe40c0ff34c4ca940f703d428450eec6`，`p1BaseToolSha256` = `153693d905851d67e04da8d4477870dd4ed9c25e50e58414f53cc15a8433a61b`，jar 內 provenance 的 `dirtyStatus` 為空字串。完整三模式 41 fixture（123 列：95 execution match、14 expected reject、14 not selected、0 incomplete selection）、JDK 8 重播、產品轉換、ProtectedLaunch 啟動 smoke 與 retention 均已補齊，evidence manifest 在 `.evidence/native-optimize/p1-closeout-20261017/`。`07f6b21` 的分組提交偏差以 `a6f0cac`／`df597d1`／`c2bd831` 前進修正，未改寫已推送歷史。受審工具 `2c59c9ac` 建於 dirty tree（其 report.json 記 `source.head` 為 `16c76a2`），已被取代，只作歷史記錄。
 3. P1 的指定語意、能力／政策及證據契約通過後才開始相依 P2 實作。效能或 P7 防護尚未達標可維持 experimental，不能阻止功能已合格的 P2 研發，也不能藉此宣稱 release 合格。**目前狀態**：語意與政策已合格；效能未重測、P7 防護未評估，兩者都不是 P2 開工的阻礙，但 P2 不得宣稱 release 合格。
-4. 在乾淨、驗證過的 P1 commit 上，先建立獨立分支 `codex/native-optimize-project-p2`。**本 commit 時點尚未完成**：分支由本次收尾 commit 開出，此刻還不存在。tag `native-opt/p1-function-verified-2026-10-18` 打在 `c2bd831`，因為那是實際被驗證的建置來源；分支 base 是收尾 commit，兩者不必同點。若同名分支已存在，核對 base 與擁有者後沿用，或使用有意義的後綴；禁止 `switch -C`、強制覆蓋或混入目前 WIP。
-5. 在 P2 第一個實作 commit 前建立 `adr/ADR-005-frame-arena-and-bridge-lifecycle.md`，固定本檔提出的 arena 保留上限、ThreadLocal 策略、ABI／能力範圍與驗收分母。**本 commit 時點尚未提交**：ADR-005 已撰寫，以純文件 commit 提交於 P2 分支；`adr/ADR-006-asm-tree-stub-generation.md` 另立，固定 stub 改以 ASM tree 產生，它與 arena 的風險獨立，所以分開成檔以便單獨 revert。數值若需調整，先以 prototype 測量並記錄理由，不在看到失敗後回改門檻。
+4. 在乾淨、驗證過的 P1 commit 上，先建立獨立分支 `codex/native-optimize-project-p2`。**已成立**：分支於 2026-10-18 以 `git switch -c codex/native-optimize-project-p2 0f77e81` 建立，建立前已確認本地與 origin 都沒有同名分支，未使用 `switch -C`。tag `native-opt/p1-function-verified-2026-10-18` 打在 `c2bd831`，因為那是實際被驗證的建置來源；分支 base 是收尾 commit `0f77e81`，兩者不必同點。
+5. 在 P2 第一個實作 commit 前建立 `adr/ADR-005-frame-arena-and-bridge-lifecycle.md`，固定本檔提出的 arena 保留上限、ThreadLocal 策略、ABI／能力範圍與驗收分母。**已成立**：[ADR-005](adr/ADR-005-frame-arena-and-bridge-lifecycle.md) 以純文件 commit `e00c595` 提交；[ADR-006](adr/ADR-006-asm-tree-stub-generation.md) 另以 `a600f20` 提交，固定 stub 改以 ASM tree 產生，它與 arena 的風險獨立，所以分開成檔以便單獨 revert。兩份 ADR 引用的行號與程式碼事實已逐項對照 `0f77e81` 的樹確認。數值若需調整，先以 prototype 測量並記錄理由，不在看到失敗後回改門檻。
 
 ## 2. 已核對的目前程式碼
 
