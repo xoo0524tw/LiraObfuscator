@@ -118,7 +118,7 @@ P1 固定 policy 的防護要求，P7 開始評估前將每個 profile 寫成版
 
 新的 run 使用獨立不可覆寫目錄，先凍結 tool、harness、payload、各 variant 的 jar／DLL，再測量。保存原始檔 SHA-256 清單，來源 commit、dirty diff（若實驗）、未追蹤來源 hash、policy／selection／IR／ABI／compiler flags／依賴／profile hash、JDK、CPU/OS、電源、防毒及完整命令。
 
-正式 promotion 用乾淨 source commit，若含 dirty 工作區只算探索結果。二進位可放 ignored run 及 `D:/OpenArchive`，版本化報告附可還原位置；不能只留可能被 clean 刪掉的唯一副本。release key／私鑰不進證據。
+正式 promotion 用乾淨 source commit，若含 dirty 工作區只算探索結果。二進位放專案內 gitignored 的 `.evidence/native-optimize/`，版本化報告附可還原位置；`git clean` 不得指向該樹，也不能只留可能被建置清除的唯一副本。release key／私鑰不進證據。
 
 結果 schema 包含 case ID、identity、backend、policy、seed、JDK/target、implementation／functionVerification／promotion 狀態、correctness／capability／performance／protection 狀態、protection profile/hash／工具 budget、數值／單位、原始來源、failure reason 與 artifact hash。summary 的每一列可追到原始檔，不填缺失數值為零。
 

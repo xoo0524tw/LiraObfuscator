@@ -22,7 +22,7 @@ git branch --show-current
 
 2026-10-13 已知工作區包含 `.gitignore`、三份既有開發文件、`facet-native/build.gradle`、`JarRewriter`、`Lifter`、`VmRewriter`、`settings.gradle` 的修改，以及 `benchmark/`、`scripts/`、`facet-native/src/test/` 未追蹤內容。接手時重新確認，不把這個歷史清單當成完整現況。
 
-P0 保存以下資料至不會被建置清除的專用位置，建議 `D:/OpenArchive/LiraObfuscator/native-optimize/<時間與來源 SHA>/`。
+P0 保存以下資料至不會被建置清除的專用位置，建議 `.evidence/native-optimize/<時間與來源 SHA>/`。
 
 - 目前分支、HEAD、`git status --porcelain=v1 -uall`、tracked binary diff。
 - 經檢查的未追蹤原始碼、文件、結果與 SHA-256 清單；不要只保存 `git diff`，它不含未追蹤檔案。
