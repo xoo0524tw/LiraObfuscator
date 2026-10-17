@@ -30,6 +30,11 @@ FIXTURE_ROOT = ROOT / "differential" / "fixtures"
 MANIFEST = ROOT / "differential" / "fixtures.json"
 TOOL_JAR = ROOT / "facet-native" / "build" / "libs" / "facet-native.jar"
 
+# Stub frame policy, ADR-005/ADR-006. Kept at module scope with the P1 value as the default so
+# the scripts that import this one as a module (check-report-contracts, replay-differential) keep
+# their existing behaviour without having to know the option exists.
+VM_FRAME_MODE = "fresh"
+
 # A hard JVM crash (stack smashing in the C interpreter) leaves one of these next to the run.
 CRASH_MARKERS = ("hs_err_pid", "replay_pid")
 
@@ -250,7 +255,8 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
     if classpath is not None:
         cmd += ["--classpath", str(classpath)]
     if mode == "vm":
-        cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed)]
+        cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed),
+                "--vm-frame-mode", VM_FRAME_MODE]
     elif mode == "native":
         cmd += ["--select", str(selection), "--targets", "windows-x64"]
         if cc:
@@ -262,6 +268,7 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
         # takes effect inside that pass (Main.java: `if(!opts.containsKey("select")) move+return`).
         # scripts/build-benchmarks.ps1 does the same thing with benchmark/runtime-native-methods.txt.
         cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed),
+                "--vm-frame-mode", VM_FRAME_MODE,
                 "--vm-nativeize-runtime", "--targets", "windows-x64", "--cc", cc]
         if native_marker is not None:
             cmd += ["--select", str(native_marker)]
@@ -275,6 +282,14 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
         return False, "tool exited %s" % code, out
     if not out_jar.exists():
         return False, "tool exited 0 but produced no jar", out
+    if mode != "native":
+        # Main.java:83 echoes the frame mode it actually used, as the FrameMode enum name. Two
+        # matrices that differ only in this flag are worthless if the tool ignored it, and a
+        # silently ignored flag reports match rather than an error, so it has to be checked here
+        # rather than inferred from the run having succeeded.
+        echoed = "frame-mode " + VM_FRAME_MODE.upper()
+        if echoed not in out:
+            return False, "tool did not report " + echoed + " in its vm output", out
     return True, None, out
 
 
@@ -420,13 +435,15 @@ def selection_for(fx, mode):
 
 
 def main():
-    global TOOL_JAR, MANIFEST, FIXTURE_ROOT
+    global TOOL_JAR, MANIFEST, FIXTURE_ROOT, VM_FRAME_MODE
     ap = argparse.ArgumentParser()
     ap.add_argument("--modes", default="vm,native",
                     help="comma list of vm, native, vm-native")
     ap.add_argument("--fixtures", default="", help="comma list of fixture ids")
     ap.add_argument("--out", default="", help="artifact directory (default differential/build/<ts>)")
     ap.add_argument("--vm-seed", type=int, default=20261012)
+    ap.add_argument("--vm-frame-mode", default="fresh",
+                    help="stub frame policy passed to the tool: fresh or arena")
     ap.add_argument("--runtime-java", default="", help="payload JVM; tool/compiler remain JAVA_HOME")
     ap.add_argument("--tool-jar", default="", help="exact archived tool for reproducing failures")
     ap.add_argument("--manifest", default="", help="fixture manifest for reproducer/minimizer")
@@ -437,6 +454,9 @@ def main():
     if args.tool_jar: TOOL_JAR = Path(args.tool_jar).resolve()
     if args.manifest: MANIFEST = Path(args.manifest).resolve()
     if args.fixture_root: FIXTURE_ROOT = Path(args.fixture_root).resolve()
+    if args.vm_frame_mode not in ("fresh", "arena"):
+        die("unknown --vm-frame-mode " + args.vm_frame_mode)
+    VM_FRAME_MODE = args.vm_frame_mode
 
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     for m in modes:
@@ -680,6 +700,7 @@ def main():
         "toolJar": str(TOOL_JAR),
         "toolJarSha256": sha256(TOOL_JAR),
         "vmSeed": args.vm_seed,
+        "vmFrameMode": VM_FRAME_MODE,
         "modes": modes,
         "facets": {"FACET_CC": os.environ.get("FACET_CC", "")},
         "counts": counts,
@@ -694,6 +715,7 @@ def main():
     report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", errors="surrogateescape")
 
     print("\n=== differential summary ===")
+    print("frame-mode: " + VM_FRAME_MODE)
     for r in results:
         print("%-26s %s" % (r["id"], r["status"]))
     print("totals: " + ", ".join("%s=%d" % (k, counts[k]) for k in STATUS_ORDER if k in counts))
