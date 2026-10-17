@@ -11,14 +11,14 @@ P2 不實作原生 register ISA、不導入 SSA／全套 IR、不重做 P7 加�
 本計畫可先完成設計與契約討論。修改 P2 產品程式、測試框架或建置前，必須完成以下入口檢查。
 
 1. 先讀 [P0／P1 歸檔](P0-P1-REVIEW-ARCHIVE.md)、[目前進度](PROGRESS.md)、PROGRESS 與 [Git 規範](01-Git-and-Delivery.md)。目前 P1 partial，不能把 A1～A4 的限定通過當成整階段完成。
-2. 提交 A1～A4 修復及正式測試，從乾淨來源建工具，補 P1 目前來源的完整三模式、雙 JDK 與受影響產品／生命週期證據；逐條完成收尾判準。記錄實際 `p1BaseSource`、`p1BaseToolSha256`、完整 fixture／selection／policy 與 evidence manifest。不得把 `16c76a2` 當成已包含 dirty 修復。
+2. A1～A4 修復及正式測試已提交於 `07f6b21`，但該 commit 混入建置產物與 agent 中介檔且 body 空白，不符合分組提交要求。仍需從乾淨來源重建工具，補 P1 目前來源的完整三模式、雙 JDK 與受影響產品／生命週期證據；逐條完成收尾判準。記錄實際 `p1BaseSource`、`p1BaseToolSha256`、完整 fixture／selection／policy 與 evidence manifest。受審工具 `2c59c9ac` 建於 dirty tree（其 report.json 記 `source.head` 為 `16c76a2`），不得當成乾淨來源身分。
 3. P1 的指定語意、能力／政策及證據契約通過後才開始相依 P2 實作。效能或 P7 防護尚未達標可維持 experimental，不能阻止功能已合格的 P2 研發，也不能藉此宣稱 release 合格。
 4. 在乾淨、驗證過的 P1 commit 上，先建立獨立分支 `codex/native-optimize-project-p2`。若同名分支存在，核對 base 與擁有者後沿用，或使用有意義的後綴；禁止 `switch -C`、強制覆蓋或混入目前 WIP。這次撰寫文件不會自動建立分支或啟動實作。
 5. 在 P2 第一個實作 commit 前建立 `adr/ADR-005-frame-arena-and-bridge-lifecycle.md`，固定本檔提出的 arena 保留上限、ThreadLocal 策略、ABI／能力範圍與驗收分母。數值若需調整，先以 prototype 測量並記錄理由，不在看到失敗後回改門檻。
 
 ## 2. 已核對的目前程式碼
 
-設計依據為 `16c76a2` 加 10/17 尚未提交修復；正式實作前重新確認差異。以下是現有行為，不把早期設計文字當作現在的缺陷。
+設計依據為 `07f6b21`，A1～A4 修復已包含在內；正式實作前重新確認差異。以下是現有行為，不把早期設計文字當作現在的缺陷。
 
 | 位置 | 現有行為 | P2 修改責任 |
 | --- | --- | --- |
@@ -337,7 +337,7 @@ JMH GC profiler 與同執行緒 ThreadMXBean 交叉量測，保存 profiler 可�
 
 T2／T3 與 T4 在責任上可獨立設計，但本計畫不要求啟動多代理；有多人接手時先固定檔案 ownership 與介面，相互保留修改，於整合前建立共同驗證點。開工模型不得為了平行而讓兩個工作者同時任意改 VmRewriter／VM／Isa。
 
-每次使用具體路徑 stage，查看 `git diff --cached --stat`、`--check` 與完整 staged diff，才 commit。commit body 記 base／相依 commit、行為、實測命令、未驗範圍、evidence manifest 與 rollback。binary 一般保存 OpenArchive，版本控制內保存可讀 index／receipt；含未追蹤來源的證據另保存，不能只備份 git diff。
+每次使用具體路徑 stage，查看 `git diff --cached --stat`、`--check` 與完整 staged diff，才 commit。commit body 記 base／相依 commit、行為、實測命令、未驗範圍、evidence manifest 與 rollback。binary 一般保存在專案內 gitignored 的 `.evidence/native-optimize/`，版本控制內保存可讀 index／receipt；含未追蹤來源的證據另保存，不能只備份 git diff。
 
 ## 15. 執行指引與證據目錄
 
@@ -353,7 +353,7 @@ python -X utf8 scripts/replay-differential.py --run <new-run> --java <java8.exe>
 
 實作 P2-T8 時把 P2 fast checks 接入正常 `:facet-native:check`；完整 qualification 另有可重跑入口。缺 JDK／compiler／DLL、基線未完成或 infrastructure 故障都必須非零，不能用 skip 補齊 full matrix。Zig cache 與防毒問題先查實際環境，不自行關閉防毒或覆寫產品；沿用使用者已設定的排除條件並記錄本次狀態。
 
-每個 run 使用獨立目錄，建議 `D:/OpenArchive/LiraObfuscator/native-optimize/p2-<日期>-<source短碼>-<runId>/`。保存 tool／plain／variants／DLL、來源 tar／dirty patch／untracked source、selection／policy／ABI／profile、fixtures／harness／compiler hashes、JDK、命令／exit、raw stdout＋stderr、報告、GC／allocation 與效能原始資料。Zig cache 非必要，不先刪唯一證據以騰空間。
+每個 run 使用獨立目錄，建議 `.evidence/native-optimize/p2-<日期>-<source短碼>-<runId>/`。保存 tool／plain／variants／DLL、來源 tar／dirty patch／untracked source、selection／policy／ABI／profile、fixtures／harness／compiler hashes、JDK、命令／exit、raw stdout＋stderr、報告、GC／allocation 與效能原始資料。Zig cache 非必要，不先刪唯一證據以騰空間。`.evidence/` 不受版本控制，`git clean` 不得指向該樹，例行清理也不得把它當建置產物刪除。
 
 結果至少包含以下鍵，名稱可依既有 schema 調整，但資訊不得省略。
 

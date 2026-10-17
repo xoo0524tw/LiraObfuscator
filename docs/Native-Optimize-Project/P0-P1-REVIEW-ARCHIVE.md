@@ -1,6 +1,6 @@
 # P0／P1 缺陷審核歸檔摘要
 
-整理日期：2026-10-17。本檔是目前文件樹唯一的歷次 review 摘要。表中缺陷已修復或已有明確能力邊界，不能當成目前仍存在的 bug 清單。過期的獨立 review、暫停點、修復過程及收尾報告已刪除；原件保存在 Git 與外部文件快照，失敗反例、機讀收據及二進位證據不變。
+整理日期：2026-10-17。本檔是目前文件樹唯一的歷次 review 摘要。表中缺陷已修復或已有明確能力邊界，不能當成目前仍存在的 bug 清單。過期的獨立 review、暫停點、修復過程及收尾報告已刪除；原件保存在 Git 與文件快照，失敗反例、機讀收據及二進位證據不變。
 
 ## 最新判定
 
@@ -51,18 +51,18 @@ P1 尚需提交目前修復、從乾淨來源建立工具身分，補完整三�
 
 開發者的完整 VM corpus 為兩個 JDK 各 35 個實際執行相符＋6 個預期拒絕；正常 check 的 25 fixtures × VM／Native 為 39 executions＋3 rejects＋8 skips。審核者核對過封存與數字，沒有把它們改稱為自己獨立重跑的完整矩陣，也沒有把 fixture 頂層 match 數當成成功執行數。
 
-過程中曾更正四項報告錯誤：T2 骨架被寫成完成、S5 被歸到錯誤 commit、clinit-order 的 skip 數與 pop-reference 混用，以及臨時 tool JAR 被錯配到單一 commit。完整更正紀錄留在外部文件快照及 Git；本摘要保留這項教訓，接手時仍須核對 report、artifact 與來源身分。
+過程中曾更正四項報告錯誤：T2 骨架被寫成完成、S5 被歸到錯誤 commit、clinit-order 的 skip 數與 pop-reference 混用，以及臨時 tool JAR 被錯配到單一 commit。完整更正紀錄留在文件快照及 Git；本摘要保留這項教訓，接手時仍須核對 report、artifact 與來源身分。
 
 ## 歷史原件的查閱方式
 
 舊報告不再作為目前文件的導覽或待辦入口。需查逐輪重現與原始文字時，使用文件整理前的固定快照：
 
-`D:/OpenArchive/LiraObfuscator/native-optimize/docs-p2-planning-20261017/docs/Native-Optimize-Project/`
+`.evidence/native-optimize/openarchive-return-20261017/docs-p2-planning-20261017/docs/Native-Optimize-Project/`
 
-該快照含七份 AUDIT、設計 REVIEW、兩份 PAUSED、兩份 FIX RESULTS、兩份 CLOSEOUT RESULTS 與原 C1～C12 清單，共 15 份本次刪除的 Markdown；MANIFEST.json 與 VERIFICATION.json 在快照根目錄。已追蹤原件也可由 Git 查閱。外部快照僅供追溯，不是現行指示。
+該快照含七份 AUDIT、設計 REVIEW、兩份 PAUSED、兩份 FIX RESULTS、兩份 CLOSEOUT RESULTS 與原 C1～C12 清單，共 15 份本次刪除的 Markdown；MANIFEST.json 與 VERIFICATION.json 在快照根目錄。已追蹤原件也可由 Git 查閱。快照只供追溯，不是現行指示。
 
 現行決策與規範保留在 [ADR-003](adr/ADR-003-call-monitor-constructor-support.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)、[驗收規範](07-Verification-and-Benchmarks.md) 與 [P2 計畫](P2-DEVELOPMENT-PLAN.md)。設計 review 已採納的 synchronized、caller-sensitive、政策來源、cache 身分與驗收分離要求，仍由這些現行計畫承接。
 
-最新開發封存為 `D:/OpenArchive/LiraObfuscator/native-optimize/fix-a1-a4-20261017/`，獨立複核封存為 `D:/OpenArchive/LiraObfuscator/native-optimize/audit-a1-a4-20261017/`。不改寫這些封存的 manifest。本次刪除過期文件，沒有新增產品測試或重測效能。
+最新開發封存為 `.evidence/native-optimize/openarchive-return-20261017/fix-a1-a4-20261017/`，獨立複核封存為 `.evidence/native-optimize/openarchive-return-20261017/audit-a1-a4-20261017/`。不改寫這些封存的 manifest。本次刪除過期文件，沒有新增產品測試或重測效能。
 
 後續先完成上述 P1 剩餘驗收，再依 [P2 開發計畫](P2-DEVELOPMENT-PLAN.md) 實作。
