@@ -454,8 +454,21 @@ public final class StubEmitter implements Opcodes {
         seedCf.thisClass = cf.thisClass;      // the target's own name, already in the pool
         seedCf.superClass = cf.superClass;    // likewise, so neither appends an entry
         seedCf.interfaces = new int[0];
+        // JVMS 4.7.23 makes BootstrapMethods mandatory whenever the pool holds an invokedynamic or
+        // dynamic entry, and ASM's ClassReader enforces that in its constructor. A payload class
+        // routinely has both, because methods refused as INVOKEDYNAMIC leave their site in the pool
+        // while a sibling method still converts. Copying the pool without the attribute therefore
+        // produces a seed ASM refuses to read. Nothing else here has the same conditional-presence
+        // rule, so this is the only class attribute the seed needs.
+        for (ClassFile.Attr a : cf.attributes)
+            if ("BootstrapMethods".equals(a.name)) seedCf.attributes.add(a);
         byte[] seedBytes = ClassWriter.write(seedCf);
 
+        // The donor ASM writes back carries the whole seeded pool but no BootstrapMethods attribute,
+        // since nothing visits one. That leaves the donor itself short of the 4.7.23 invariant. It is
+        // safe because emit hands those bytes only to our own ClassReader, which does not check it,
+        // and the donor never reaches the product. Reading the donor with ASM would need the
+        // attribute re-emitted here.
         org.objectweb.asm.ClassReader cr = new org.objectweb.asm.ClassReader(seedBytes);
         StubHierarchy cw = new StubHierarchy(cr, org.objectweb.asm.ClassWriter.COMPUTE_FRAMES);
         String superName = cf.superClass == 0 ? null : cf.refClass(cf.superClass);
