@@ -5,6 +5,8 @@ import net.allenpixel.nativetool.classfile.ClassFile;
 import net.allenpixel.nativetool.classfile.ClassReader;
 import net.allenpixel.vmtool.Lifter;
 import net.allenpixel.vmtool.VmMethod;
+import net.allenpixel.vmtool.VmRewriter;
+import net.allenpixel.vmtool.StubEmitter;
 import java.io.InputStream;
 import java.nio.file.*;
 import java.util.*;
@@ -40,6 +42,43 @@ public final class RuntimeSelectionCheck {
             try (JarFile jar = new JarFile(output.toFile())) {
                 if (jar.getEntry(pool + ".class") == null) throw new AssertionError("interface lost");
             }
+            // Excluded helpers keep their exact Java bodies and expose a per-method reason.
+            JarRewriter bounded = new JarRewriter(Collections.emptySet(), Collections.emptySet(),
+                    Collections.singleton(owner), Collections.emptySet(), Collections.singleton(owner));
+            bounded.run(input.toString(), output.toString());
+            if (!bounded.converted().isEmpty()) throw new AssertionError("Java-only helper converted");
+            try (JarFile before = new JarFile(input.toFile()); JarFile after = new JarFile(output.toFile())) {
+                if (!Arrays.equals(before.getInputStream(before.getJarEntry(owner + ".class")).readAllBytes(),
+                        after.getInputStream(after.getJarEntry(owner + ".class")).readAllBytes()))
+                    throw new AssertionError("Java-only class bytes changed");
+            }
+            long boundaryRows = bounded.autoMethods().stream()
+                    .filter(row -> "JAVA_ONLY_FRAME_LIFECYCLE".equals(row.get("reasonCode"))
+                            && "rejected".equals(row.get("status")) && Boolean.FALSE.equals(row.get("converted"))).count();
+            if (boundaryRows != 2) throw new AssertionError("missing lifecycle reasons: " + bounded.autoMethods());
+            byte[] previousOutput = Files.readAllBytes(output);
+            for (Set<String> automatic : List.of(Collections.<String>emptySet(), Collections.singleton(owner))) {
+                try {
+                    new JarRewriter(Collections.singleton(marker), Collections.singleton(owner), automatic,
+                            Collections.emptySet(), Collections.singleton(owner)).run(input.toString(), output.toString());
+                    throw new AssertionError("explicit Java-only selection accepted");
+                } catch (CapabilityRejected expected) {
+                    if (!expected.code.equals("JAVA_ONLY_FRAME_LIFECYCLE") || !expected.identity.equals(marker)
+                            || !expected.backend.equals("native") || !expected.phase.equals("eligibility")) throw expected;
+                }
+                if (!Arrays.equals(previousOutput,Files.readAllBytes(output)))
+                    throw new AssertionError("rejection overwrote existing output");
+            }
+            VmRewriter.Result vm = new VmRewriter.Result();
+            vm.runtimeOrigins.put("renamed/Lifecycle", "net/allenpixel/vmrt/Frames");
+            vm.runtimeOrigins.put("renamed/Arena", "net/allenpixel/vmrt/FrameArena");
+            vm.runtimeOrigins.put("renamed/VM", "net/allenpixel/vmrt/VM");
+            vm.runtimeOrigins.put("net/allenpixel/vmrt/Frames", "payload/Frames");
+            if (!Main.javaOnlyRuntimeClasses(vm,StubEmitter.FrameMode.ARENA)
+                    .equals(Set.of("renamed/Lifecycle","renamed/Arena")))
+                throw new AssertionError("boundary did not use exact runtime origins");
+            if (!Main.javaOnlyRuntimeClasses(vm,StubEmitter.FrameMode.FRESH).isEmpty())
+                throw new AssertionError("fresh runtime selection changed");
             try {
                 new JarRewriter(Collections.singleton(pool + "#code#(I)I"), Collections.emptySet(),
                         Collections.singleton(pool), Collections.emptySet()).run(input.toString(), output.toString());

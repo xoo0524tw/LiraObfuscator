@@ -44,6 +44,7 @@ public final class JarRewriter {
     private final java.util.Set<String> skipClasses;   // e.g. facet-vm injected classes
     private final java.util.Set<String> autoAllClasses; // nativize every eligible method of these classes
     private final java.util.Set<String> forceClinitPrefix; // classes needing loader init despite no natives
+    private final java.util.Set<String> javaOnlyClasses; // exact injected lifecycle identities, after renaming
     private final java.util.Set<String> converted = new java.util.LinkedHashSet<>();
     private final Map<String,byte[]> originalBodies = new LinkedHashMap<>();
     private final Map<String,byte[]> loweredBodies = new LinkedHashMap<>();
@@ -60,10 +61,17 @@ public final class JarRewriter {
 
     public JarRewriter(java.util.Collection<String> selected, java.util.Set<String> skipClasses,
                        java.util.Set<String> autoAllClasses, java.util.Set<String> forceClinitPrefix) {
+        this(selected, skipClasses, autoAllClasses, forceClinitPrefix, java.util.Collections.emptySet());
+    }
+
+    public JarRewriter(java.util.Collection<String> selected, java.util.Set<String> skipClasses,
+                       java.util.Set<String> autoAllClasses, java.util.Set<String> forceClinitPrefix,
+                       java.util.Set<String> javaOnlyClasses) {
         this.selected = new java.util.LinkedHashSet<>(selected);
         this.skipClasses = new java.util.LinkedHashSet<>(skipClasses);
         this.autoAllClasses = new java.util.LinkedHashSet<>(autoAllClasses);
         this.forceClinitPrefix = new java.util.LinkedHashSet<>(forceClinitPrefix);
+        this.javaOnlyClasses = new java.util.LinkedHashSet<>(javaOnlyClasses);
     }
     public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
     public Map<String,byte[]> originalBodies() { return java.util.Collections.unmodifiableMap(originalBodies); }
@@ -137,7 +145,7 @@ public final class JarRewriter {
 
     private CEmitter.ClassRec process(ClassFile cf) throws Exception {
         String name = cf.className();
-        if (skipClasses.contains(name) && !autoAllClasses.contains(name)) return null;
+        if (skipClasses.contains(name) && !autoAllClasses.contains(name) && !javaOnlyClasses.contains(name)) return null;
         boolean auto = autoAllClasses.contains(name);
         if (!auto && selected.stream().noneMatch(s -> s.startsWith(name + "#"))) return null;
         if (auto) for (ClassFile.Member m : cf.methods) {
@@ -147,6 +155,20 @@ public final class JarRewriter {
             row.put("inputBinding","native-pass-input"); row.put("status","incomplete"); row.put("eligible",null);
             row.put("converted",false); row.put("reasonCode","ABORTED_BY_FAILURE");
             autoMethods.put(identity,row);
+        }
+        // Lifecycle helpers must not acquire another fixed-size C interpreter frame.
+        // Reject explicit requests before lowering or writing any candidate bytes.
+        if (javaOnlyClasses.contains(name)) {
+            String explicit = selected.stream().filter(s -> s.startsWith(name + "#")).findFirst().orElse(null);
+            if (explicit != null) throw new CapabilityRejected("native", explicit, "JAVA_ONLY_FRAME_LIFECYCLE",
+                    "arena lifecycle requires JVM execution: " + explicit);
+            for (ClassFile.Member m : cf.methods) {
+                String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
+                String reason = eligible(cf,m) ? "JAVA_ONLY_FRAME_LIFECYCLE" : "INELIGIBLE_MEMBER";
+                stats.skipReasons.add(identity + ": " + reason);
+                autoState(identity,false,reason);
+            }
+            return null;
         }
         // Runtime auto-selection also contains Pool, a Java interface. Interfaces
         // have no eligible native bodies; preserve them while retaining explicit
