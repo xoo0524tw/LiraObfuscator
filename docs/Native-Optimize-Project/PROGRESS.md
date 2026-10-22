@@ -94,3 +94,16 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 - [歸檔摘要](P0-P1-REVIEW-ARCHIVE.md)、[P2 開發計畫](P2-DEVELOPMENT-PLAN.md)、[P2-T0 基線](P2-T0-BASELINE-2026-10-18.md)、[P2-T1／T2 資格重驗](P2-T1-T2-REQUALIFY-2026-10-18.md)、[P2-T3 ASM tree stub 記錄](P2-T3-ASM-TREE-STUB-2026-10-18.md)、[Git 與 rollback 規範](01-Git-and-Delivery.md)、[arena／bridge ADR](adr/ADR-005-frame-arena-and-bridge-lifecycle.md)、[ASM tree stub ADR](adr/ADR-006-asm-tree-stub-generation.md)、[產品／基線 ADR](adr/ADR-012-product-and-corrected-baseline.md)。
 
 保留的日期化 JSON index／receipt、inventory 與 ADR 是固定身分的歷史證據或設計決策，不作目前進度宣告。過期 review 的刪除不表示新的功能／效能驗收通過。P1 的 function-verified 只涵蓋本檔「最新已驗證範圍」列出的項目，`last-release-good`、promotion、效能與 P7 防護強度各自另驗。
+
+## 2026-10-22 進度追加：T3 arena 邊界已實作，完整資格驗收中
+
+本節為 2026-10-22 的新增狀態；前述 2026-10-18 結果與失敗紀錄保留原樣。P2 仍 in progress，T4 尚未開始。
+
+- `8f19433` 依 ADR-005 §6 將 arena 模式的注入 `Frames`／`FrameArena` 設成精確 Java-only 邊界；12 方法逐項報 `JAVA_ONLY_FRAME_LIFECYCLE`，三個 initializer 維持 `INELIGIBLE_MEMBER`。明確要求邊界方法轉 Native 時，在 candidate 發布前精確拒絕。fresh 預設及業務方法的明確選取要求不變。
+- 新正式工具 SHA-256 `3ac4bfd6fdb2afaa0167b38f1525c35dcc851dcba4f172e94c01bd1ce6a647cf`，由獨立乾淨 `8f19433` checkout 建置，副本在 `.evidence/native-optimize/p2-t3-tool-3ac4bfd6/facet-native.jar`。舊 `05631d0d` 與其失敗 run 均保留。
+- focused：原失敗的 arena-recursion-depth × vm-native 在預設 stack 通過，JDK 8 重播通過；fresh 的同一 focused 案例也通過。四個 CLI 明確 Native 選取負例均精確拒絕，既有 output 未覆寫、不存在 output 未發布。邊界兩個 class 的位元組保持原樣，runtime Native 方法數 46→34，這項覆蓋差異必須另列。
+- 乾淨來源 `:facet-native:check` exit 0，19 task 全執行：75 contracts、700 remapper、1361 stub、593 arena、128 injection、10 harness tests、9 output cases、23 report cases，以及原有 25×2 矩陣。結束後 jar 仍等於 `3ac4bfd6`、checkout 仍乾淨。這些分母不代替完整 46×3。
+- `6e5c718` 補上內建 check 的凍結入口：新增 freezeDifferentialTool，verifyDifferential 明確傳 --tool-jar。實際 freeze 與接線 probe 通過；probe 不執行矩陣。此獨立 harness commit 不替換本輪正式工具身分。
+- 正式 fresh／arena 各 46×3 矩陣仍在執行，完成後各自接 JDK 8 重播與 error-observation 獨立 oracle。**目前只算修正已實作及 focused 驗證，不宣稱 arena 已完整 function-verified。** 尚未建立新的完整資格 index／tag。
+- stack 診斷：原 C interpreter entry 至少 12,560 B，acquire 三層至少增加 37,680 B 瞬間用量；原始 assembly、42 次掃描、舊 fresh JDK17 預設 stack 一次失敗均保留。JDK8 JNI 原始診斷有 13 個 JDK NetworkInterface 警告，另以既有明確分類確認業務輸出相符，不覆寫原 log。
+- [本輪紀錄](P2-T3-ARENA-BOUNDARY-2026-10-22.md)，證據與收據在 `.evidence/native-optimize/p2-t3-stack-cost-20261022/`。未重跑正式 benchmark、產品、retention、10 seed 或第二台機器；不宣稱效能、防護或 promotion 通過。完整資格完成後才續 T4。
