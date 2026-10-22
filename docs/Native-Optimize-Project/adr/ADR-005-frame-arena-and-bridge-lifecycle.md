@@ -168,3 +168,21 @@ release policy 不允許的 fallback 必須拒絕，不得用裸 Java 方法應�
 每個原本可轉換的方法在 `autoRuntimeMethods` 列出 `JAVA_ONLY_FRAME_LIFECYCLE`；initializer 等原本不合格的方法維持 `INELIGIBLE_MEMBER`。明確要求 Native 的方法若命中邊界，必須以相同 capability code 拒絕，不能自動降級。此檢查位於 NativeSemantics 改寫與候選產物寫入之前。業務方法的明確 VM／Native 選取及既有 strict policy 不變；partial vm-native 的 runtime Native 方法數須重新量測，不沿用 46。
 
 驗收要求為原 arena 46 × 3、JDK 8 重播與版本化 oracle、邊界方法逐項 report／Java Code 保留，以及明確選取邊界的拒絕負例。預設仍是 fresh；這項決策不宣稱效能通過、完整 Native VM 或 promotion-ready。回滾須連同選取邊界與其證據一起處理，不能恢復失敗組態後仍沿用 arena 的功能資格。
+
+## 7. Superseding finding：固定 Native reference table 仍超出 stack 預算（2026-10-22）
+
+§6 的 Java-only 邊界與 focused 成功並不足以建立完整資格。`3ac4bfd6` 的兩個完整 46 × 3 run 都在 `arena-recursion-depth` 的 vm-native cell 失敗，位置為 `unwind(64) → VM.run → Pool.code(Native Method)`；當時 `descend64` 與 `mutual64` 都已完成。這次保留兩個失敗 run，不能把它們換成 focused 成功或先前的 fresh 成功紀錄。
+
+除生命周期 helper 的瞬間高水位外，所有 Native 呼叫都配置固定 reference table。原容量為 `FNJ_MAX_SLOTS * 3 + 2 = 770` 個 handle；stack 與 locals 各最多 256 個 slot，sweep 完成後最多只可能保留 512 個不同的 owned handle。參數及 class/string cache handles 是借用的，不屬於這張 owned table。每個 bytecode 最多產生兩個 owned handle（包括 `new` 的 class/object 及 exceptional dispatch），sweep 只在 bytecode 邊界發生，維持 callback、引數及 Throwable 的暫存根。
+
+將 sweep 門檻設為 `2 * FNJ_MAX_SLOTS + 2 = 514`，保留原有兩個 overflow-headroom slot，實際 table 容量為 516。滿載 sweep 後仍有至少兩個位置可供下一個 bytecode 使用，且門檻前一格再新增兩個 handle 也不越界。x64 table 空間從 6160 B 降為 4128 B，每層省 2032 B；實際 compiler prologue 另行量測。不改 operand/local slot 上限、不移至 heap、不刪 root、不在 bytecode 中途掃描，也不提高 fixture stack。
+
+驗收新增直接呼叫正式 `fnj_sweep`／`FNJ_OWN` 的 C 合約：512 個同時存活的 handle、門檻前一格加兩個暫存根、反覆回收、不同 alias handle、primitive raw-bit 保守保留及借用根不得被刪除。再跑 JNI reference-roots、遞迴、雙 JDK focused 與全矩陣。§6 的 Java-only v1 邊界仍保留；本次不宣稱它單獨修好了整個 stack 問題。
+
+## 8. Superseding decision：以宣告尺寸配置 C operand／local arrays（2026-10-22）
+
+§7 的小 reference table 原型通過 66,319 項 C 檢查，舊表也在同一測試中因 stack budget 明確失敗；原型來源、exe 與報告均保留於 `.evidence/native-optimize/native-reference-check-9gwlic7c/`、`native-reference-check-sifvb07_/`。但降低 sweep 門檻會讓高 live-set 方法更頻繁掃描，效能尚未量測，因此不將這個原型當成正式修正。
+
+正式方案保留原 reference table 與 sweep 門檻，將固定 256-slot operand／local arrays 改為依 `md.maxStack`／`md.maxLocals` 的有界 C11 VLA，零尺寸各配置一格，並維持整段零初始化。兩個尺寸須先驗證在 0～256 內；無效 metadata 在 VLA 配置前回報 InternalError。Native pass 在 NativeSemantics lowering 後再次執行 BytecodeGuard，原本就驗證實際 body 的 stack／local 界線；不改已接受的方法上限。
+
+小 stub／getter 可省去約 4 KiB 的固定 slot 空間；最大合法 shape 仍保有原容量。JNI roots 的容量、sweep 時點與頻率都不改。以正式 `fnj_exec` 執行 tiny／最大／無效 shape，實測 Native activation 的 stack 範圍；metadata 放在另一個 translation unit，避免測試把 interpreter 特化成 void return 而消掉陣列。另保留 §7 的 root alias／借用根／滿載合約，但不沿用小表的容量宣稱。實際 prologue／動態空間與雙 JDK 遞迴仍須以新凍結工具驗證。
