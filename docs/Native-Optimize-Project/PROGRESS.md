@@ -107,3 +107,9 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 - 正式 fresh／arena 各 46×3 矩陣仍在執行，完成後各自接 JDK 8 重播與 error-observation 獨立 oracle。**目前只算修正已實作及 focused 驗證，不宣稱 arena 已完整 function-verified。** 尚未建立新的完整資格 index／tag。
 - stack 診斷：原 C interpreter entry 至少 12,560 B，acquire 三層至少增加 37,680 B 瞬間用量；原始 assembly、42 次掃描、舊 fresh JDK17 預設 stack 一次失敗均保留。JDK8 JNI 原始診斷有 13 個 JDK NetworkInterface 警告，另以既有明確分類確認業務輸出相符，不覆寫原 log。
 - [本輪紀錄](P2-T3-ARENA-BOUNDARY-2026-10-22.md)，證據與收據在 `.evidence/native-optimize/p2-t3-stack-cost-20261022/`。未重跑正式 benchmark、產品、retention、10 seed 或第二台機器；不宣稱效能、防護或 promotion 通過。完整資格完成後才續 T4。
+
+## 2026-10-22 進度追加：完整 run 證明 Java-only 邊界不足，Native frame 修正中
+
+`3ac4bfd6` 的 fresh、arena 完整矩陣都結束為 45 match＋1 run-failed，exit 1；失敗均為 arena-recursion-depth × vm-native，在 unwind64 經 VM.run 進 Native Pool.code 時 StackOverflowError。此前 focused 的成功與既有 check 通過不能取代這兩次失敗。兩個 JDK8 watcher 因來源未全綠而拒絕資格重播；未建立成功 index／tag。原始 run 與收據保留於 `.evidence/native-optimize/p2-t3-3ac4bfd6-failure-20261022/` 及各 run 目錄。
+
+ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通過 66,319 項 C 檢查，仍保留為探索結果，因其會改變 sweep 頻率。正式 C 修正保留原 768 門檻／770 容量，將 operand／locals 固定陣列改為有界宣告尺寸；目前 C 合約 tiny entry 8608 B、最大 shape 12672 B，舊固定陣列在 tiny entry budget 負例失敗。66,588 項 C root／entry 合約通過，涵蓋 512 live handles、aliases、borrowed roots、最大／無效 shape。新工具與完整資格尚待建立；P2 仍 in progress，fresh 預設不變，T4 尚未開始。
