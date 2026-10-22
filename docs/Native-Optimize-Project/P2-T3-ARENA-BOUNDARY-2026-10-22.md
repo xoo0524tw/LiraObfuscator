@@ -67,3 +67,11 @@ focused 產物中的兩個邊界 class 與 `vm-stage.jar` 逐位元組相同。�
 這輪沒有重跑產品啟動、retention、正式 benchmark 或 P7 攻測；沒有建立 last-release-good／promotion 候選，也沒有改 fresh 預設值。部分 vm-native 的 12 方法覆蓋差異須保留在後續效能與防護比較中。
 
 完整驗收完成後才繼續 T4 的 site metadata／ABI／cache 基礎。T4／T5 的 typed adapter 尚未實作，不能由本次 frame 邊界修正推論已完成。回滾以 `git revert 8f19433` 為實作單位，重新驗證成套產物；舊 arena × vm-native 已知會失敗，不可沿用新組態的資格。
+
+## 6. 完整矩陣的失敗追加
+
+上述「仍在執行」是本文件首次提交時的狀態。其後 `3ac4bfd6` 的 fresh、arena 完整矩陣都以 45 match＋1 run-failed 結束，exit 1。兩者均在 `arena-recursion-depth × vm-native` 的 `unwind64` 經 `VM.run` 進入 Native `Pool.code` 時發生 `StackOverflowError`；`descend64` 與 `mutual64` 已先完成。Java-only 生命週期邊界及 focused 的成功不足以完成 T3 資格。
+
+兩個 JDK 8 watcher 都因來源矩陣未全綠而拒絕繼續，沒有產生本工具的完整成功 index 或 tag。失敗收據為 `.evidence/native-optimize/p2-t3-3ac4bfd6-failure-20261022/FAILED-MATRICES-RECEIPT-20261022.json`；原 run、stdout、候選產物與 helper 快照均保留，不能由後續修正重新標成成功。
+
+後續獨立修正 `e22d1a8` 依方法已驗證的 `maxStack`／`maxLocals` 配置 C interpreter 的 operand／locals，保留原 reference sweep 門檻與容量。機制、正式工具及重新驗收結果另列於後續 Native frame 紀錄；本文件的 `3ac4bfd6` 工具身分及失敗判定保持不變。
