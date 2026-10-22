@@ -75,3 +75,5 @@ focused 產物中的兩個邊界 class 與 `vm-stage.jar` 逐位元組相同。�
 兩個 JDK 8 watcher 都因來源矩陣未全綠而拒絕繼續，沒有產生本工具的完整成功 index 或 tag。失敗收據為 `.evidence/native-optimize/p2-t3-3ac4bfd6-failure-20261022/FAILED-MATRICES-RECEIPT-20261022.json`；原 run、stdout、候選產物與 helper 快照均保留，不能由後續修正重新標成成功。
 
 後續獨立修正 `e22d1a8` 依方法已驗證的 `maxStack`／`maxLocals` 配置 C interpreter 的 operand／locals，保留原 reference sweep 門檻與容量。機制、正式工具及重新驗收結果另列於後續 Native frame 紀錄；本文件的 `3ac4bfd6` 工具身分及失敗判定保持不變。
+
+`ad1058d2` 工具重新驗收的結果見 [Native frame 修正紀錄](P2-T3-NATIVE-FRAME-2026-10-22.md)及 [機讀 index](P2-T3-NATIVE-FRAME-INDEX-2026-10-22.json)。它建立 T3 修正的限定功能證據，不取代本節的 3ac4bfd6 失敗，也不表示整個 P2 已完成。

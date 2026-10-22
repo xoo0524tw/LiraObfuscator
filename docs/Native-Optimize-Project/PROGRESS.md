@@ -113,3 +113,16 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 `3ac4bfd6` 的 fresh、arena 完整矩陣都結束為 45 match＋1 run-failed，exit 1；失敗均為 arena-recursion-depth × vm-native，在 unwind64 經 VM.run 進 Native Pool.code 時 StackOverflowError。此前 focused 的成功與既有 check 通過不能取代這兩次失敗。兩個 JDK8 watcher 因來源未全綠而拒絕資格重播；未建立成功 index／tag。原始 run 與收據保留於 `.evidence/native-optimize/p2-t3-3ac4bfd6-failure-20261022/` 及各 run 目錄。
 
 ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通過 66,319 項 C 檢查，仍保留為探索結果，因其會改變 sweep 頻率。正式 C 修正保留原 768 門檻／770 容量，將 operand／locals 固定陣列改為有界宣告尺寸；目前 C 合約 tiny entry 8608 B、最大 shape 12672 B，舊固定陣列在 tiny entry budget 負例失敗。66,588 項 C root／entry 合約通過，涵蓋 512 live handles、aliases、borrowed roots、最大／無效 shape。新工具與完整資格尚待建立；P2 仍 in progress，fresh 預設不變，T4 尚未開始。
+
+## 2026-10-22 進度追加：T3 Native frame 修正完成限定功能驗證
+
+本節取代同日「修正中」的目前狀態；前述 failed／pending 事件不覆寫。P2 仍 in progress，fresh 保持預設，T4 尚未實作。
+
+- `e22d1a8` 依已驗證 maxStack／maxLocals 配置有界 operand／locals，保留 reference sweep 門檻 768／容量 770。Native C 合約 66,594 項通過；tiny entry sampler 12,656→8,608 B，最大 shape 12,672 B，僅是 mock-JNI C stack 量測，不是吞吐量證據。
+- 新正式工具 `ad1058d2e03f5532d3b0c8d4147a43e218a4168cc7400c57602394faea3704a6`，由乾淨 `e22d1a8` checkout 建置，凍結於 `.evidence/native-optimize/p2-t3-stack-tool-ad1058d2/facet-native.jar`。與失敗的 3ac 工具只有 C interpreter 及 provenance 不同。
+- 乾淨完整 check exit 0，21 task 全執行；fresh／arena 各 46×3 正式矩陣頂層 46 match，各 110 execution match、14 expected reject、14 skip、0 incomplete selection。每種模式另有 20-process 壓力測試的一半，合計 20 process 全相符（兩 JDK、預設／-Xint／JNI 診斷）。
+- 每個模式的 JDK8 原始重播仍 exit 1：152 match、14 expected reject 無產物、14 skip 無產物、4 error-observation oracle mismatch。獨立四模式 JDK8 oracle exit 0，輸出同為 fdb365ae…、兩行版本差異及 completion contract 均核對；沒有把原始失敗改標全通過。
+- 每模式 34 個成功 vm-native 格逐項驗證 runtime 選取與 class bytes。arena runtime Native 方法數 34、fresh 46；12 個 Java-only 生命週期方法及三個 initializer 明列。四個明確選取負例精確拒絕、output 保全。此覆蓋差異不得隱去。
+- 先前 3ac 的兩份 45 match＋1 failed 完整 run 仍為失敗，小 reference table 原型也未交付。新工具沒有沿用兩者的資格。
+- [修正與驗收紀錄](P2-T3-NATIVE-FRAME-2026-10-22.md)、[機讀 index](P2-T3-NATIVE-FRAME-INDEX-2026-10-22.json)；封存 `.evidence/native-optimize/p2-t3-native-frame-qualified-20261022/`，7,598 檔，第二輪 digest 重算零失敗。
+- 狀態為 T3 本輪修正 function-verified，**不是整個 P2 完成**；效能／防護 not-evaluated、promotion not-established。未重跑產品、retention、多 seed 或第二台機器。下一步 T4 site metadata／ABI／cache 基礎。
