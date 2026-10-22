@@ -60,6 +60,7 @@ public final class Main {
   Path reportPath=opts.containsKey("report")?canonical(Paths.get(opts.get("report"))):work.resolve("capability-report.json");
   if(Files.exists(reportPath)||reportPath.equals(input)||reportPath.equals(output))throw new IllegalArgumentException("Report must be a new path distinct from input/output");
   ConversionReport capability=new ConversionReport(input,output,reportPath);
+  capability.root.put("vmFrameMode",frameMode.name().toLowerCase(Locale.ROOT));
   Path candidate=Files.createTempFile(output.getParent(),"facet-native-",".tmp");
   try {
   if(opts.containsKey("vm-select"))capability.requestFile(Paths.get(opts.get("vm-select")),"java-vm");
@@ -102,7 +103,7 @@ public final class Main {
    boolean natRt=opts.containsKey("vm-nativeize-runtime");
    JarRewriter rw=natRt
     ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
-        java.util.Collections.singleton(vmInjectedPool))
+        java.util.Collections.singleton(vmInjectedPool),javaOnlyRuntimeClasses(vmResult,frameMode))
     :new JarRewriter(selection.resolved.values(),vmInjected);
    capability.nativeStage(rw,vmResult);
    rw.run(current.toString(),candidate.toString());
@@ -138,6 +139,13 @@ public final class Main {
    try {capability.failure(failure);}catch(Exception reportFailure){failure.addSuppressed(reportFailure);}
    throw failure;
   } finally {Files.deleteIfExists(candidate);}
+ }
+ static Set<String> javaOnlyRuntimeClasses(VmRewriter.Result vm,StubEmitter.FrameMode frameMode) {
+  Set<String> classes=new LinkedHashSet<>();
+  if(frameMode==StubEmitter.FrameMode.ARENA) vm.runtimeOrigins.forEach((renamed,origin)-> {
+   if(origin.equals("net/allenpixel/vmrt/Frames")||origin.equals("net/allenpixel/vmrt/FrameArena"))classes.add(renamed);
+  });
+  return classes;
  }
  private static Path canonical(Path path)throws IOException {
   path=path.toAbsolutePath().normalize();

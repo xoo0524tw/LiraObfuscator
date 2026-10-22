@@ -158,3 +158,13 @@ release policy 不允許的 fallback 必須拒絕，不得用裸 Java 方法應�
 - P7 的實際防護強度：未執行攻測，`passed` 只表示這套固定測試未突破門檻。
 - caller-sensitive API 的支援擴充：v1 保留現行的 CALLER_SENSITIVE 拒絕，擴充須另立 ADR 並附雙 loader／Lookup corpus。
 - `last-release-good` 與 promotion：未建立。功能合格不等於 release 合格。
+
+## 6. Superseding decision：arena 生命週期保留 Java（2026-10-22）
+
+來源為 `7d2d7d8` 的 T3 失敗與凍結工具 `05631d0d`。以相同 Zig 0.15.2、windows-x64、`-O1` 編譯原失敗 run 的 `jnic_interp.c`，`fnj_exec` prologue 配置 12,488 B，另 push 八個 8 B 暫存器；連同 return address，每次 entry 至少 12,560 B，尚未包含 JNI／Java bridge。組合語言保存在 `.evidence/native-optimize/p2-t3-stack-cost-20261022/jnic_interp.s`。原 trace 的 `Frames.acquire → arena → peek` 三層 interpreter 同時存活，因此只算這三次 entry 就增加至少 37,680 B 的瞬間 stack 高水位。這不是每層遞迴都永久累加三次 acquire：helper 返回後會退棧。fresh 的 `Frame.<init>` 只配置兩個陣列，initializer 不參與 Native 自動選取，因此沒有對應的三層 interpreter entry；其 JVM 成本尚未逐位元組量測。
+
+採用 T3 §8 的方向一。在 `arena` 模式，注入的 `Frames`、`FrameArena` 整個類別保留 Java，涵蓋 acquire／release／clear／spill／disable，避免生命週期路徑再繞進固定大 stack 的 C interpreter。邊界以 runtime origin 對應改名後的精確 class identity，不能用 payload 類別名稱猜測。fresh 模式保留既有選取。
+
+每個原本可轉換的方法在 `autoRuntimeMethods` 列出 `JAVA_ONLY_FRAME_LIFECYCLE`；initializer 等原本不合格的方法維持 `INELIGIBLE_MEMBER`。明確要求 Native 的方法若命中邊界，必須以相同 capability code 拒絕，不能自動降級。此檢查位於 NativeSemantics 改寫與候選產物寫入之前。業務方法的明確 VM／Native 選取及既有 strict policy 不變；partial vm-native 的 runtime Native 方法數須重新量測，不沿用 46。
+
+驗收要求為原 arena 46 × 3、JDK 8 重播與版本化 oracle、邊界方法逐項 report／Java Code 保留，以及明確選取邊界的拒絕負例。預設仍是 fresh；這項決策不宣稱效能通過、完整 Native VM 或 promotion-ready。回滾須連同選取邊界與其證據一起處理，不能恢復失敗組態後仍沿用 arena 的功能資格。
