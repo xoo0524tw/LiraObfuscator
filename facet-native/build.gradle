@@ -96,6 +96,13 @@ tasks.register('verifyFrameArena', JavaExec) {
     mainClass = 'net.allenpixel.vmrt.FrameArenaCheck'
 }
 tasks.named('check') { dependsOn 'verifyFrameArena' }
+
+tasks.register('verifyNativeReferenceTable', Exec) {
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    commandLine 'python', 'scripts/check-native-reference-table.py'
+}
+tasks.named('check') { dependsOn 'verifyNativeReferenceTable' }
 tasks.register('verifyRuntimeInjection', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

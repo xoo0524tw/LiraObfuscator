@@ -489,7 +489,18 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
     const fnj_mdef* md = &fnj_mdefs[defIdx];
     const unsigned char* code = g_code + md->codeOff;
     const jint* remap = fnj_remaps + md->remapBase;
-    fnj_slot st[FNJ_MAX_SLOTS] = {{0}}, va[FNJ_MAX_SLOTS] = {{0}};
+    /* BytecodeGuard verifies these bounds again after NativeSemantics lowering.
+       Validate before allocating, including for a damaged native metadata table.
+       Tiny VM stubs/getters must not pay for 512 slots at every recursive entry. */
+    if (md->maxStack < 0 || md->maxStack > FNJ_MAX_SLOTS ||
+        md->maxLocals < 0 || md->maxLocals > FNJ_MAX_SLOTS) {
+        fnj_throw_by_name(env, "java/lang/InternalError", "fnj: invalid frame limits");
+        res.threw = 1; return res;
+    }
+    jint stackSlots = md->maxStack ? md->maxStack : 1;
+    jint localSlots = md->maxLocals ? md->maxLocals : 1;
+    fnj_slot st[stackSlots], va[localSlots];
+    memset(st, 0, sizeof(st)); memset(va, 0, sizeof(va));
     jobject refs[FNJ_REF_LIMIT + 2];
     jint refCount = 0;
     jint sp = 0, pc = 0, pcOp = 0;
