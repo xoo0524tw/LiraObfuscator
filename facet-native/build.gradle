@@ -114,8 +114,23 @@ tasks.register('verifyStubEmitter', JavaExec) {
     mainClass = 'net.allenpixel.vmtool.StubEmitterCheck'
 }
 tasks.named('check') { dependsOn 'verifyStubEmitter' }
-tasks.register('verifyDifferential', Exec) {
+tasks.register('freezeDifferentialTool') {
     dependsOn jar
+    doLast {
+        def evidenceRoot = rootProject.file('.evidence/native-optimize').toPath()
+        java.nio.file.Files.createDirectories(evidenceRoot)
+        def destination = java.nio.file.Files.createTempDirectory(evidenceRoot, 'check-tool-')
+        def frozen = destination.resolve('facet-native.jar')
+        java.nio.file.Files.copy(tasks.named('jar').get().archiveFile.get().asFile.toPath(), frozen)
+        def sha = java.security.MessageDigest.getInstance('SHA-256').digest(frozen.toFile().bytes).encodeHex().toString()
+        java.nio.file.Files.writeString(destination.resolve('TOOL-SHA256.txt'), sha+'  facet-native.jar\n')
+        ext.frozenToolJar = frozen.toFile()
+        logger.lifecycle('Differential tool frozen: '+frozen+' (SHA-256 '+sha+')')
+    }
+}
+
+tasks.register('verifyDifferential', Exec) {
+    dependsOn 'freezeDifferentialTool'
     workingDir rootProject.projectDir
     environment 'JAVA_HOME', System.getProperty('java.home')
     doFirst {
@@ -123,7 +138,8 @@ tasks.register('verifyDifferential', Exec) {
         ext.evidenceDirectory = destination
         commandLine 'python', 'scripts/differential-check.py', '--fixtures',
                 'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation,protected-access,constructor-access,class-identity,optional-dependency,bridge-identity,bridge-interface,bridge-super,protected-external,hidden-receiver,wide-receiver,optional-caller',
-                '--modes', 'vm,native', '--out', destination.absolutePath
+                '--modes', 'vm,native', '--tool-jar', tasks.named('freezeDifferentialTool').get().frozenToolJar.absolutePath,
+                '--out', destination.absolutePath
     }
 }
 tasks.register('verifyHarness', Exec) {
