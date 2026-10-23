@@ -126,3 +126,16 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 先前 3ac 的兩份 45 match＋1 failed 完整 run 仍為失敗，小 reference table 原型也未交付。新工具沒有沿用兩者的資格。
 - [修正與驗收紀錄](P2-T3-NATIVE-FRAME-2026-10-22.md)、[機讀 index](P2-T3-NATIVE-FRAME-INDEX-2026-10-22.json)；封存 `.evidence/native-optimize/p2-t3-native-frame-qualified-20261022/`，7,598 檔，第二輪 digest 重算零失敗。
 - 狀態為 T3 本輪修正 function-verified，**不是整個 P2 完成**；效能／防護 not-evaluated、promotion not-established。未重跑產品、retention、多 seed 或第二台機器。下一步 T4 site metadata／ABI／cache 基礎。
+
+## 2026-10-23 進度追加：P2-T4 site metadata／ABI／cache 基礎完成限定功能驗證
+
+本節為 2026-10-23 的新增狀態；前述 T3 與失敗紀錄保留原樣。P2 仍 in progress，T5 尚未開始。
+
+- `713daa2` 對每個動態 invoke／field 指令記錄穩定 `BridgePlan`（siteId = 原始 bytecode PC），program pool 產生版本化 site table，runtime 以 caller `Context`、實際 `Pool`、`codeId` 與 ABI 驗證 table，並持有 lazy immutable `AdapterEntry` cache。所有 site 仍只走 legacy opcode；typed invoke／field 留待 T5／T6，cache 淘汰／卸載／integrity 留待 T7。`ConversionReport` 新增 ABI／feature／generator／layout／frame mode／invoke／field mode／逐 site 與計數。
+- 開發中發現 T4 初版把 erased putfield bridge 的 operand 排成 (value, receiver)，與 `(Object, field)V` descriptor 相反，造成 `bad kind 9`。`713daa2` 改回 receiver-first，`recordSite` 記錄實際 program 順序；`BridgePlanCheck` 同時斷言 direct `PUTF_*`（plain register）與 erased bridge（packed INVOKE_V）佈局。此缺陷在凍結前修正，未進入正式 run。
+- 正式工具 SHA-256 `43e108929a043bc7c2acbccf7b9fe3fcb0f581f4e5d6d9e4d195d7a5bf4f72f5`，由乾淨 `713daa2` detached checkout 建置，凍結於 `.evidence/native-optimize/p2-t4-tool-43e10892/facet-native.jar`；provenance `sourceHead` = `713daa2`、`dirtyStatus` 空、51 來源檔。
+- 乾淨來源 `:facet-native:check` BUILD SUCCESSFUL 13m 58s，23 actionable tasks 全部執行：75 contracts、700 remapper、1361 stub、593 arena、66,594 項 Native C 合約、192 injection、23 report、9 output、BridgePlan（7 sites：3 erased／4 direct）、ProgramState；內建矩陣 25 match、39 execution match、3 expected reject、0 incomplete。第一次 check 因未設 `FACET_CC` 有 16 個 native CONVERT-FAILED（BUILD FAILED），原始 log 保留為 attempt1，屬環境設定缺漏。
+- 完整 fresh／arena 各 46×3：兩者頂層皆 46 match、110 execution match、14 expected reject、14 skip、0 incomplete；第一次在主要 dirty 工作樹啟動的 fresh run 已停止並封存為 `p2-t4-fresh-43e10892-dirty-interrupted`，不列入分母；`report.json` 均記 `source.head` = `713daa2`、`source.status` = `""`、`toolJarSha256` = `43e10892…`。每個 frame 的 34 個成功 vm-native 格逐項驗證：ABI=1、features=1、generator=`facet-vm/2`、site／frame／arena layout=1、typed=refused=0、legacy=requested；兩 run 各 396 sites（297 invoke、99 field）全 legacy。coverage 的 `nativeRuntime` fresh 61、arena 49，差 12 對應 T3 的 Java-only 邊界，必須帶入效能／防護比較。
+- 兩個 frame 的 JDK 8 原始重播皆 exit 1：各 184 列中 152 match、14 expected reject 無產物、14 skip 無產物、4 `error-observation` oracle mismatch。獨立 JDK 8 四模式 oracle 兩個 run 皆 exit 0，normalized hash 同為 `fdb365ae…`，completion contract 成立；原始非零結果保留，沒有改標全通過。
+- [T4 記錄](P2-T4-SITE-BINDING-2026-10-23.md)；證據在 `.evidence/native-optimize/p2-t4-fresh-43e10892/`、`p2-t4-arena-43e10892/`、兩者 `-replay8`／`-oracle8`、`p2-t4-tool-43e10892/`、`p2-t4-clean-check-713daa2/`，27 檔 hash index 為 `p2-t4-43e10892-SHA256SUMS.txt`（`sha256sum -c` 全 OK）。
+- 狀態為 T4 function-verified，**不是整個 P2 完成**；typed adapter 尚未實作、cache 尚無淘汰／卸載、效能與防護 not-evaluated、promotion not-established。未重跑產品、retention、多 seed 或第二台機器。下一步 T5 typed invoke。
