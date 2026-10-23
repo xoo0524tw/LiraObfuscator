@@ -70,6 +70,8 @@ public final class VM {
         java.util.concurrent.atomic.AtomicReference<Context> slot = CONTEXTS.get(lookup.lookupClass());
         Context ctx = slot.get();
         if (ctx == null) { slot.compareAndSet(null, new Context(lookup)); ctx = slot.get(); }
+        ProgramState program = ctx.program(p, codeId);
+        program.checkFrame(f);
         int[] code = p.code(codeId);
         Object[] cp = ctx.constants(p, codeId);
         int[] pcs = p.pcMap(codeId);

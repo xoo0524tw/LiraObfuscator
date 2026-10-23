@@ -1,0 +1,39 @@
+package net.allenpixel.vmrt;
+
+/** Versioned contract between a generated CodePool and this interpreter.
+ *
+ *  MAJOR changes whenever the Frame layout, the Pool interface, the register operand
+ *  encoding or the site-table layout changes. A FEATURE_* bit advertises an optional
+ *  layout a pool may require; a pool requiring a bit this runtime does not implement is
+ *  rejected before any user code executes. GENERATOR is a receipt: a pool and runtime
+ *  built by different generators are treated as a mixed pair, never as compatible. */
+public final class RuntimeAbi {
+    public static final int MAJOR = 1;
+
+    public static final int FEATURE_SITES = 1;
+    public static final int FEATURE_TYPED_INVOKE = 1 << 1;   // reserved for the typed invoke route
+    public static final int FEATURE_TYPED_FIELD = 1 << 2;    // reserved for the typed field route
+    public static final int SUPPORTED = FEATURE_SITES;
+
+    /** Layout versions bound by MAJOR 1. Kept explicit so a change is a deliberate edit. */
+    public static final int FRAME_LAYOUT = 1;
+    public static final int SITE_LAYOUT = 1;
+    public static final int ARENA_CLEAR_POLICY = 1;
+
+    public static final String GENERATOR = "facet-vm/2";
+
+    private RuntimeAbi() {}
+
+    public static void check(int major, int features, String generator) {
+        if (major != MAJOR)
+            throw new IllegalStateException("facet-vm: unsupported runtime ABI " + major
+                    + " (this runtime implements " + MAJOR + ")");
+        int unsupported = features & ~SUPPORTED;
+        if (unsupported != 0)
+            throw new IllegalStateException("facet-vm: pool requires unsupported features 0x"
+                    + Integer.toHexString(unsupported));
+        if (!GENERATOR.equals(generator))
+            throw new IllegalStateException("facet-vm: mixed pool/runtime generator " + generator
+                    + " (expected " + GENERATOR + ")");
+    }
+}

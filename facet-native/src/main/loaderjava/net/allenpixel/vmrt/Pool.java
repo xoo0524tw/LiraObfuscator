@@ -3,6 +3,12 @@ package net.allenpixel.vmrt;
 /** Program data source implemented by the generated CodePool class. All arrays are
  *  materialized (decrypted) at class-init; accessors are straight field reads. */
 public interface Pool {
+    int abi();                      // RuntimeAbi.MAJOR this pool was generated for
+    int features();                 // RuntimeAbi.FEATURE_* layouts the pool requires
+    String generator();             // generator identity, checked against the runtime receipt
+    int wCount(int codeId);         // minimum long-register count the frame must provide
+    int rCount(int codeId);         // minimum reference-register count the frame must provide
+    int[] sites(int codeId);        // header, fixed site rows, packed register inputs
     int[] code(int codeId);
     Object[] consts(int codeId);    // immutable template; caller Context owns resolved copies
     int opcodeKey();

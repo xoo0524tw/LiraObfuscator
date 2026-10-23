@@ -771,6 +771,8 @@ public final class Lifter {
             case 0xB2: {
                 int kind = fieldKind(in.a);
                 String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
+                int refTag = cf.cp.get(in.a).tag;
+                int opWord = outWords.size();
                 if (needsFieldBridge(owner, fdesc)) {
                     String erased = "()" + eraseFieldDesc(fdesc);
                     String temp = "c$" + out.erasedBridges.size();
@@ -787,18 +789,27 @@ public final class Lifter {
                     int[] arr = new int[ops.size()];
                     for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
                     emit(op, arr);
+                    recordSite(in, refTag, Isa.SFLD_GET, owner, name, fdesc, new int[0], new int[0],
+                            dst, retK, cpIdx, op, true, opWord);
                     pushNew(retK);
                     return false;
                 }
                 int dst = T(depth, kind);
-                emit(getsOp(kind), out.addField(Isa.SFLD_GET, owner, name, fdesc), dst);
+                int cpIdx = out.addField(Isa.SFLD_GET, owner, name, fdesc);
+                emit(getsOp(kind), cpIdx, dst);
+                recordSite(in, refTag, Isa.SFLD_GET, owner, name, fdesc, new int[0], new int[0],
+                        dst, kind, cpIdx, getsOp(kind), false, opWord);
                 pushNew(kind);
                 return false;
             }
             case 0xB3: {
                 int kind = fieldKind(in.a);
                 String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
+                int refTag = cf.cp.get(in.a).tag;
                 int v = takeTop(kind);
+                int opWord = outWords.size();
+                int[] inPacked = new int[]{(v << 1) | (kind == K_A ? 0 : 1)};
+                int[] inKinds = new int[]{kind};
                 if (needsFieldBridge(owner, fdesc)) {
                     String erased = "(" + eraseFieldDesc(fdesc) + ")V";
                     String temp = "c$" + out.erasedBridges.size();
@@ -806,16 +817,25 @@ public final class Lifter {
                     out.consts.get(cpIdx).bridge = true;
                     out.erasedBridges.add(new String[]{String.valueOf(Isa.SFLD_PUT), owner, name, fdesc, temp, erased, "putstatic",
                             "0", String.valueOf(cpIdx), String.valueOf(in.pc)});
-                    emit(Isa.INVOKE_V, cpIdx, 1, (v << 1) | (kind == K_A ? 0 : 1));
+                    emit(Isa.INVOKE_V, cpIdx, 1, inPacked[0]);
+                    recordSite(in, refTag, Isa.SFLD_PUT, owner, name, fdesc, inPacked, inKinds,
+                            -1, 0, cpIdx, Isa.INVOKE_V, true, opWord);
                     return false;
                 }
-                emit(putsOp(kind), out.addField(Isa.SFLD_PUT, owner, name, fdesc), v);
+                int cpIdx = out.addField(Isa.SFLD_PUT, owner, name, fdesc);
+                emit(putsOp(kind), cpIdx, v);
+                recordSite(in, refTag, Isa.SFLD_PUT, owner, name, fdesc, inPacked, inKinds,
+                        -1, 0, cpIdx, putsOp(kind), false, opWord);
                 return false;
             }
             case 0xB4: {
                 int kind = fieldKind(in.a);
                 String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
+                int refTag = cf.cp.get(in.a).tag;
                 int o = takeTop(K_A);
+                int opWord = outWords.size();
+                int[] inPacked = new int[]{o << 1};
+                int[] inKinds = new int[]{K_A};
                 if (needsFieldBridge(owner, fdesc)) {
                     String erased = "(Ljava/lang/Object;)" + eraseFieldDesc(fdesc);
                     String temp = "c$" + out.erasedBridges.size();
@@ -827,18 +847,23 @@ public final class Lifter {
                     int dst = T(depth, retK);
                     List<Integer> ops = new ArrayList<>();
                     if (retK >= 1 && retK <= 8) ops.add(retK);
-                    ops.add(cpIdx); ops.add(dst); ops.add(1); ops.add(o << 1);
+                    ops.add(cpIdx); ops.add(dst); ops.add(1); ops.add(inPacked[0]);
                     int op = retK == 0 ? Isa.INVOKE_V : retK == K_A ? Isa.INVOKE_A : Isa.INVOKE_W;
                     int[] arr = new int[ops.size()];
                     for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
                     emit(op, arr);
+                    recordSite(in, refTag, Isa.FLD_GET, owner, name, fdesc, inPacked, inKinds,
+                            dst, retK, cpIdx, op, true, opWord);
                     sregs[depth] = dst;
                     skinds[depth] = retK;
                     depth++;
                     return false;
                 }
                 int dst = T(depth, kind);
-                emit(getfOp(kind), out.addField(Isa.FLD_GET, owner, name, fdesc), dst, o);
+                int cpIdx = out.addField(Isa.FLD_GET, owner, name, fdesc);
+                emit(getfOp(kind), cpIdx, dst, o);
+                recordSite(in, refTag, Isa.FLD_GET, owner, name, fdesc, inPacked, inKinds,
+                        dst, kind, cpIdx, getfOp(kind), false, opWord);
                 sregs[depth] = dst;
                 skinds[depth] = kind;
                 depth++;
@@ -847,8 +872,12 @@ public final class Lifter {
             case 0xB5: {
                 int kind = fieldKind(in.a);
                 String owner = refClass(in.a), name = fieldName(in.a), fdesc = fieldDesc(in.a);
+                int refTag = cf.cp.get(in.a).tag;
                 int v = takeTop(kind);
                 int o = takeTop(K_A);
+                int opWord = outWords.size();
+                int[] inPacked = new int[]{(v << 1) | (kind == K_A ? 0 : 1), o << 1};
+                int[] inKinds = new int[]{kind, K_A};
                 if (needsFieldBridge(owner, fdesc)) {
                     String erased = "(Ljava/lang/Object;" + eraseFieldDesc(fdesc) + ")V";
                     String temp = "c$" + out.erasedBridges.size();
@@ -856,10 +885,18 @@ public final class Lifter {
                     out.consts.get(cpIdx).bridge = true;
                     out.erasedBridges.add(new String[]{String.valueOf(Isa.FLD_PUT), owner, name, fdesc, temp, erased, "putfield",
                             "0", String.valueOf(cpIdx), String.valueOf(in.pc)});
-                    emit(Isa.INVOKE_V, cpIdx, 2, (o << 1), (v << 1) | (kind == K_A ? 0 : 1));
+                    // The erased bridge descriptor is (Object, field)V, so the call's operand
+                    // order is receiver then value, unlike the direct PUTF_* encoding.
+                    emit(Isa.INVOKE_V, cpIdx, 2, inPacked[1], inPacked[0]);
+                    recordSite(in, refTag, Isa.FLD_PUT, owner, name, fdesc,
+                            new int[]{inPacked[1], inPacked[0]}, new int[]{K_A, kind},
+                            -1, 0, cpIdx, Isa.INVOKE_V, true, opWord);
                     return false;
                 }
-                emit(putfOp(kind), out.addField(Isa.FLD_PUT, owner, name, fdesc), v, o);
+                int cpIdx = out.addField(Isa.FLD_PUT, owner, name, fdesc);
+                emit(putfOp(kind), cpIdx, v, o);
+                recordSite(in, refTag, Isa.FLD_PUT, owner, name, fdesc, inPacked, inKinds,
+                        -1, 0, cpIdx, putfOp(kind), false, opWord);
                 return false;
             }
             case 0xB6: case 0xB7: case 0xB8: case 0xB9: return invokeOp(in);
@@ -1293,7 +1330,10 @@ public final class Lifter {
 
         int cpIdx;
         int constKind;
+        boolean erasedBridge;
+        int refTag = cf.cp.get(in.a).tag;
         if (needsMethodBridge(refClass(in.a), desc)) {
+            erasedBridge = true;
             // R6 first: an erased bridge also preserves super dispatch (the
             // bridge body uses invokespecial) while staying lazy.
             String origOwner = refClass(in.a), origName = methodName(in.a);
@@ -1306,19 +1346,20 @@ public final class Lifter {
                 erased = erasedMethodDesc(desc);
             }
             String temp = "c$" + out.erasedBridges.size();
-            int refTag = cf.cp.get(in.a).tag;
             cpIdx = out.addMethod(Isa.CALL_STATIC, out.owner, temp, erased);
             out.consts.get(cpIdx).bridge = true;
             out.erasedBridges.add(new String[]{String.valueOf(kind), origOwner, origName, desc, temp, erased, "method",
                     String.valueOf(refTag), String.valueOf(cpIdx), String.valueOf(in.pc)});
             constKind = Isa.CALL_STATIC;
         } else if (kind == Isa.CALL_SUPER) {
+            erasedBridge = false;
             String bridge = "v$" + out.superBridges.size();
             out.superBridges.add(new String[]{refClass(in.a), methodName(in.a), desc, bridge,
                     cf.cp.get(in.a).tag == Cp.IFACEMETHODREF ? "interface" : "class"});
             cpIdx = out.addMethod(kind, out.owner, bridge, desc);
             constKind = kind;
         } else {
+            erasedBridge = false;
             cpIdx = out.addMethod(kind, refClass(in.a), methodName(in.a), desc);
             constKind = kind;
         }
@@ -1329,14 +1370,30 @@ public final class Lifter {
         int dst = retKind == 0 ? -1 : kind == Isa.CALL_NEW ? recv : T(depth, retKind);
         if (retKind != 0) ops.add(dst);
         ops.add(n);
-        if (hasRecv && kind != Isa.CALL_NEW) ops.add(recv << 1);
-        for (int k = 0; k < nParams; k++) {
-            ops.add(argKinds[k] == K_A ? (argRegs[k] << 1) : ((argRegs[k] << 1) | 1));
+        int[] inPacked = new int[n];
+        int[] inKinds = new int[n];
+        int ip = 0;
+        if (hasRecv && kind != Isa.CALL_NEW) {
+            ops.add(recv << 1);
+            inPacked[ip] = recv << 1;
+            inKinds[ip] = K_A;
+            ip++;
         }
+        for (int k = 0; k < nParams; k++) {
+            int packed = argKinds[k] == K_A ? (argRegs[k] << 1) : ((argRegs[k] << 1) | 1);
+            ops.add(packed);
+            inPacked[ip] = packed;
+            inKinds[ip] = argKinds[k];
+            ip++;
+        }
+        if (ip != n) throw new LiftFail("invoke site register count mismatch");
         int op = retKind == 0 ? Isa.INVOKE_V : retKind == K_A ? Isa.INVOKE_A : Isa.INVOKE_W;
         int[] arr = new int[ops.size()];
         for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
+        int opWord = outWords.size();
         emit(op, arr);
+        recordSite(in, refTag, kind, refClass(in.a), methodName(in.a), desc, inPacked, inKinds,
+                dst, retKind, cpIdx, op, erasedBridge, opWord);
         if (retKind != 0 && kind != Isa.CALL_NEW) pushNew(retKind);
         return false;
     }
@@ -1426,6 +1483,10 @@ public final class Lifter {
             spec[slot] = nv;
         }
         for (Map.Entry<Integer, Integer> e : blockVpc.entrySet()) e.setValue(vpcRemap.get(e.getValue()));
+        for (BridgePlan p : out.sites) {
+            if (p.opWord < 0 || p.opWord >= n) throw new LiftFail("site opcode word out of range");
+            p.opVpc = wordRemap[p.opWord];
+        }
     }
 
     private void patch() {
@@ -1447,6 +1508,7 @@ public final class Lifter {
             spec[slot] = target;
         }
         if (SHUFFLE_BLOCKS && blockVpc.size() > 1) shuffleRanges(random);
+        else for (BridgePlan p : out.sites) p.opVpc = p.opWord;
         int[] program = new int[outWords.size()];
         for (int i = 0; i < program.length; i++) program[i] = outWords.get(i);
         out.program = program;
@@ -1455,6 +1517,19 @@ public final class Lifter {
         out.opcodeWords = opw;
         out.pcMap = new int[program.length];
         for (int i = 0; i < program.length; i++) out.pcMap[i] = wordPc.get(i);
+        // Emission follows the CFG worklist (handlers can precede their try body), so the
+        // site list is re-sorted to the original bytecode order the runtime table promises.
+        out.sites.sort((a, b) -> Integer.compare(a.siteId, b.siteId));
+        int previousSite = -1;
+        for (BridgePlan p : out.sites) {
+            if (p.opVpc < 0 || p.opVpc >= program.length)
+                throw new LiftFail("site opcode word out of range at pc " + p.siteId);
+            if (p.siteId <= previousSite) throw new LiftFail("duplicate site pc " + p.siteId);
+            previousSite = p.siteId;
+            if (program[p.opVpc] != p.vmOpcode)
+                throw new LiftFail("site opcode mismatch at pc " + p.siteId);
+            if (p.constIndex < 0) throw new LiftFail("site constant missing at pc " + p.siteId);
+        }
         out.wCount = wTempBase + maxDepth + 1;   // +1: join-move scratch
         out.rCount = rTempBase + maxDepth + 2;   // excReg + join-move scratch
         out.excReg = excReg;
@@ -1478,6 +1553,22 @@ public final class Lifter {
             h[4 * i + 3] = e.catchType == 0 ? -1 : out.addClass(catchDesc(e.catchType));
         }
         out.handlers = h;
+    }
+
+    // ---------------------------------------------------------------- sites
+
+    /** Records one dynamic site. siteId is the original PC, which is unique within a method
+     *  and survives block shuffling; opWord is remapped to opVpc during the final layout. */
+    private void recordSite(Bytecode.Insn in, int refTag, int callKind, String owner, String name,
+                            String desc, int[] inPacked, int[] inKinds, int dstReg, int dstKind,
+                            int constIndex, int vmOpcode, boolean erasedBridge, int opWord) {
+        BridgePlan plan = new BridgePlan(out.owner, out.name, out.desc, in.pc, in.op, refTag, callKind,
+                owner, name, desc, isPresentRef(owner), inPacked, inKinds,
+                dstReg, dstKind, erasedBridge);
+        plan.opWord = opWord;
+        plan.constIndex = constIndex;
+        plan.vmOpcode = vmOpcode;
+        out.sites.add(plan);
     }
 
     // ---------------------------------------------------------------- emit
