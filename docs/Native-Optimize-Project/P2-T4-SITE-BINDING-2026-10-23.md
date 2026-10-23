@@ -62,7 +62,7 @@ coverage 的 `nativeRuntime` 在 fresh 為 61、arena 為 49，差 12，對應 T
 
 commit 前工作樹的 check（head `cf9c951`、dirtyStatus 列出 T4 變更）亦為 BUILD SUCCESSFUL（14m 46s，17 executed／6 up-to-date）；其 51 個來源檔在 CRLF 正規化後與 `713daa2` 相同，只作為開發期佐證，正式資格以乾淨 check 與兩個完整矩陣為準。
 
-T4 證據的 27 檔 hash index 是 `.evidence/native-optimize/p2-t4-43e10892-SHA256SUMS.txt`，實際 `sha256sum -c` 全數 OK；乾淨 check 的 report、空的 `source.patch`（clean run 無 diff）、內建矩陣 jar 與兩次 log 另存 `.evidence/native-optimize/p2-t4-clean-check-713daa2/`，該目錄有自身 `SHA256SUMS.txt`。
+T4 證據的 27 檔 hash index 是 `.evidence/native-optimize/p2-t4-43e10892-SHA256SUMS.txt`，在專案根目錄執行 `sha256sum -c` 全數 OK；乾淨 check 的 report、空的 `source.patch`（clean run 無 diff）、內建矩陣 jar 與兩次 log 另存 `.evidence/native-optimize/p2-t4-clean-check-713daa2/`，該目錄有自身 `SHA256SUMS.txt`。
 
 ## 6. 限制與下一步
 
