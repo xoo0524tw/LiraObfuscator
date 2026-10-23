@@ -207,6 +207,27 @@ public final class ConversionReport {
         if (vm != null) {
             root.put("vmRuntimeOrigins",vm.runtimeOrigins); root.put("vmProgramPoolClass",vm.poolClass);
             root.put("vmProgramPoolSha256",vm.poolBytes == null ? null : hash(vm.poolBytes));
+            root.put("vmRuntimeAbi",vm.runtimeAbi);
+            root.put("vmRuntimeFeatures",vm.runtimeFeatures);
+            root.put("vmRuntimeGenerator",vm.runtimeGenerator);
+            root.put("vmSiteLayout",net.allenpixel.vmrt.RuntimeAbi.SITE_LAYOUT);
+            root.put("vmFrameLayout",net.allenpixel.vmrt.RuntimeAbi.FRAME_LAYOUT);
+            root.put("vmArenaClearPolicy",net.allenpixel.vmrt.RuntimeAbi.ARENA_CLEAR_POLICY);
+            root.put("vmFrameMode",vm.frameMode);
+            // T4 records every site but executes all of them through the legacy opcodes.
+            root.put("vmInvokeMode","legacy-resolved-handles");
+            root.put("vmFieldMode","legacy-resolved-handles");
+            root.put("vmSites",vm.sites);
+            long typed = vm.sites.stream().filter(r -> "typed".equals(r.get("route"))).count();
+            long refused = vm.sites.stream().filter(r -> "refused".equals(r.get("route"))).count();
+            long legacy = vm.sites.size() - typed - refused;
+            long invokes = vm.sites.stream().filter(r -> ((Integer)r.get("opcode")) >= 0xB6).count();
+            root.put("vmRequestedSiteCount",vm.sites.size());
+            root.put("vmTypedSiteCount",typed);
+            root.put("vmLegacySiteCount",legacy);
+            root.put("vmRefusedSiteCount",refused);
+            root.put("vmInvokeSiteCount",invokes);
+            root.put("vmFieldSiteCount",vm.sites.size() - invokes);
         }
         if (stage == null) return;
         root.put("nativePassInputSha256",stage.inputSha256());

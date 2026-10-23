@@ -121,6 +121,18 @@ tasks.register('verifyStubEmitter', JavaExec) {
     mainClass = 'net.allenpixel.vmtool.StubEmitterCheck'
 }
 tasks.named('check') { dependsOn 'verifyStubEmitter' }
+tasks.register('verifyBridgePlan', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmtool.BridgePlanCheck'
+}
+tasks.named('check') { dependsOn 'verifyBridgePlan' }
+tasks.register('verifyProgramState', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmrt.ProgramStateCheck'
+}
+tasks.named('check') { dependsOn 'verifyProgramState' }
 tasks.register('freezeDifferentialTool') {
     dependsOn jar
     doLast {

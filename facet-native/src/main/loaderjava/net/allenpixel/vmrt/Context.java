@@ -10,8 +10,20 @@ public final class Context {
     final MethodHandles.Lookup lookup;
     final Map<String, Class<?>> classes = new HashMap<String, Class<?>>();
     private final Map<Pool, Map<Integer, Object[]>> constants = new IdentityHashMap<Pool, Map<Integer, Object[]>>();
+    private final Map<Pool, Map<Integer, ProgramState>> programs = new IdentityHashMap<Pool, Map<Integer, ProgramState>>();
 
     Context(MethodHandles.Lookup lookup) { this.lookup = lookup; }
+
+    /** The cache key is this caller Context (the owner), the actual Pool instance, the
+     *  codeId and the ABI checked while creating the state. Creation is synchronized; the
+     *  returned state is immutable and every execution-path read is lock-free. */
+    synchronized ProgramState program(Pool pool, int codeId) {
+        Map<Integer, ProgramState> rows = programs.get(pool);
+        if (rows == null) { rows = new HashMap<Integer, ProgramState>(); programs.put(pool, rows); }
+        ProgramState state = rows.get(codeId);
+        if (state == null) { state = ProgramState.create(this, pool, codeId); rows.put(codeId, state); }
+        return state;
+    }
 
     synchronized Object[] constants(Pool pool, int codeId) {
         Map<Integer, Object[]> rows = constants.get(pool);

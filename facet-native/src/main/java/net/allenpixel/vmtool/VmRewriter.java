@@ -9,10 +9,12 @@ import net.allenpixel.nativetool.CapabilityRejected;
 import net.allenpixel.nativetool.classfile.BytecodeGuard;
 import net.allenpixel.nativetool.serialize.Descriptor;
 import net.allenpixel.vmrt.Isa;
+import net.allenpixel.vmrt.RuntimeAbi;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -47,6 +49,13 @@ public final class VmRewriter {
         public final Map<String,Integer> codeIds = new LinkedHashMap<>();
         public final Map<String,String> runtimeOrigins = new LinkedHashMap<>();
         public final List<Map<String,Object>> semanticsBridges = new ArrayList<>();
+        /** Runtime contract actually emitted into the pool. */
+        public int runtimeAbi = RuntimeAbi.MAJOR;
+        public int runtimeFeatures = RuntimeAbi.FEATURE_SITES;
+        public String runtimeGenerator = RuntimeAbi.GENERATOR;
+        public String frameMode;
+        /** One receipt row per dynamic invoke/field site, in original bytecode order. */
+        public final List<Map<String,Object>> sites = new ArrayList<>();
     }
 
     private final Set<String> selected;
@@ -100,6 +109,7 @@ public final class VmRewriter {
         poolName = ren.pkg + "/" + randIdent(rnd, 4, 10);
         Result result = new Result();
         result.poolClass = poolName;
+        result.frameMode = frameMode.name().toLowerCase(java.util.Locale.ROOT);
         // R6: payload-internal names gate erased caller bridges. A call/field
         // whose owner or descriptor references outside the payload (and not
         // java/*) gets a same-arity erased bridge so the runtime never
@@ -172,6 +182,7 @@ public final class VmRewriter {
                             try {
                                 List<Map<String,Object>> bridges = lowerCheckedCasts(cf,m,castHelpers);
                                 VmMethod vm = Lifter.lift(cf, m, new Random(rnd.nextLong()));
+                                vm.inputHash = sha256Hex(data);
                                 attachReceiverTypes(cf, m, vm);
                                 result.semanticsBridges.addAll(bridges);
                                 vms.add(vm);
@@ -240,6 +251,7 @@ public final class VmRewriter {
             outEntries.put(e.getKey() + ".class", ClassWriter.write(cf));
         }
 
+        for (VmMethod vm : all) collectSites(result, vm);
         VmEncoder enc = new VmEncoder(rnd);
         result.poolBytes = CodePoolGen.generate(poolName, all, ren, enc, rnd);
         outEntries.put(poolName + ".class", result.poolBytes);
@@ -368,8 +380,14 @@ public final class VmRewriter {
     private static void attachReceiverTypes(ClassFile cf, ClassFile.Member m, VmMethod vm) {
         for (String[] b : vm.erasedBridges) {
             if (!carriesReceiver(b)) continue;
+            int siteId = Integer.parseInt(b[9]);
             String type = BytecodeGuard.declaringAwareReceiver(cf.className(), b[1], b[2], b[3], !b[6].equals("method"));
             b[9] = type != null ? type : b[1];
+            for (BridgePlan p : vm.sites)
+                if (p.siteId == siteId) {
+                    p.receiverType = b[9];
+                    p.receiverBasis = type != null ? "declaring-aware" : "symbolic-owner";
+                }
         }
     }
 
@@ -799,10 +817,63 @@ public final class VmRewriter {
         }
         for (String need : new String[]{"net/allenpixel/vmrt/VM.class", "net/allenpixel/vmrt/Frame.class",
                 "net/allenpixel/vmrt/Pool.class", "net/allenpixel/vmrt/Isa.class",
-                "net/allenpixel/vmrt/FrameArena.class", "net/allenpixel/vmrt/Frames.class"}) {
+                "net/allenpixel/vmrt/FrameArena.class", "net/allenpixel/vmrt/Frames.class",
+                "net/allenpixel/vmrt/RuntimeAbi.class", "net/allenpixel/vmrt/SiteSpec.class",
+                "net/allenpixel/vmrt/AdapterEntry.class", "net/allenpixel/vmrt/ProgramState.class"}) {
             if (!out.containsKey(need)) throw new IllegalStateException("missing runtime resource: " + need);
         }
         return out;
+    }
+
+    /** One receipt per dynamic site: stable identity from the input class plus the
+     *  generated half the runtime will validate. Legacy routing is explicit, not implied. */
+    private static void collectSites(Result result, VmMethod vm) {
+        String method = vm.owner + "#" + vm.name + "#" + vm.desc;
+        for (BridgePlan p : vm.sites) {
+            Map<String,Object> row = new LinkedHashMap<>();
+            row.put("method", method);
+            row.put("inputClassSha256", vm.inputHash);
+            row.put("siteId", p.siteId);
+            row.put("originalPc", p.originalPc());
+            row.put("opcode", p.opcode);
+            row.put("refTag", p.refTag);
+            row.put("callKind", p.callKind);
+            row.put("opVpc", p.opVpc);
+            row.put("vmOpcode", p.vmOpcode);
+            row.put("constIndex", p.constIndex);
+            row.put("targetOwner", p.targetOwner);
+            row.put("targetName", p.targetName);
+            row.put("targetDesc", p.targetDesc);
+            row.put("targetPresent", p.targetPresent);
+            row.put("receiverType", p.receiverType);
+            row.put("receiverBasis", p.receiverBasis);
+            row.put("route", p.typed() ? "typed" : "legacy");
+            row.put("routeReason", p.routeReason);
+            row.put("adapterBodyHash", p.adapterBodyHash);
+            row.put("erasedBridge", p.erasedBridge);
+            row.put("dstReg", p.dstReg);
+            row.put("dstKind", p.dstKind);
+            List<Map<String,Object>> inputs = new ArrayList<>();
+            for (int k = 0; k < p.inputPacked.length; k++) {
+                Map<String,Object> in = new LinkedHashMap<>();
+                in.put("register", p.inputPacked[k] >>> 1);
+                in.put("kind", p.inputKinds[k]);
+                inputs.add(in);
+            }
+            row.put("inputs", inputs);
+            result.sites.add(row);
+        }
+    }
+
+    private static String sha256Hex(byte[] data) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
+            StringBuilder b = new StringBuilder(digest.length * 2);
+            for (byte x : digest) b.append(String.format("%02x", x & 0xFF));
+            return b.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     static byte[] readAll(InputStream in) throws Exception {

@@ -21,6 +21,7 @@ public final class VmMethod {
 
     public String owner, name, desc;
     public boolean isStatic;
+    public String inputHash;   // SHA-256 of the input class bytes, for site receipts
     public int[] program;       // plaintext word stream (encrypted at pack time)
     public int[] opcodeWords;   // word positions holding opcodes (for permutation)
     public List<Const> consts = new ArrayList<>();
@@ -36,6 +37,8 @@ public final class VmMethod {
     // index 9; VmRewriter replaces it with the reconstructed verifier receiver type
     // (or null) before the bridges are deduplicated and emitted.
     public final List<String[]> erasedBridges = new ArrayList<>();
+    /** One plan per dynamic invoke/field instruction, in original bytecode order. */
+    public final List<BridgePlan> sites = new ArrayList<>();
 
     public int addConst(Const c) {
         consts.add(c);

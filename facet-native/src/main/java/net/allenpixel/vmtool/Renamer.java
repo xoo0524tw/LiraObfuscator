@@ -33,7 +33,8 @@ public final class Renamer {
             p.append(randIdent(rnd, 2, 6, true));
         }
         pkg = p.toString();
-        for (String cls : new String[]{"Isa", "Pool", "Frame", "VM", "Context", "FrameArena", "Frames"}) {
+        for (String cls : new String[]{"Isa", "Pool", "Frame", "VM", "Context", "FrameArena", "Frames",
+                "RuntimeAbi", "SiteSpec", "AdapterEntry", "ProgramState"}) {
             map.put("net/allenpixel/vmrt/" + cls, pkg + "/" + randIdent(rnd, 3, 8, false));
         }
         List<String[]> rows = new ArrayList<>();

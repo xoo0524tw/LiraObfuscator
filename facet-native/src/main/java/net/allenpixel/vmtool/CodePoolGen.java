@@ -4,6 +4,7 @@ import net.allenpixel.nativetool.classfile.ClassFile;
 import net.allenpixel.nativetool.classfile.ClassWriter;
 import net.allenpixel.nativetool.classfile.Cp;
 import net.allenpixel.vmrt.Isa;
+import net.allenpixel.vmrt.RuntimeAbi;
 
 import java.util.List;
 import java.util.Random;
@@ -33,6 +34,9 @@ public final class CodePoolGen {
         addField(cf, "KEYS", "[I");
         addField(cf, "EXCREG", "[I");
         addField(cf, "CHECKSUMS", "[I");
+        addField(cf, "WCOUNTS", "[I");
+        addField(cf, "RCOUNTS", "[I");
+        addField(cf, "SITES", "[[I");
 
         String vmName = ren.name("net/allenpixel/vmrt/VM");
         int unpack = cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8(ren.name("net/allenpixel/vmrt/Isa"))),
@@ -47,7 +51,8 @@ public final class CodePoolGen {
         int est = 0;
         for (int i = 0; i < n; i++) {
             VmMethod m = methods.get(i);
-            int cost = m.program.length * 2 + m.consts.size() * 40 + m.pcMap.length * 2 + 200;
+            int cost = m.program.length * 2 + m.consts.size() * 40 + m.pcMap.length * 2
+                    + siteRow(m).length * 2 + 200;
             if (est + cost > 24000 && i > start) { batches.add(new Integer[]{start, i}); start = i; est = 0; }
             est += cost;
         }
@@ -64,6 +69,8 @@ public final class CodePoolGen {
         emitIntArray(cl, cf, "KEYS", keyArray(methods));
         emitIntArray(cl, cf, "EXCREG", excArray(methods));
         emitIntArray(cl, cf, "CHECKSUMS", checksumArray(methods, enc));
+        emitIntArray(cl, cf, "WCOUNTS", countArray(methods, true));
+        emitIntArray(cl, cf, "RCOUNTS", countArray(methods, false));
         emitOuterArrays(cl, cf, n);
         int k = 0;
         for (Integer[] b : batches) {
@@ -96,6 +103,9 @@ public final class CodePoolGen {
         addMethod(cf, "install$", "()V", ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, boot, 1, 0);
 
         // ---- Pool implementation
+        addPoolMethod(cf, "wCount", "(I)I", "WCOUNTS", "[I", 1);
+        addPoolMethod(cf, "rCount", "(I)I", "RCOUNTS", "[I", 1);
+        addPoolMethod(cf, "sites", "(I)[I", "SITES", "[[I", 0);
         addPoolMethod(cf, "code", "(I)[I", "CODE", "[[I", 0);
         addPoolMethod(cf, "consts", "(I)[Ljava/lang/Object;", "CONSTS", "[[Ljava/lang/Object;", 0);
         addPoolMethod(cf, "handlers", "(I)[I", "HANDLERS", "[[I", 0);
@@ -106,6 +116,15 @@ public final class CodePoolGen {
         Asm opcodeKey = new Asm(cf);
         opcodeKey.pushInt(enc.xorKey()); opcodeKey.op(Asm.IRETURN);
         addMethod(cf, "opcodeKey", "()I", ClassFile.ACC_PUBLIC, opcodeKey, 1, 1);
+        Asm abi = new Asm(cf);
+        abi.pushInt(RuntimeAbi.MAJOR); abi.op(Asm.IRETURN);
+        addMethod(cf, "abi", "()I", ClassFile.ACC_PUBLIC, abi, 1, 1);
+        Asm features = new Asm(cf);
+        features.pushInt(RuntimeAbi.FEATURE_SITES); features.op(Asm.IRETURN);
+        addMethod(cf, "features", "()I", ClassFile.ACC_PUBLIC, features, 1, 1);
+        Asm generator = new Asm(cf);
+        generator.pushString(RuntimeAbi.GENERATOR); generator.op(Asm.ARETURN);
+        addMethod(cf, "generator", "()Ljava/lang/String;", ClassFile.ACC_PUBLIC, generator, 1, 1);
 
         return ClassWriter.write(cf);
     }
@@ -126,6 +145,37 @@ public final class CodePoolGen {
         int[] a = new int[methods.size()];
         for (int i = 0; i < a.length; i++) a[i] = Isa.streamSum(enc.permute(methods.get(i).program, methods.get(i).opcodeWords));
         return a;
+    }
+
+    private static int[] countArray(List<VmMethod> methods, boolean words) {
+        int[] a = new int[methods.size()];
+        for (int i = 0; i < a.length; i++) a[i] = words ? methods.get(i).wCount : methods.get(i).rCount;
+        return a;
+    }
+
+    /** Site table layout (RuntimeAbi.SITE_LAYOUT 1): a count header, one fixed row per
+     *  site, then the packed register inputs. ProgramState validates every bound and the
+     *  contiguity of the input region before execution. */
+    static int[] siteRow(VmMethod m) {
+        List<BridgePlan> sites = m.sites;
+        int inputWords = 0;
+        for (BridgePlan p : sites) inputWords += p.inputPacked.length;
+        int[] out = new int[1 + sites.size() * 8 + inputWords];
+        out[0] = sites.size();
+        int row = 1;
+        int input = 1 + sites.size() * 8;
+        for (BridgePlan p : sites) {
+            out[row++] = p.siteId;
+            out[row++] = p.opVpc;
+            out[row++] = p.vmOpcode;
+            out[row++] = p.constIndex;
+            out[row++] = p.dstReg;
+            out[row++] = p.dstKind;
+            out[row++] = input;
+            out[row++] = p.inputPacked.length;
+            for (int packed : p.inputPacked) out[input++] = packed;
+        }
+        return out;
     }
 
     /** static int[] FIELD = new int[]{...}; */
@@ -158,6 +208,7 @@ public final class CodePoolGen {
         outer(a, cf, "CONSTS", "[[Ljava/lang/Object;", "[Ljava/lang/Object;", n);
         outer(a, cf, "HANDLERS", "[[I", "[I", n);
         outer(a, cf, "PCMAPS", "[[I", "[I", n);
+        outer(a, cf, "SITES", "[[I", "[I", n);
     }
 
     private static void outer(Asm a, ClassFile cf, String field, String fieldDesc, String rowDesc, int n) {
@@ -175,6 +226,8 @@ public final class CodePoolGen {
         storeStream(h, cf, index, "HANDLERS", VmEncoder.encryptIntArray(m.handlers, m.key + 1), m.key + 1, unpack);
         // PCMAPS[index]
         storeStream(h, cf, index, "PCMAPS", VmEncoder.encryptIntArray(m.pcMap, m.key + 2), m.key + 2, unpack);
+        // SITES[index]
+        storeStream(h, cf, index, "SITES", VmEncoder.encryptIntArray(siteRow(m), m.key + 3), m.key + 3, unpack);
         // CONSTS[index] = new Object[n]{...}
         int rowLocal = 0;
         int cpRow = cf.addMemberRef(Cp.FIELDREF, cf.thisClass, cf.addUtf8("CONSTS"), cf.addUtf8("[[Ljava/lang/Object;"));
