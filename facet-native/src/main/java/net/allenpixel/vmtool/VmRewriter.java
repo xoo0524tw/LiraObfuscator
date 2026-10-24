@@ -294,6 +294,10 @@ public final class VmRewriter {
         for (VmMethod vm : all) collectSites(result, vm);
         VmEncoder enc = new VmEncoder(rnd);
         result.poolBytes = CodePoolGen.generate(poolName, all, ren, enc, rnd);
+        // The report names the features the generated pool actually requires, not the
+        // Result's initializer: a typed conversion must record FEATURE_TYPED_INVOKE, and
+        // the capability checker treats a stale 1 as a false statement in the evidence.
+        result.runtimeFeatures = CodePoolGen.featureMask(all);
         outEntries.put(poolName + ".class", result.poolBytes);
 
         Map<String, byte[]> runtime = runtimeClasses();
