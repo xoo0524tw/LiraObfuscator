@@ -171,7 +171,10 @@ public final class Isa {
     public static final int IF_IMM_GE = 156;
     public static final int IF_IMM_GT = 157;
     public static final int IF_IMM_LE = 158;
-    public static final int COUNT = 159;
+    /** TYPED_INVOKE siteId — one whole single-operation invoke call executed by a per-site
+     *  (Frame)void adapter in the original caller, addressed by site id. P2-T5. */
+    public static final int TYPED_INVOKE = 159;
+    public static final int COUNT = 160;
 
     /** Invoke kinds (spec[0] before resolution). */
     public static final int CALL_STATIC = 0, CALL_VIRTUAL = 1, CALL_ITF = 2,
