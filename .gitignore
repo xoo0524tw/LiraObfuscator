@@ -19,6 +19,8 @@ bin/
 # Per-session agent memory. Churns on every session and records no product
 # behavior, so it is not versioned. .serena/project.yml stays tracked as config.
 .workbuddy-ai/memory/
+.opencode/memory/
+.mimosa/
 
 # Local runtime output and serialized user state
 ZKM_*.log
