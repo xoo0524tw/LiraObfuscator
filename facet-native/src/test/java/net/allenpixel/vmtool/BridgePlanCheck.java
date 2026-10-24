@@ -179,6 +179,13 @@ public final class BridgePlanCheck {
                 if (typedCount != 1)
                     throw new AssertionError("expected exactly 1 typed site, got " + typedCount);
 
+                // The pool feature mask follows the routes actually present; the conversion
+                // report must record the same mask (the stale-initializer defect this guards).
+                int mask = CodePoolGen.featureMask(java.util.Collections.singletonList(auto));
+                if (mask != (net.allenpixel.vmrt.RuntimeAbi.FEATURE_SITES
+                        | net.allenpixel.vmrt.RuntimeAbi.FEATURE_TYPED_INVOKE))
+                    throw new AssertionError("typed fixture feature mask " + mask);
+
                 Lifter.INVOKE_TYPED = "typed-required";
                 try {
                     Lifter.lift(cf, method, new Random(20261023));

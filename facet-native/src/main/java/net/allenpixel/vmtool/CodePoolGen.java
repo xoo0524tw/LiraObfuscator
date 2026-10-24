@@ -139,8 +139,9 @@ public final class CodePoolGen {
 
     /** FEATURE_SITES always; FEATURE_TYPED_INVOKE only when at least one site takes the
      *  typed route, so a pool that needs the adapter table advertises it and a runtime
-     *  without typed support rejects the pair before any user code runs. */
-    private static int featureMask(List<VmMethod> methods) {
+     *  without typed support rejects the pair before any user code runs. Package scope so
+     *  VmRewriter records the same mask in the conversion report. */
+    static int featureMask(List<VmMethod> methods) {
         for (VmMethod m : methods)
             for (BridgePlan p : m.sites)
                 if (p.typed()) return RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
