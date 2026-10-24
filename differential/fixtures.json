@@ -1419,6 +1419,23 @@
           "ok"
         ]
       }
+    },
+    {
+      "id": "typed-interface-caller",
+      "title": "typed invoke adapters emitted into an interface caller (public static, invokeinterface/invokestatic)",
+      "main": "diff.TypedInterfaceCaller",
+      "audit": "P2-T5 corpus addition: the interface-caller adapter shape was uncovered because interface-caller's only site is a super call",
+      "vmSelect": [
+        "diff/TypedInterfaceCaller$Service#call#()I",
+        "diff/TypedInterfaceCaller$Service#combined#(I)I"
+      ],
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": [
+          "42:50"
+        ]
+      }
     }
   ]
 }
