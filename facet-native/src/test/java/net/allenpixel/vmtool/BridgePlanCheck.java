@@ -2,6 +2,7 @@ package net.allenpixel.vmtool;
 
 import net.allenpixel.nativetool.classfile.ClassFile;
 import net.allenpixel.nativetool.classfile.ClassReader;
+import net.allenpixel.vmrt.Isa;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -111,8 +112,14 @@ public final class BridgePlanCheck {
                 }
                 if (p.erasedBridge) erased++;
                 else direct++;
-                if (!p.typed() && !"typed-adapter-not-implemented".equals(p.routeReason))
-                    throw new AssertionError("legacy site lost its route reason");
+                // T4 asserted the placeholder; T5's lifter writes the mode-based reason for
+                // every site, so the vocabulary is now explicit and finite.
+                if (!p.typed() && !"invoke-mode-legacy".equals(p.routeReason)
+                        && !"erased-bridge-keeps-legacy".equals(p.routeReason)
+                        && !"special-or-constructor-keeps-legacy".equals(p.routeReason)
+                        && !"typed-field-t6-reserved".equals(p.routeReason))
+                    throw new AssertionError("legacy site " + p.siteId + " lost its route reason: "
+                            + p.routeReason);
             }
             if (erased != 3 || direct != 4)
                 throw new AssertionError("expected 3 erased and 4 direct sites, got " + erased + "/" + direct);
@@ -134,6 +141,56 @@ public final class BridgePlanCheck {
             }
             System.out.println("BridgePlan check passed: " + first.sites.size() + " sites ("
                     + erased + " erased, " + direct + " direct)");
+
+            // ---- T5: typed routing under typed-auto and typed-required ----
+            String previousMode = Lifter.INVOKE_TYPED;
+            try {
+                Lifter.INVOKE_TYPED = "typed-auto";
+                VmMethod auto = Lifter.lift(cf, method, new Random(20261023));
+                int typedCount = 0;
+                for (BridgePlan p : auto.sites) {
+                    if (p.erasedBridge) {
+                        if (p.typed() || p.vmOpcode == Isa.TYPED_INVOKE)
+                            throw new AssertionError("erased site " + p.siteId + " left the legacy route");
+                        if (!"erased-bridge-keeps-legacy".equals(p.routeReason))
+                            throw new AssertionError("erased site " + p.siteId + " lost its reason");
+                        continue;
+                    }
+                    if (p.opcode <= 0xB5) {
+                        // Field sites stay legacy until T6.
+                        if (p.typed() || !"typed-field-t6-reserved".equals(p.routeReason))
+                            throw new AssertionError("field site " + p.siteId + " took the typed route");
+                        continue;
+                    }
+                    // The only non-erased invoke site here is the direct String.length call.
+                    if (!p.typed() || p.vmOpcode != Isa.TYPED_INVOKE)
+                        throw new AssertionError("eligible site " + p.siteId + " stayed legacy");
+                    if (auto.program[p.opVpc] != Isa.TYPED_INVOKE)
+                        throw new AssertionError("typed site " + p.siteId + " opcode word mismatch");
+                    if (auto.program[p.opVpc + 1] != p.siteId)
+                        throw new AssertionError("typed site " + p.siteId + " operand is not the original PC");
+                    if (!"typed-auto-eligible".equals(p.routeReason))
+                        throw new AssertionError("typed site " + p.siteId + " lost its reason");
+                    if (p.dstKind == 0 ? p.dstReg != -1
+                            : (p.dstReg < 0 || p.dstReg >= (p.dstKind == 9 ? auto.rCount : auto.wCount)))
+                        throw new AssertionError("typed site " + p.siteId + " destination invalid");
+                    typedCount++;
+                }
+                if (typedCount != 1)
+                    throw new AssertionError("expected exactly 1 typed site, got " + typedCount);
+
+                Lifter.INVOKE_TYPED = "typed-required";
+                try {
+                    Lifter.lift(cf, method, new Random(20261023));
+                    throw new AssertionError("typed-required accepted ineligible sites");
+                } catch (Lifter.LiftFail failure) {
+                    if (!failure.getMessage().startsWith("typed-required:"))
+                        throw new AssertionError("typed-required failed for the wrong reason", failure);
+                }
+            } finally {
+                Lifter.INVOKE_TYPED = previousMode;
+            }
+            System.out.println("BridgePlan check passed: typed-auto routing and typed-required refusal");
         } finally {
             Lifter.PAYLOAD_CLASSES = previousPayload;
         }

@@ -54,8 +54,29 @@ public final class VmRewriter {
         public int runtimeFeatures = RuntimeAbi.FEATURE_SITES;
         public String runtimeGenerator = RuntimeAbi.GENERATOR;
         public String frameMode;
+        /** P2-T5 invoke routing actually applied to this conversion. */
+        public String invokeMode = "legacy";
         /** One receipt row per dynamic invoke/field site, in original bytecode order. */
         public final List<Map<String,Object>> sites = new ArrayList<>();
+    }
+
+    /** The accepted vocabulary for {@code --vm-invoke-mode}. legacy keeps every site on the
+     *  boxing dispatch; typed-auto routes eligible sites through per-site (Frame)void caller
+     *  adapters and leaves the rest legacy with a reason; typed-required also refuses any
+     *  conversion that contains an ineligible site. */
+    public enum InvokeMode {
+        LEGACY, TYPED_AUTO, TYPED_REQUIRED;
+
+        public static InvokeMode fromOption(String v) {
+            if ("legacy".equals(v)) return LEGACY;
+            if ("typed-auto".equals(v)) return TYPED_AUTO;
+            if ("typed-required".equals(v)) return TYPED_REQUIRED;
+            throw new IllegalArgumentException(
+                    "--vm-invoke-mode must be legacy, typed-auto or typed-required, got: " + v);
+        }
+
+        /** The label written to reports and passed to the lifter. */
+        public String label() { return name().toLowerCase(java.util.Locale.ROOT).replace('_', '-'); }
     }
 
     private final Set<String> selected;
@@ -65,6 +86,7 @@ public final class VmRewriter {
     private final long seed;
     private final boolean nativeizeRuntime;
     private final StubEmitter.FrameMode frameMode;
+    private final InvokeMode invokeMode;
     private final Set<String> matched = new LinkedHashSet<>();
     private String poolName;
     private java.util.function.Consumer<CapabilityRejected> rejectionObserver = e -> {};
@@ -85,6 +107,13 @@ public final class VmRewriter {
     public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed,
                       boolean shuffleBlocks, boolean foldImmediates, boolean nativeizeRuntime,
                       StubEmitter.FrameMode frameMode) {
+        this(selected, annotationFqcn, suggestOnly, seed, shuffleBlocks, foldImmediates,
+                nativeizeRuntime, frameMode, InvokeMode.LEGACY);
+    }
+
+    public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed,
+                      boolean shuffleBlocks, boolean foldImmediates, boolean nativeizeRuntime,
+                      StubEmitter.FrameMode frameMode, InvokeMode invokeMode) {
         this.selected = new LinkedHashSet<>(selected);
         this.selfAnnoDesc = annotationFqcn != null ? descOf(annotationFqcn) : null;
         this.vetoDesc = descOf(SELF_VETO);
@@ -96,6 +125,9 @@ public final class VmRewriter {
         // Default-off per P2 §16: frame reuse changes the stub's shape and must be opt-in until it
         // has passed the same matrix the legacy path passed.
         this.frameMode = frameMode;
+        // Same rule for the typed route (P2 §10): the defaults stay legacy until T5 has its
+        // own qualification; typed-auto/typed-required are explicit opt-ins.
+        this.invokeMode = invokeMode;
     }
 
     private static String descOf(String fqcn) { return "L" + fqcn.replace('.', '/') + ";"; }
@@ -110,6 +142,7 @@ public final class VmRewriter {
         Result result = new Result();
         result.poolClass = poolName;
         result.frameMode = frameMode.name().toLowerCase(java.util.Locale.ROOT);
+        result.invokeMode = invokeMode.label();
         // R6: payload-internal names gate erased caller bridges. A call/field
         // whose owner or descriptor references outside the payload (and not
         // java/*) gets a same-arity erased bridge so the runtime never
@@ -125,6 +158,7 @@ public final class VmRewriter {
             }
         }
         Lifter.PAYLOAD_CLASSES = payloadClasses;
+        Lifter.INVOKE_TYPED = invokeMode.label();
         try {
         Map<String, byte[]> outEntries = new LinkedHashMap<>();
         Map<String, ClassFile> owners = new LinkedHashMap<>();
@@ -248,6 +282,12 @@ public final class VmRewriter {
             }
             addBridges(cf, perOwner.get(e.getKey()));
             result.semanticsBridges.addAll(addErasedBridges(cf, perOwner.get(e.getKey())));
+            // Typed adapters come last so their t$N names cannot collide with the bridge
+            // helpers; a typed site's adapter body carries the exact original opcode, so the
+            // bridge passes above stay byte-identical whether the site routes typed or legacy.
+            int typedAdapters = TypedAdapterEmitter.emit(cf, perOwner.get(e.getKey()), ren);
+            if (typedAdapters > 0)
+                System.out.println("[facet-vm] typed adapters " + typedAdapters + " in " + e.getKey());
             outEntries.put(e.getKey() + ".class", ClassWriter.write(cf));
         }
 
@@ -274,7 +314,10 @@ public final class VmRewriter {
             }
         }
         return result;
-        } finally { Lifter.PAYLOAD_CLASSES = null; }
+        } finally {
+            Lifter.PAYLOAD_CLASSES = null;
+            Lifter.INVOKE_TYPED = "legacy";
+        }
     }
 
     private static ClassFile.Member findMethod(ClassFile cf, VmMethod vm) {
@@ -514,7 +557,9 @@ public final class VmRewriter {
      *  paramMap and must agree on which entries go to Frame.r rather than Frame.w. */
     static final int K_A = 9;
 
-    private static List<String> splitParams(String desc) {
+    /** Descriptor parameter split; package scope because TypedAdapterEmitter reuses the
+     *  same parsing for adapter checkcast targets. */
+    static List<String> splitParams(String desc) {
         List<String> out = new ArrayList<>();
         int i = 1;
         while (desc.charAt(i) != ')') {
@@ -849,6 +894,8 @@ public final class VmRewriter {
             row.put("receiverBasis", p.receiverBasis);
             row.put("route", p.typed() ? "typed" : "legacy");
             row.put("routeReason", p.routeReason);
+            row.put("adapterName", p.adapterName);
+            row.put("adapterDesc", p.adapterDesc);
             row.put("adapterBodyHash", p.adapterBodyHash);
             row.put("erasedBridge", p.erasedBridge);
             row.put("dstReg", p.dstReg);

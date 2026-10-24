@@ -63,6 +63,11 @@ public final class Lifter {
 
     public static boolean SHUFFLE_BLOCKS = true;   // set by VmRewriter from the CLI flags
     public static boolean FOLD_IMMEDIATES = true;  // set by VmRewriter from the CLI flags
+    /** P2-T5 invoke routing, set per conversion run by VmRewriter and always restored.
+     *  "legacy" keeps every site on the boxing dispatch; "typed-auto" sends eligible sites
+     *  through per-site (Frame)void caller adapters; "typed-required" also refuses any
+     *  conversion containing an ineligible site. */
+    static String INVOKE_TYPED = "legacy";
 
     public static VmMethod lift(ClassFile cf, ClassFile.Member m) {
         return lift(cf, m, new java.util.Random());
@@ -790,7 +795,7 @@ public final class Lifter {
                     for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
                     emit(op, arr);
                     recordSite(in, refTag, Isa.SFLD_GET, owner, name, fdesc, new int[0], new int[0],
-                            dst, retK, cpIdx, op, true, opWord);
+                            dst, retK, cpIdx, op, true, opWord, false, "erased-bridge-keeps-legacy");
                     pushNew(retK);
                     return false;
                 }
@@ -798,7 +803,7 @@ public final class Lifter {
                 int cpIdx = out.addField(Isa.SFLD_GET, owner, name, fdesc);
                 emit(getsOp(kind), cpIdx, dst);
                 recordSite(in, refTag, Isa.SFLD_GET, owner, name, fdesc, new int[0], new int[0],
-                        dst, kind, cpIdx, getsOp(kind), false, opWord);
+                        dst, kind, cpIdx, getsOp(kind), false, opWord, false, "typed-field-t6-reserved");
                 pushNew(kind);
                 return false;
             }
@@ -819,13 +824,13 @@ public final class Lifter {
                             "0", String.valueOf(cpIdx), String.valueOf(in.pc)});
                     emit(Isa.INVOKE_V, cpIdx, 1, inPacked[0]);
                     recordSite(in, refTag, Isa.SFLD_PUT, owner, name, fdesc, inPacked, inKinds,
-                            -1, 0, cpIdx, Isa.INVOKE_V, true, opWord);
+                            -1, 0, cpIdx, Isa.INVOKE_V, true, opWord, false, "erased-bridge-keeps-legacy");
                     return false;
                 }
                 int cpIdx = out.addField(Isa.SFLD_PUT, owner, name, fdesc);
                 emit(putsOp(kind), cpIdx, v);
                 recordSite(in, refTag, Isa.SFLD_PUT, owner, name, fdesc, inPacked, inKinds,
-                        -1, 0, cpIdx, putsOp(kind), false, opWord);
+                        -1, 0, cpIdx, putsOp(kind), false, opWord, false, "typed-field-t6-reserved");
                 return false;
             }
             case 0xB4: {
@@ -853,7 +858,7 @@ public final class Lifter {
                     for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
                     emit(op, arr);
                     recordSite(in, refTag, Isa.FLD_GET, owner, name, fdesc, inPacked, inKinds,
-                            dst, retK, cpIdx, op, true, opWord);
+                            dst, retK, cpIdx, op, true, opWord, false, "erased-bridge-keeps-legacy");
                     sregs[depth] = dst;
                     skinds[depth] = retK;
                     depth++;
@@ -863,7 +868,7 @@ public final class Lifter {
                 int cpIdx = out.addField(Isa.FLD_GET, owner, name, fdesc);
                 emit(getfOp(kind), cpIdx, dst, o);
                 recordSite(in, refTag, Isa.FLD_GET, owner, name, fdesc, inPacked, inKinds,
-                        dst, kind, cpIdx, getfOp(kind), false, opWord);
+                        dst, kind, cpIdx, getfOp(kind), false, opWord, false, "typed-field-t6-reserved");
                 sregs[depth] = dst;
                 skinds[depth] = kind;
                 depth++;
@@ -890,13 +895,13 @@ public final class Lifter {
                     emit(Isa.INVOKE_V, cpIdx, 2, inPacked[1], inPacked[0]);
                     recordSite(in, refTag, Isa.FLD_PUT, owner, name, fdesc,
                             new int[]{inPacked[1], inPacked[0]}, new int[]{K_A, kind},
-                            -1, 0, cpIdx, Isa.INVOKE_V, true, opWord);
+                            -1, 0, cpIdx, Isa.INVOKE_V, true, opWord, false, "erased-bridge-keeps-legacy");
                     return false;
                 }
                 int cpIdx = out.addField(Isa.FLD_PUT, owner, name, fdesc);
                 emit(putfOp(kind), cpIdx, v, o);
                 recordSite(in, refTag, Isa.FLD_PUT, owner, name, fdesc, inPacked, inKinds,
-                        -1, 0, cpIdx, putfOp(kind), false, opWord);
+                        -1, 0, cpIdx, putfOp(kind), false, opWord, false, "typed-field-t6-reserved");
                 return false;
             }
             case 0xB6: case 0xB7: case 0xB8: case 0xB9: return invokeOp(in);
@@ -1387,15 +1392,49 @@ public final class Lifter {
             ip++;
         }
         if (ip != n) throw new LiftFail("invoke site register count mismatch");
-        int op = retKind == 0 ? Isa.INVOKE_V : retKind == K_A ? Isa.INVOKE_A : Isa.INVOKE_W;
-        int[] arr = new int[ops.size()];
-        for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
+
+        // P2-T5 route: virtual/interface/static non-erased sites can execute through a
+        // per-site (Frame)void adapter in the original caller. Constructors, super/private
+        // calls and erased bridges keep the legacy route — their P1-verified helper
+        // identities and laziness are the point of those paths, not boxing overhead.
+        boolean typedEligible = !erasedBridge
+                && (kind == Isa.CALL_STATIC || kind == Isa.CALL_VIRTUAL || kind == Isa.CALL_ITF);
+        if (INVOKE_TYPED.equals("typed-required") && !typedEligible)
+            throw new LiftFail("typed-required: pc " + in.pc + " (" + callKindName(kind) + " "
+                    + refClass(in.a) + "." + methodName(in.a) + desc + ") cannot take the typed route");
+        boolean typed = !INVOKE_TYPED.equals("legacy") && typedEligible;
+        String routeReason = typed ? "typed-auto-eligible"
+                : !INVOKE_TYPED.equals("legacy")
+                ? (erasedBridge ? "erased-bridge-keeps-legacy" : "special-or-constructor-keeps-legacy")
+                : "invoke-mode-legacy";
+        int op = typed ? Isa.TYPED_INVOKE
+                : retKind == 0 ? Isa.INVOKE_V : retKind == K_A ? Isa.INVOKE_A : Isa.INVOKE_W;
         int opWord = outWords.size();
-        emit(op, arr);
+        if (typed) {
+            // The operand is the original PC, the same id the site table and the adapter
+            // receipt use; the whole single-operation call lives in the adapter body.
+            emit(op, in.pc);
+        } else {
+            int[] arr = new int[ops.size()];
+            for (int i = 0; i < arr.length; i++) arr[i] = ops.get(i);
+            emit(op, arr);
+        }
         recordSite(in, refTag, kind, refClass(in.a), methodName(in.a), desc, inPacked, inKinds,
-                dst, retKind, cpIdx, op, erasedBridge, opWord);
+                dst, retKind, cpIdx, op, erasedBridge, opWord, typed, routeReason);
         if (retKind != 0 && kind != Isa.CALL_NEW) pushNew(retKind);
         return false;
+    }
+
+    private static String callKindName(int kind) {
+        switch (kind) {
+            case Isa.CALL_STATIC: return "static";
+            case Isa.CALL_VIRTUAL: return "virtual";
+            case Isa.CALL_ITF: return "interface";
+            case Isa.CALL_PRIVATE: return "private";
+            case Isa.CALL_SUPER: return "super";
+            case Isa.CALL_NEW: return "constructor";
+            default: return "kind" + kind;
+        }
     }
 
     // ---------------------------------------------------------------- edges & patches
@@ -1561,13 +1600,16 @@ public final class Lifter {
      *  and survives block shuffling; opWord is remapped to opVpc during the final layout. */
     private void recordSite(Bytecode.Insn in, int refTag, int callKind, String owner, String name,
                             String desc, int[] inPacked, int[] inKinds, int dstReg, int dstKind,
-                            int constIndex, int vmOpcode, boolean erasedBridge, int opWord) {
+                            int constIndex, int vmOpcode, boolean erasedBridge, int opWord,
+                            boolean typedRoute, String routeReason) {
         BridgePlan plan = new BridgePlan(out.owner, out.name, out.desc, in.pc, in.op, refTag, callKind,
                 owner, name, desc, isPresentRef(owner), inPacked, inKinds,
                 dstReg, dstKind, erasedBridge);
         plan.opWord = opWord;
         plan.constIndex = constIndex;
         plan.vmOpcode = vmOpcode;
+        if (typedRoute) plan.route = BridgePlan.ROUTE_TYPED;
+        plan.routeReason = routeReason;
         out.sites.add(plan);
     }
 
