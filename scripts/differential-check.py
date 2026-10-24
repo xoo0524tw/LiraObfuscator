@@ -34,6 +34,7 @@ TOOL_JAR = ROOT / "facet-native" / "build" / "libs" / "facet-native.jar"
 # the scripts that import this one as a module (check-report-contracts, replay-differential) keep
 # their existing behaviour without having to know the option exists.
 VM_FRAME_MODE = "fresh"
+VM_INVOKE_MODE = "legacy"
 
 # A hard JVM crash (stack smashing in the C interpreter) leaves one of these next to the run.
 CRASH_MARKERS = ("hs_err_pid", "replay_pid")
