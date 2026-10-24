@@ -214,8 +214,10 @@ public final class ConversionReport {
             root.put("vmFrameLayout",net.allenpixel.vmrt.RuntimeAbi.FRAME_LAYOUT);
             root.put("vmArenaClearPolicy",net.allenpixel.vmrt.RuntimeAbi.ARENA_CLEAR_POLICY);
             root.put("vmFrameMode",vm.frameMode);
-            // T4 records every site but executes all of them through the legacy opcodes.
-            root.put("vmInvokeMode","legacy-resolved-handles");
+            // "legacy-resolved-handles" keeps the T4 label for the default route; a typed
+            // mode reports its own label. vmInvokeModeRequested (set by Main) names the
+            // request, this field names what the vm stage actually applied.
+            root.put("vmInvokeMode", vm.invokeMode.equals("legacy") ? "legacy-resolved-handles" : vm.invokeMode);
             root.put("vmFieldMode","legacy-resolved-handles");
             root.put("vmSites",vm.sites);
             long typed = vm.sites.stream().filter(r -> "typed".equals(r.get("route"))).count();

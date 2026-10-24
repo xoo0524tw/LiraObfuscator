@@ -256,7 +256,8 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
         cmd += ["--classpath", str(classpath)]
     if mode == "vm":
         cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed),
-                "--vm-frame-mode", VM_FRAME_MODE]
+                "--vm-frame-mode", VM_FRAME_MODE,
+                "--vm-invoke-mode", VM_INVOKE_MODE]
     elif mode == "native":
         cmd += ["--select", str(selection), "--targets", "windows-x64"]
         if cc:
@@ -269,6 +270,7 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
         # scripts/build-benchmarks.ps1 does the same thing with benchmark/runtime-native-methods.txt.
         cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed),
                 "--vm-frame-mode", VM_FRAME_MODE,
+                "--vm-invoke-mode", VM_INVOKE_MODE,
                 "--vm-nativeize-runtime", "--targets", "windows-x64", "--cc", cc]
         if native_marker is not None:
             cmd += ["--select", str(native_marker)]
@@ -435,7 +437,7 @@ def selection_for(fx, mode):
 
 
 def main():
-    global TOOL_JAR, MANIFEST, FIXTURE_ROOT, VM_FRAME_MODE
+    global TOOL_JAR, MANIFEST, FIXTURE_ROOT, VM_FRAME_MODE, VM_INVOKE_MODE
     ap = argparse.ArgumentParser()
     ap.add_argument("--modes", default="vm,native",
                     help="comma list of vm, native, vm-native")
@@ -444,6 +446,8 @@ def main():
     ap.add_argument("--vm-seed", type=int, default=20261012)
     ap.add_argument("--vm-frame-mode", default="fresh",
                     help="stub frame policy passed to the tool: fresh or arena")
+    ap.add_argument("--vm-invoke-mode", default="legacy",
+                    help="invoke dispatch passed to the tool: legacy, typed-auto or typed-required")
     ap.add_argument("--runtime-java", default="", help="payload JVM; tool/compiler remain JAVA_HOME")
     ap.add_argument("--tool-jar", default="", help="exact archived tool for reproducing failures")
     ap.add_argument("--manifest", default="", help="fixture manifest for reproducer/minimizer")
@@ -457,6 +461,9 @@ def main():
     if args.vm_frame_mode not in ("fresh", "arena"):
         die("unknown --vm-frame-mode " + args.vm_frame_mode)
     VM_FRAME_MODE = args.vm_frame_mode
+    if args.vm_invoke_mode not in ("legacy", "typed-auto", "typed-required"):
+        die("unknown --vm-invoke-mode " + args.vm_invoke_mode)
+    VM_INVOKE_MODE = args.vm_invoke_mode
 
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     for m in modes:
@@ -701,6 +708,7 @@ def main():
         "toolJarSha256": sha256(TOOL_JAR),
         "vmSeed": args.vm_seed,
         "vmFrameMode": VM_FRAME_MODE,
+        "vmInvokeMode": VM_INVOKE_MODE,
         "modes": modes,
         "facets": {"FACET_CC": os.environ.get("FACET_CC", "")},
         "counts": counts,
