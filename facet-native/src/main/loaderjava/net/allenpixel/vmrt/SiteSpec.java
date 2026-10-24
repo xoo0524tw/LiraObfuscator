@@ -12,9 +12,14 @@ public final class SiteSpec {
     public final int constIndex;
     public final int dstReg;
     public final int dstKind;
+    /** The caller-class adapter for a typed site (Isa.TYPED_INVOKE), or null for a legacy
+     *  site. The name is resolved only on first dispatch, against the original caller's
+     *  Lookup, as an exact (Frame)void static. */
+    public final String adapterName;
     private final int[] inputs;
 
-    SiteSpec(int siteId, int opVpc, int vmOpcode, int constIndex, int dstReg, int dstKind, int[] inputs) {
+    SiteSpec(int siteId, int opVpc, int vmOpcode, int constIndex, int dstReg, int dstKind,
+             int[] inputs, String adapterName) {
         this.siteId = siteId;
         this.opVpc = opVpc;
         this.vmOpcode = vmOpcode;
@@ -22,6 +27,7 @@ public final class SiteSpec {
         this.dstReg = dstReg;
         this.dstKind = dstKind;
         this.inputs = inputs;
+        this.adapterName = adapterName;
     }
 
     /** Packed register operands in program order: (register << 1) | isPrimitive. */

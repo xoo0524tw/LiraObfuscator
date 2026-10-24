@@ -278,6 +278,19 @@ public final class VM {
                         vpc = base + n;
                         break;
                     }
+                    case Isa.TYPED_INVOKE: {
+                        // P2-T5: the whole single-operation call lives in a per-site
+                        // (Frame)void adapter inside the original caller. No Object[],
+                        // no boxing. A target exception propagates to the same handler
+                        // lookup the legacy route uses: the handler search keys on the
+                        // TYPED_INVOKE word's original PC (recorded by the lifter).
+                        int idx = program.siteIndexOf(code[vpc + 1]);
+                        vpc += 2;
+                        AdapterEntry entry = program.adapter(idx);
+                        if (entry == null) entry = program.resolveAdapter(idx, program.caller);
+                        ((MethodHandle) entry.adapter).invokeExact(f);
+                        break;
+                    }
                     case Isa.AGET_I: w[code[vpc + 3]] = (long) ((int[]) r[code[vpc + 1]])[(int) w[code[vpc + 2]]]; vpc += 4; break;
                     case Isa.AGET_B: {
                         Object arr = r[code[vpc + 1]];

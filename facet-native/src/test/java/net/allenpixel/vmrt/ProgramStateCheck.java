@@ -1,18 +1,32 @@
 package net.allenpixel.vmrt;
 
-/** Focused T4 check: ProgramState parses and validates the pool site table, rejects mixed
- *  or corrupt contracts before execution, and publishes only complete adapter entries. */
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+
+/** Focused T4/T5 check: ProgramState parses and validates the pool site table and the
+ *  typed-adapter name table, rejects mixed or corrupt contracts before execution, and
+ *  publishes only complete adapter entries. T5 adds the adapter-name contract: a typed
+ *  site needs a well-formed name, a legacy site must not carry one, and the first dispatch
+ *  resolves the adapter against the caller's Lookup as an exact (Frame)void static. */
 public final class ProgramStateCheck {
     private static final int KEY = 0x5A5A5A5A;
+    /** Mirrors VmEncoder.encryptString so this runtime-side check stays self-contained. */
+    private static String encrypt(String plain, int key, int salt) {
+        StringBuilder b = new StringBuilder(plain.length());
+        for (int i = 0; i < plain.length(); i++)
+            b.append((char) (plain.charAt(i) ^ (Isa.ks(key, i + salt) >>> 16)));
+        return b.toString();
+    }
 
     static final class FakePool implements Pool {
         int abi = RuntimeAbi.MAJOR;
         int features = RuntimeAbi.FEATURE_SITES;
         String generator = RuntimeAbi.GENERATOR;
-        boolean legacyAbi;
+        boolean legacyAbi, noAdapters;
         int wCount = 1, rCount = 2;
         int[] sites, code = {Isa.INVOKE_V ^ KEY};
         Object[] consts = {null, null};
+        String[] adapters = new String[0];
 
         public int abi() {
             if (legacyAbi) throw new AbstractMethodError();
@@ -23,6 +37,10 @@ public final class ProgramStateCheck {
         public int wCount(int codeId) { return wCount; }
         public int rCount(int codeId) { return rCount; }
         public int[] sites(int codeId) { return sites; }
+        public String[] adapters(int codeId) {
+            if (noAdapters) throw new AbstractMethodError();
+            return adapters;
+        }
         public int[] code(int codeId) { return code; }
         public Object[] consts(int codeId) { return consts; }
         public int opcodeKey() { return KEY; }
@@ -39,6 +57,14 @@ public final class ProgramStateCheck {
         return new int[]{1, 3, 0, Isa.INVOKE_V, 0, -1, 0, 9, 1, 0};
     }
 
+    /** One typed site: the TYPED_INVOKE word at vpc 0 with site id 3. */
+    private static int[] typedSites() {
+        return new int[]{1, 3, 0, Isa.TYPED_INVOKE, 0, -1, 0, 9, 1, 0};
+    }
+
+    /** The check class itself owns the adapter, so findStatic from its Lookup resolves it. */
+    static void t$probe(Frame f) { f.w[0] = 42; }
+
     public static void main(String[] args) {
         FakePool pool = new FakePool();
         pool.sites = validSites();
@@ -48,6 +74,8 @@ public final class ProgramStateCheck {
             throw new AssertionError("site metadata not parsed");
         if (state.sites[0].inputCount() != 1 || state.sites[0].input(0) != 0)
             throw new AssertionError("site inputs not parsed");
+        if (state.sites[0].adapterName != null)
+            throw new AssertionError("legacy site grew an adapter name");
         if (state.abi != RuntimeAbi.MAJOR || state.wCount != 1 || state.rCount != 2)
             throw new AssertionError("ABI/frame metadata not bound");
 
@@ -68,8 +96,75 @@ public final class ProgramStateCheck {
         if (second.adapter(0) != null) throw new AssertionError("cache leaked across pools");
         if (second == state) throw new AssertionError("state leaked across pools");
 
+        // ---- T5: typed site metadata and the adapter-name contract ----
+        FakePool typed = new FakePool();
+        typed.features = RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
+        typed.sites = typedSites();
+        typed.code = new int[]{Isa.TYPED_INVOKE ^ KEY};
+        typed.adapters = new String[]{encrypt("t$probe", 1 + 4, 0)};
+        ProgramState typedState = ProgramState.create(new Context(MethodHandles.lookup()), typed, 4);
+        if (typedState.sites[0].adapterName == null || !typedState.sites[0].adapterName.equals("t$probe"))
+            throw new AssertionError("typed site lost its adapter name");
+        if (typedState.siteIndexOf(3) != 0) throw new AssertionError("siteIndexOf missed the typed site");
+        try {
+            typedState.siteIndexOf(4);
+            throw new AssertionError("siteIndexOf accepted a foreign site id");
+        } catch (IllegalStateException expected) { }
+
+        // A legacy pool (no feature bit) must never ship a typed site.
+        FakePool sneaky = new FakePool();
+        sneaky.sites = typedSites();
+        sneaky.code = new int[]{Isa.TYPED_INVOKE ^ KEY};
+        expectReject(sneaky, "typed site without the feature bit");
+        // A pool declaring the feature must implement the accessor.
+        FakePool featureWithoutTable = new FakePool();
+        featureWithoutTable.features = RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
+        featureWithoutTable.sites = validSites();
+        featureWithoutTable.noAdapters = true;
+        expectReject(featureWithoutTable, "feature bit without an adapters accessor");
+        // Table shape: length must match the site rows.
+        expectReject(poolWithAdapters(new String[0]), "adapter table shorter than the site rows");
+        expectReject(poolWithAdapters(new String[]{"", ""}), "adapter table longer than the site rows");
+        // A typed site with an empty or malformed name fails closed.
+        expectReject(poolWithTypedAdapters(new String[]{""}), "typed site without a name");
+        expectReject(poolWithTypedAdapters(new String[]{encrypt("bad/name", 5, 0)}),
+                "typed site with a malformed name");
+        // A legacy site must not carry a name.
+        FakePool namedLegacy = new FakePool();
+        namedLegacy.features = RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
+        namedLegacy.sites = validSites();
+        namedLegacy.adapters = new String[]{encrypt("t$somewhere", 5, 0)};
+        expectReject(namedLegacy, "legacy site carrying an adapter name");
+
+        // First dispatch resolves the caller adapter and publishes a complete entry.
+        AdapterEntry resolved = typedState.resolveAdapter(0,
+                new Context(MethodHandles.lookup()));
+        MethodHandle handle = (MethodHandle) resolved.adapter;
+        Frame f = new Frame(1, 2);
+        try {
+            handle.invokeExact(f);
+        } catch (Throwable t) {
+            throw new AssertionError("adapter invocation failed", t);
+        }
+        if (f.w[0] != 42) throw new AssertionError("adapter did not run");
+        if (typedState.adapter(0) != resolved) throw new AssertionError("resolved entry not cached");
+
+        // An unresolvable name is a linkage error, not a silent miss.
+        FakePool missing = new FakePool();
+        missing.features = RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
+        missing.sites = typedSites();
+        missing.code = new int[]{Isa.TYPED_INVOKE ^ KEY};
+        missing.adapters = new String[]{encrypt("t$absent", 5, 0)};
+        ProgramState missingState = ProgramState.create(new Context(MethodHandles.lookup()), missing, 4);
+        try {
+            missingState.resolveAdapter(0, new Context(MethodHandles.lookup()));
+            throw new AssertionError("resolved a nonexistent adapter");
+        } catch (NoSuchMethodError expected) { }
+
+        // A handle of the wrong type never enters the cache: the resolved descriptor is
+        // exactly (Frame)V, so invokeExact would have failed above otherwise.
         expectReject(poolWith(p -> p.abi = RuntimeAbi.MAJOR + 1), "unknown ABI");
-        expectReject(poolWith(p -> p.features = RuntimeAbi.FEATURE_TYPED_INVOKE), "unsupported feature");
+        expectReject(poolWith(p -> p.features = 1 << 3), "unsupported feature");
         expectReject(poolWith(p -> p.generator = "facet-vm/1"), "mixed generator");
         expectReject(poolWith(p -> p.legacyAbi = true), "legacy pool");
         expectReject(poolWith(p -> p.sites = null), "missing table");
@@ -98,7 +193,27 @@ public final class ProgramStateCheck {
                 3, 0, Isa.INVOKE_V, 0, -1, 0, 18, 1, 0}), "duplicate site");
         expectReject(poolWith(p -> p.code = new int[]{Isa.INVOKE_V ^ 1}), "bad program word");
 
-        System.out.println("ProgramState check passed: site validation, ABI rejection, adapter CAS");
+        System.out.println("ProgramState check passed: site and adapter-name validation, "
+                + "ABI rejection, adapter CAS, typed resolve/invokeExact");
+    }
+
+    /** A pool with one legacy site and a one-row adapter table of the given contents. */
+    private static FakePool poolWithAdapters(String[] names) {
+        FakePool p = new FakePool();
+        p.features = RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
+        p.sites = validSites();
+        p.adapters = names;
+        return p;
+    }
+
+    /** A pool with one TYPED_INVOKE site and a one-row adapter table of the given contents. */
+    private static FakePool poolWithTypedAdapters(String[] names) {
+        FakePool p = new FakePool();
+        p.features = RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
+        p.sites = typedSites();
+        p.code = new int[]{Isa.TYPED_INVOKE ^ KEY};
+        p.adapters = names;
+        return p;
     }
 
     private static FakePool poolWith(java.util.function.Consumer<FakePool> mutation) {

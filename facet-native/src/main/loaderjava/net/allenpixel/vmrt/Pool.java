@@ -9,6 +9,11 @@ public interface Pool {
     int wCount(int codeId);         // minimum long-register count the frame must provide
     int rCount(int codeId);         // minimum reference-register count the frame must provide
     int[] sites(int codeId);        // header, fixed site rows, packed register inputs
+    /** One adapter name per site row, encrypted (VM.decrypt, key+4, site row index);
+     *  empty for legacy sites. Consulted only when {@link #features()} declares
+     *  RuntimeAbi.FEATURE_TYPED_INVOKE, so pools generated before that feature never
+     *  reach this method. */
+    String[] adapters(int codeId);
     int[] code(int codeId);
     Object[] consts(int codeId);    // immutable template; caller Context owns resolved copies
     int opcodeKey();

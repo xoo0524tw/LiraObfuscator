@@ -11,9 +11,9 @@ public final class RuntimeAbi {
     public static final int MAJOR = 1;
 
     public static final int FEATURE_SITES = 1;
-    public static final int FEATURE_TYPED_INVOKE = 1 << 1;   // reserved for the typed invoke route
+    public static final int FEATURE_TYPED_INVOKE = 1 << 1;   // P2-T5 typed (Frame)void invoke adapters
     public static final int FEATURE_TYPED_FIELD = 1 << 2;    // reserved for the typed field route
-    public static final int SUPPORTED = FEATURE_SITES;
+    public static final int SUPPORTED = FEATURE_SITES | FEATURE_TYPED_INVOKE;
 
     /** Layout versions bound by MAJOR 1. Kept explicit so a change is a deliberate edit. */
     public static final int FRAME_LAYOUT = 1;
