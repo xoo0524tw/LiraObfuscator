@@ -8,8 +8,10 @@ package net.allenpixel.vmtool;
  *  is filled in as the conversion proceeds. Only this tool-side class may use Java 17;
  *  the runtime copy is {@code net.allenpixel.vmrt.SiteSpec}, an immutable layout.
  *
- *  T4 records every site but routes all of them through the existing legacy opcodes. The
- *  typed route is a field, not a behaviour, until the adapter emitter exists. */
+ *  T4 records every site but routes all of them through the existing legacy opcodes. T5
+ *  routes eligible invoke sites (virtual/interface/static, non-erased) through
+ *  Isa.TYPED_INVOKE when the invoke mode opts in; field sites keep the legacy route until
+ *  the typed field emitter lands (T6). */
 public final class BridgePlan {
     public static final int ROUTE_LEGACY = 0, ROUTE_TYPED = 1;
 
@@ -39,7 +41,10 @@ public final class BridgePlan {
     public int vmOpcode = -1;
     public boolean erasedBridge;        // executed through a generated caller helper
     public int route = ROUTE_LEGACY;
-    public String routeReason = "typed-adapter-not-implemented";
+    /** Set for every site by the lifter's recordSite: why this site routes typed or legacy
+     *  under the configured invoke mode (typed-auto-eligible, erased-bridge-keeps-legacy,
+     *  invoke-mode-legacy, ...). */
+    public String routeReason = "invoke-mode-legacy";
     public String adapterName, adapterDesc, adapterBodyHash;
 
     public BridgePlan(String methodOwner, String methodName, String methodDesc,

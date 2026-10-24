@@ -37,6 +37,7 @@ public final class CodePoolGen {
         addField(cf, "WCOUNTS", "[I");
         addField(cf, "RCOUNTS", "[I");
         addField(cf, "SITES", "[[I");
+        addField(cf, "ADPTS", "[[Ljava/lang/String;");
 
         String vmName = ren.name("net/allenpixel/vmrt/VM");
         int unpack = cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8(ren.name("net/allenpixel/vmrt/Isa"))),
@@ -106,6 +107,7 @@ public final class CodePoolGen {
         addPoolMethod(cf, "wCount", "(I)I", "WCOUNTS", "[I", 1);
         addPoolMethod(cf, "rCount", "(I)I", "RCOUNTS", "[I", 1);
         addPoolMethod(cf, "sites", "(I)[I", "SITES", "[[I", 0);
+        addPoolMethod(cf, "adapters", "(I)[Ljava/lang/String;", "ADPTS", "[[Ljava/lang/String;", 0);
         addPoolMethod(cf, "code", "(I)[I", "CODE", "[[I", 0);
         addPoolMethod(cf, "consts", "(I)[Ljava/lang/Object;", "CONSTS", "[[Ljava/lang/Object;", 0);
         addPoolMethod(cf, "handlers", "(I)[I", "HANDLERS", "[[I", 0);
@@ -120,7 +122,7 @@ public final class CodePoolGen {
         abi.pushInt(RuntimeAbi.MAJOR); abi.op(Asm.IRETURN);
         addMethod(cf, "abi", "()I", ClassFile.ACC_PUBLIC, abi, 1, 1);
         Asm features = new Asm(cf);
-        features.pushInt(RuntimeAbi.FEATURE_SITES); features.op(Asm.IRETURN);
+        features.pushInt(featureMask(methods)); features.op(Asm.IRETURN);
         addMethod(cf, "features", "()I", ClassFile.ACC_PUBLIC, features, 1, 1);
         Asm generator = new Asm(cf);
         generator.pushString(RuntimeAbi.GENERATOR); generator.op(Asm.ARETURN);
@@ -133,6 +135,16 @@ public final class CodePoolGen {
         int[] a = new int[methods.size()];
         for (int i = 0; i < a.length; i++) a[i] = methods.get(i).key;
         return a;
+    }
+
+    /** FEATURE_SITES always; FEATURE_TYPED_INVOKE only when at least one site takes the
+     *  typed route, so a pool that needs the adapter table advertises it and a runtime
+     *  without typed support rejects the pair before any user code runs. */
+    private static int featureMask(List<VmMethod> methods) {
+        for (VmMethod m : methods)
+            for (BridgePlan p : m.sites)
+                if (p.typed()) return RuntimeAbi.FEATURE_SITES | RuntimeAbi.FEATURE_TYPED_INVOKE;
+        return RuntimeAbi.FEATURE_SITES;
     }
 
     private static int[] excArray(List<VmMethod> methods) {
@@ -209,6 +221,7 @@ public final class CodePoolGen {
         outer(a, cf, "HANDLERS", "[[I", "[I", n);
         outer(a, cf, "PCMAPS", "[[I", "[I", n);
         outer(a, cf, "SITES", "[[I", "[I", n);
+        outer(a, cf, "ADPTS", "[[Ljava/lang/String;", "[Ljava/lang/String;", n);
     }
 
     private static void outer(Asm a, ClassFile cf, String field, String fieldDesc, String rowDesc, int n) {
@@ -228,6 +241,8 @@ public final class CodePoolGen {
         storeStream(h, cf, index, "PCMAPS", VmEncoder.encryptIntArray(m.pcMap, m.key + 2), m.key + 2, unpack);
         // SITES[index]
         storeStream(h, cf, index, "SITES", VmEncoder.encryptIntArray(siteRow(m), m.key + 3), m.key + 3, unpack);
+        // ADPTS[index] — one (encrypted) adapter name per site row; empty for legacy sites.
+        storeStringRow(h, cf, index, "ADPTS", adapterNames(m));
         // CONSTS[index] = new Object[n]{...}
         int rowLocal = 0;
         int cpRow = cf.addMemberRef(Cp.FIELDREF, cf.thisClass, cf.addUtf8("CONSTS"), cf.addUtf8("[[Ljava/lang/Object;"));
@@ -244,6 +259,30 @@ public final class CodePoolGen {
         h.getstatic(cpRow);
         h.pushInt(index);
         h.aload(rowLocal);
+        h.op(Asm.AASTORE);
+    }
+
+    /** One name per site row, encrypted with the method key (+4) and the row index as salt —
+     *  the exact pair ProgramState decrypts. Legacy sites ship an empty string so a tampered
+     *  row fails the runtime's empty-name check instead of silently resolving nothing. */
+    static String[] adapterNames(VmMethod m) {
+        List<BridgePlan> sites = m.sites;
+        String[] out = new String[sites.size()];
+        for (int i = 0; i < out.length; i++) {
+            BridgePlan p = sites.get(i);
+            out[i] = p.adapterName == null ? "" : VmEncoder.encryptString(p.adapterName, m.key + 4, i);
+        }
+        return out;
+    }
+
+    private static void storeStringRow(Asm h, ClassFile cf, int index, String field, String[] values) {
+        emitStringArray(h, cf, values);
+        int local = 1;
+        h.astore(local);
+        h.getstatic(cf.addMemberRef(Cp.FIELDREF, cf.thisClass, cf.addUtf8(field),
+                cf.addUtf8("[[Ljava/lang/String;")));
+        h.pushInt(index);
+        h.aload(local);
         h.op(Asm.AASTORE);
     }
 
