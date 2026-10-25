@@ -61,7 +61,7 @@ profile-contract 與實際保護強度分開；critical 的 backend 要求不因
 | --- | --- | --- |
 | P0 分支與基線 | completed | 保留既有基線、matching inputs 及可還原證據 |
 | P1 語意／policy | function-verified | 保留 tag `native-opt/p1-function-verified-2026-10-18` 與收尾 index；release acceptance、效能與防護各自另驗 |
-| P2 Frame／bridge | in progress | T0／T1／T2 已交付並對工具身分 `70d3c2cc` 重驗通過；T3 ASM tree stub 已交付，fresh 對 `05631d0d` 全綠，arena 有一個 vm-native `StackOverflowError` 待解。接著量 stack 成本、修 arena，之後 T4 typed adapter。`FrameArena` 仍預設關閉 |
+| P2 Frame／bridge | in progress | T0～T4 已交付（T4 site metadata／ABI／cache，`43e10892`）。T5 typed invoke 已交付並對工具身分 `f82a375e` 完成限定功能驗證：四矩陣（fresh／arena × legacy／typed-auto）47×3 全綠、capability 全過、JDK 8 重播＋oracle 通過。typed field（T6）、cache 生命週期（T7）、效能與防護未評估。invoke 預設 legacy、`FrameArena` 仍預設關閉 |
 | P3 IR | planned | P2 之後的模型／前端／驗證與 adapter |
 | P4 IR 最佳化 | planned | passes／配置與消融，功能與效能分開 |
 | P5 原生 ISA | planned | 已驗證 IR 子集、ABI 與 primitive 垂直切片 |
@@ -139,3 +139,15 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 兩個 frame 的 JDK 8 原始重播皆 exit 1：各 184 列中 152 match、14 expected reject 無產物、14 skip 無產物、4 `error-observation` oracle mismatch。獨立 JDK 8 四模式 oracle 兩個 run 皆 exit 0，normalized hash 同為 `fdb365ae…`，completion contract 成立；原始非零結果保留，沒有改標全通過。
 - [T4 記錄](P2-T4-SITE-BINDING-2026-10-23.md)；證據在 `.evidence/native-optimize/p2-t4-fresh-43e10892/`、`p2-t4-arena-43e10892/`、兩者 `-replay8`／`-oracle8`、`p2-t4-tool-43e10892/`、`p2-t4-clean-check-713daa2/`，27 檔 hash index 為 `p2-t4-43e10892-SHA256SUMS.txt`（專案根目錄 `sha256sum -c` 全 OK）。
 - 狀態為 T4 function-verified，**不是整個 P2 完成**；typed adapter 尚未實作、cache 尚無淘汰／卸載、效能與防護 not-evaluated、promotion not-established。未重跑產品、retention、多 seed 或第二台機器。下一步 T5 typed invoke。
+
+## 2026-10-25 進度追加：P2-T5 typed invoke 完成限定功能驗證
+
+本節為 2026-10-25 的新增狀態；前述 T4 與失敗紀錄保留原樣。P2 仍 in progress，T6 尚未開始。
+
+- 六個 commit 完成實作：`1ed87e5`（runtime：`Isa.TYPED_INVOKE`、`FEATURE_TYPED_INVOKE`、adapter 名稱表驗證、`resolveAdapter` CAS、`VM.run` `invokeExact` dispatch）、`9145d97`（工具：Lifter 路由、`TypedAdapterEmitter`、CodePoolGen ADPTS、`InvokeMode` 選項、`verifyTypedAdapter` 閘門）、`36959d6`（CLI／harness `--vm-invoke-mode`）、`d9936c3`（新增 `typed-interface-caller` fixture，46→47）、`267be11`（harness 模組層預設修正）、`e8ae29f`（report 記錄 pool 實際 feature mask；舊初始值會讓 typed 轉換的證據失真，由 capability checker 抓出）。super／constructor／erased bridge 保持 legacy；`typed-required` 對不符站點在發佈前以 `LiftFail` 拒絕。
+- 正式工具 SHA-256 `f82a375ec90e163d0cf6d5a2fcdcc1086755cba579ae552e34f1e9767ec08048`，乾淨 `e8ae29f` worktree 建置（provenance `dirtyStatus` 空、52 來源檔），凍結於 `.evidence/native-optimize/p2-t5-tool-f82a375e/`。invoke 模式預設仍 legacy；arena 仍預設關閉。
+- 乾淨來源 `:facet-native:check` BUILD SUCCESSFUL 16m 52s、24 tasks 全執行，內建差分 `source.status` 空：75 contracts、700 remapper、1361 stub、593 arena、66,594 Native C 合約、192 injection、23 report、9 output、BridgePlan＋ProgramState＋TypedAdapter（7 adapters）、harness 10 tests、內建矩陣 25 match／39 execution match／3 expected reject／0 incomplete。
+- 正式矩陣四組（fresh／arena × legacy／typed-auto）皆 47 fixture 頂層 match、111 execution match、14 expected reject、14 skip、0 incomplete、exit 0；`source.status` 空、`toolJarSha256`=`f82a375e…`。capability 檢查（腳本存於證據區）四矩陣全過：34 個成功 vm-native cells、396 sites；typed 矩陣 218 typed（全帶 adapter 身分，descriptor 皆精確 `(Frame)V`）＋178 legacy；7 個無 typed site 的 payload 正確發佈 SITES-only pool。
+- 四矩陣 JDK 8 原始重播皆 exit 1（154 match、14 expected reject 無產物、16 skip 無產物、4 error-observation 版本文字 mismatch）；獨立 JDK 8 四模式 oracle 皆 exit 0，normalized hash 同為 `fdb365ae…`，completion contract 兩 JDK 成立。原始非零結果保留。
+- hash index `.evidence/native-optimize/p2-t5-f82a375e-SHA256SUMS.txt`（10,750 檔，`sha256sum -c` 全 OK）。[T5 記錄](P2-T5-TYPED-INVOKE-2026-10-25.md)；開發期事件（dirty-source、stale-report-features、zig spawn 暫態、外部 SIGKILL、DLL 載入暫態拒絕）全數封存原樣並記於該檔 §6。
+- 狀態為 T5 function-verified，**不是整個 P2 完成**；typed field 未實作、adapter cache 無淘汰／卸載／integrity（T7）、效能與防護 not-evaluated、promotion not-established。未重跑產品、retention、多 seed 或第二台機器。下一步 T6 typed field。
