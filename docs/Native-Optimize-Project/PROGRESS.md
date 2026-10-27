@@ -151,3 +151,13 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 四矩陣 JDK 8 原始重播皆 exit 1（154 match、14 expected reject 無產物、16 skip 無產物、4 error-observation 版本文字 mismatch）；獨立 JDK 8 四模式 oracle 皆 exit 0，normalized hash 同為 `fdb365ae…`，completion contract 兩 JDK 成立。原始非零結果保留。
 - hash index `.evidence/native-optimize/p2-t5-f82a375e-SHA256SUMS.txt`（10,750 檔，`sha256sum -c` 全 OK）。[T5 記錄](P2-T5-TYPED-INVOKE-2026-10-25.md)；開發期事件（dirty-source、stale-report-features、zig spawn 暫態、外部 SIGKILL、DLL 載入暫態拒絕）全數封存原樣並記於該檔 §6。
 - 狀態為 T5 function-verified，**不是整個 P2 完成**；typed field 未實作、adapter cache 無淘汰／卸載／integrity（T7）、效能與防護 not-evaluated、promotion not-established。未重跑產品、retention、多 seed 或第二台機器。下一步 T6 typed field。
+
+## 2026-10-25 驗收追加：T5 protected receiver 回歸，資格暫停
+
+本節取代前節對 T5 可直接接續 T6 的判讀，保留全部原始交付及成功／失敗證據。使用者要求驗收 T1～T5；完整結果見 [T1～T5 驗收審查](P2-T1-T5-ACCEPTANCE-REVIEW-2026-10-25.md)。
+
+- T1～T4 既有交付範圍有證據，七項聚焦驗證重跑 BUILD SUCCESSFUL。T5 **未達標**：以正式凍結工具 `f82a375e` 重現合法跨套件 protected virtual 呼叫的回歸，plain／legacy 在 JDK 17 與 8 都輸出 `42`，fresh／arena 的 typed-auto 轉換皆 exit 1。adapter 把 receiver checkcast 成 symbolic superclass，遺失 caller subclass 的 verifier 型別，candidate gate 報 `VerifyError: Bad access to protected data in invokevirtual`，沒有發布錯誤成品。
+- 反例及 log 在 `.evidence/native-optimize/p2-t1-t5-review-probe/`。先修復 receiver 決策或明確保留合格 legacy 路徑、補正式 corpus，再以新凍結工具重驗相關雙 JDK／矩陣；本次沒有修改產品程式。
+- 更正 T5 分母：四矩陣各為 **111 execution match、14 expected reject、16 not selected = 141 格**。逐模式 vm 41／6／0、native 36／2／9、vm-native 34／6／7。前節的 14 skip 與 T5 文件的 0 skip／舊逐模式數字均錯；47 fixture 合約 match 的原始結果仍成立。
+- 更正 T5 文件來源 commit：實際為 `e8ae29fa5b7ef3d8950421cfc448fa2658b14a1b`，文件 §1 的 64 位來源值錯誤。工具 SHA-256 正確，provenance 乾淨；10,750 個封存檔案重新計算皆相符。
+- 驗收結果與分母／hash 稽核保存在 `.evidence/native-optimize/p2-t1-t5-review-20261025-*`。本次沒有重跑完整四矩陣、產品、效能或防護；沒有提交、推送或改預設值。
