@@ -59,6 +59,15 @@ public final class ProgramState {
         // still be the matching injected pair. No global child-loader map is needed.
         if (pool.getClass().getClassLoader() != Frame.class.getClassLoader())
             throw invalid("Pool and Frame were defined by different class loaders");
+        if ((features & (RuntimeAbi.FEATURE_TYPED_INVOKE | RuntimeAbi.FEATURE_TYPED_FIELD)) != 0) {
+            try {
+                Class<?> callerFrame = Class.forName(Frame.class.getName(), false,
+                        caller.lookup.lookupClass().getClassLoader());
+                if (callerFrame != Frame.class) throw invalid("caller resolves a different Frame identity");
+            } catch (ClassNotFoundException e) {
+                throw invalid("caller cannot resolve the runtime Frame identity");
+            }
+        }
         int wCount = pool.wCount(codeId), rCount = pool.rCount(codeId);
         if (wCount < 0 || rCount < 0) throw invalid("negative frame shape for code " + codeId);
         int opcodeKey = pool.opcodeKey();
