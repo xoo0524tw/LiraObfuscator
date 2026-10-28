@@ -1436,6 +1436,43 @@
           "42:50"
         ]
       }
+    },
+    {
+      "id": "typed-protected-receiver",
+      "main": "sub.Sub",
+      "title": "protected invoke and fields retain subclass receiver with superclass symbolic owner",
+      "generatorMain": "Generate",
+      "vmSelect": ["sub/Sub#call#(Lsub/Sub;)I", "sub/Sub#get#(Lsub/Sub;)I", "sub/Sub#put#(Lsub/Sub;I)V"],
+      "nativeSelect": ["sub/Sub#call#(Lsub/Sub;)I", "sub/Sub#get#(Lsub/Sub;)I", "sub/Sub#put#(Lsub/Sub;I)V"],
+      "jvmArgs": ["-Xverify:all"],
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": ["call=42", "get=7", "put=19", "null-call", "null-get", "null-put"]
+      }
+    },
+    {
+      "id": "typed-fields",
+      "main": "diff.TypedFields",
+      "title": "typed primitive/reference/volatile fields, static initialization and argument-before-null order",
+      "vmSelect": [
+        "diff/TypedFields#write#(Ldiff/TypedFields$Box;Ljava/lang/Object;)V",
+        "diff/TypedFields#read#(Ldiff/TypedFields$Box;Ljava/lang/Object;)J",
+        "diff/TypedFields#statics#(Ljava/lang/Object;)Ljava/lang/Object;",
+        "diff/TypedFields#ordered#(Ldiff/TypedFields$Box;)V"
+      ],
+      "nativeSelect": [
+        "diff/TypedFields#write#(Ldiff/TypedFields$Box;Ljava/lang/Object;)V",
+        "diff/TypedFields#read#(Ldiff/TypedFields$Box;Ljava/lang/Object;)J",
+        "diff/TypedFields#statics#(Ljava/lang/Object;)Ljava/lang/Object;",
+        "diff/TypedFields#ordered#(Ldiff/TypedFields$Box;)V"
+      ],
+      "jvmArgs": ["-Xverify:all"],
+      "timeoutSeconds": 120,
+      "completion": {
+        "expectedExitCode": 0,
+        "requiredLines": ["typed-fields=ok", "statics-init", "static-fields=ok", "argument-before-null", "null-field"]
+      }
     }
   ]
 }

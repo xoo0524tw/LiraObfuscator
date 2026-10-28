@@ -1,0 +1,32 @@
+package net.allenpixel.nativetool;
+
+import net.allenpixel.vmtool.VmRewriter;
+
+public final class ModeOptionCheck {
+    public static void main(String[] args) throws Exception {
+        for (String mode : new String[]{"legacy", "typed-auto", "typed-required"}) {
+            if (!VmRewriter.FieldMode.fromOption(mode).label().equals(mode))
+                throw new AssertionError("field mode round trip: " + mode);
+            if (!VmRewriter.InvokeMode.fromOption(mode).label().equals(mode))
+                throw new AssertionError("invoke mode round trip: " + mode);
+        }
+        reject("--vm-field-mode must be", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--vm-field-mode", "typed");
+        reject("--vm-field-mode requires VM mode", "--in", "absent.jar", "--out", "unused.jar",
+                "--select", "absent.txt", "--vm-field-mode", "typed-auto");
+        reject("Duplicate argument", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--vm-field-mode", "legacy", "--vm-field-mode", "typed-auto");
+        reject("--vm-invoke-mode must be", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--vm-invoke-mode", "typed");
+        System.out.println("Mode option contracts passed");
+    }
+
+    private static void reject(String message, String... args) throws Exception {
+        try {
+            Main.main(args);
+            throw new AssertionError("invalid mode options accepted");
+        } catch (IllegalArgumentException expected) {
+            if (!expected.getMessage().contains(message)) throw expected;
+        }
+    }
+}

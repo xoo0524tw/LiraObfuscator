@@ -25,7 +25,12 @@ import java.util.Set;
 public final class Lifter {
 
     public static final class LiftFail extends RuntimeException {
-        public LiftFail(String why) { super(why); }
+        public final String capabilityCode;
+        public LiftFail(String why) { this(null, why); }
+        public LiftFail(String capabilityCode, String why) {
+            super(why);
+            this.capabilityCode = capabilityCode;
+        }
     }
 
     private static final int K_A = 9;
@@ -68,6 +73,10 @@ public final class Lifter {
      *  through per-site (Frame)void caller adapters; "typed-required" also refuses any
      *  conversion containing an ineligible site. */
     static String INVOKE_TYPED = "legacy";
+    static String FIELD_TYPED = "legacy";
+    /** Original payload metadata, scoped to one rewrite; absent metadata never authorizes
+     *  a typed setter. Values are classfiles, not initialized Java classes. */
+    static Map<String, ClassFile> FIELD_CLASSES = Map.of();
 
     public static VmMethod lift(ClassFile cf, ClassFile.Member m) {
         return lift(cf, m, new java.util.Random());
@@ -630,6 +639,7 @@ public final class Lifter {
 
     /** Emits one instruction. Returns true if the block terminated. */
     private boolean applyReg(Bytecode.Insn in) {
+        if (in.op >= 0xB2 && in.op <= 0xB5 && emitTypedField(in)) return false;
         switch (in.op) {
             case 0x00: return false;
             case 0x01: emit(Isa.ACONST, T(depth, K_A), -1); pushNew(K_A); return false;
@@ -803,7 +813,7 @@ public final class Lifter {
                 int cpIdx = out.addField(Isa.SFLD_GET, owner, name, fdesc);
                 emit(getsOp(kind), cpIdx, dst);
                 recordSite(in, refTag, Isa.SFLD_GET, owner, name, fdesc, new int[0], new int[0],
-                        dst, kind, cpIdx, getsOp(kind), false, opWord, false, "typed-field-t6-reserved");
+                        dst, kind, cpIdx, getsOp(kind), false, opWord, false, "field-mode-legacy");
                 pushNew(kind);
                 return false;
             }
@@ -830,7 +840,7 @@ public final class Lifter {
                 int cpIdx = out.addField(Isa.SFLD_PUT, owner, name, fdesc);
                 emit(putsOp(kind), cpIdx, v);
                 recordSite(in, refTag, Isa.SFLD_PUT, owner, name, fdesc, inPacked, inKinds,
-                        -1, 0, cpIdx, putsOp(kind), false, opWord, false, "typed-field-t6-reserved");
+                        -1, 0, cpIdx, putsOp(kind), false, opWord, false, "field-mode-legacy");
                 return false;
             }
             case 0xB4: {
@@ -868,7 +878,7 @@ public final class Lifter {
                 int cpIdx = out.addField(Isa.FLD_GET, owner, name, fdesc);
                 emit(getfOp(kind), cpIdx, dst, o);
                 recordSite(in, refTag, Isa.FLD_GET, owner, name, fdesc, inPacked, inKinds,
-                        dst, kind, cpIdx, getfOp(kind), false, opWord, false, "typed-field-t6-reserved");
+                        dst, kind, cpIdx, getfOp(kind), false, opWord, false, "field-mode-legacy");
                 sregs[depth] = dst;
                 skinds[depth] = kind;
                 depth++;
@@ -901,7 +911,7 @@ public final class Lifter {
                 int cpIdx = out.addField(Isa.FLD_PUT, owner, name, fdesc);
                 emit(putfOp(kind), cpIdx, v, o);
                 recordSite(in, refTag, Isa.FLD_PUT, owner, name, fdesc, inPacked, inKinds,
-                        -1, 0, cpIdx, putfOp(kind), false, opWord, false, "typed-field-t6-reserved");
+                        -1, 0, cpIdx, putfOp(kind), false, opWord, false, "field-mode-legacy");
                 return false;
             }
             case 0xB6: case 0xB7: case 0xB8: case 0xB9: return invokeOp(in);
@@ -1301,6 +1311,126 @@ public final class Lifter {
         return true;
     }
 
+    /** Typed fields retain direct field site operand order (putfield: value, receiver).
+     *  The adapter loads these registers in JVM operand order before the real opcode. */
+    private boolean emitTypedField(Bytecode.Insn in) {
+        if (FIELD_TYPED.equals("legacy")) return false;
+        String reason = fieldLegacyReason(in);
+        if (reason != null) {
+            if (FIELD_TYPED.equals("typed-required")) {
+                String code = switch (reason) {
+                    case "erased-bridge-keeps-legacy" -> "TYPED_FIELD_ERASED_BRIDGE";
+                    case "final-field-write-keeps-legacy" -> "TYPED_FIELD_FINAL_WRITE";
+                    case "inaccessible-field-value-type-keeps-legacy" -> "TYPED_FIELD_REFERENCE_ACCESS";
+                    default -> "TYPED_FIELD_METADATA_UNAVAILABLE";
+                };
+                throw new LiftFail(code, "typed-required: field pc " + in.pc + " "
+                        + refClass(in.a) + "." + fieldName(in.a) + ":" + fieldDesc(in.a) + " " + reason);
+            }
+            return false;
+        }
+        boolean setter = in.op == 0xB3 || in.op == 0xB5;
+        boolean instance = in.op == 0xB4 || in.op == 0xB5;
+        int kind = fieldKind(in.a);
+        int value = setter ? takeTop(kind) : -1;
+        int receiver = instance ? takeTop(K_A) : -1;
+        int[] inputs = new int[(instance ? 1 : 0) + (setter ? 1 : 0)];
+        int[] kinds = new int[inputs.length];
+        if (setter) {
+            inputs[0] = (value << 1) | (kind == K_A ? 0 : 1);
+            kinds[0] = kind;
+        }
+        if (instance) {
+            int at = setter ? 1 : 0;
+            inputs[at] = receiver << 1;
+            kinds[at] = K_A;
+        }
+        int callKind = instance ? (setter ? Isa.FLD_PUT : Isa.FLD_GET)
+                : (setter ? Isa.SFLD_PUT : Isa.SFLD_GET);
+        int dst = setter ? -1 : T(depth, kind);
+        int cpIdx = out.addField(callKind, refClass(in.a), fieldName(in.a), fieldDesc(in.a));
+        int opWord = outWords.size();
+        emit(Isa.TYPED_FIELD, in.pc);
+        recordSite(in, cf.cp.get(in.a).tag, callKind, refClass(in.a), fieldName(in.a), fieldDesc(in.a),
+                inputs, kinds, dst, setter ? 0 : kind, cpIdx, Isa.TYPED_FIELD, false, opWord,
+                true, "typed-auto-eligible");
+        if (!setter) pushNew(kind);
+        return true;
+    }
+
+    private String fieldLegacyReason(Bytecode.Insn in) {
+        String owner = refClass(in.a), name = fieldName(in.a), desc = fieldDesc(in.a);
+        if (needsFieldBridge(owner, desc)) return "erased-bridge-keeps-legacy";
+        if (in.op == 0xB3 || in.op == 0xB5) {
+            FieldLookup field = findField(owner, name, desc, new HashSet<>());
+            if (!field.complete || field.access == null) return "field-metadata-unavailable-keeps-legacy";
+            // Moving a final write into any static adapter changes its legal initializer
+            // boundary (including pre-Java-9 classfiles). Never generate that setter.
+            if ((field.access & org.objectweb.asm.Opcodes.ACC_FINAL) != 0) return "final-field-write-keeps-legacy";
+            // A valid putfield can carry an inaccessible descriptor type without an
+            // explicit checkcast. Reconstructing that value from Object would add an
+            // access error, so keep the qualified legacy path rather than cast hidden.
+            int at = 0;
+            while (desc.charAt(at) == '[') at++;
+            if (desc.charAt(at) == 'L') {
+                String type = desc.substring(at + 1, desc.length() - 1);
+                ClassFile valueType = fieldClass(type);
+                if (valueType == null) return "field-metadata-unavailable-keeps-legacy";
+                boolean samePayloadPackage = !type.startsWith("java/")
+                        && packageOf(type).equals(packageOf(out.owner));
+                if ((valueType.access & ClassFile.ACC_PUBLIC) == 0 && !samePayloadPackage)
+                    return "inaccessible-field-value-type-keeps-legacy";
+            }
+        }
+        return null;
+    }
+
+    private static String packageOf(String name) {
+        int slash = name.lastIndexOf('/');
+        return slash < 0 ? "" : name.substring(0, slash);
+    }
+
+    private record FieldLookup(boolean complete, Integer access) {}
+    private static final FieldLookup FIELD_UNKNOWN = new FieldLookup(false, null);
+    private static final FieldLookup FIELD_MISSING = new FieldLookup(true, null);
+    private final Map<String, ClassFile> platformFieldClasses = new HashMap<>();
+
+    /** JVMS field resolution: declaration, direct superinterfaces recursively, superclass.
+     *  Unknown interface metadata cannot be skipped in favor of a non-final superclass field. */
+    private FieldLookup findField(String owner, String name, String desc, Set<String> seen) {
+        if (!seen.add(owner)) return FIELD_MISSING;
+        ClassFile metadata = fieldClass(owner);
+        if (metadata == null) return FIELD_UNKNOWN;
+        for (ClassFile.Member field : metadata.fields)
+            if (field.name(metadata).equals(name) && field.desc(metadata).equals(desc))
+                return new FieldLookup(true, field.access);
+        for (int iface : metadata.interfaces) {
+            String parent = metadata.cp.get(metadata.cp.get(iface).i1).utf8Text();
+            FieldLookup result = findField(parent, name, desc, seen);
+            if (!result.complete || result.access != null) return result;
+        }
+        if (metadata.superClass == 0) return FIELD_MISSING;
+        String parent = metadata.cp.get(metadata.cp.get(metadata.superClass).i1).utf8Text();
+        return findField(parent, name, desc, seen);
+    }
+
+    private ClassFile fieldClass(String owner) {
+        ClassFile metadata = owner.equals(cf.className()) ? cf : FIELD_CLASSES.get(owner);
+        if (metadata == null && owner.startsWith("java/")) {
+            metadata = platformFieldClasses.get(owner);
+            if (metadata == null) {
+                try (var input = ClassLoader.getPlatformClassLoader().getResourceAsStream(owner + ".class")) {
+                    if (input == null) return null;
+                    metadata = net.allenpixel.nativetool.classfile.ClassReader.parse(input.readAllBytes());
+                    platformFieldClasses.put(owner, metadata);
+                } catch (java.io.IOException | RuntimeException unavailable) {
+                    return null;
+                }
+            }
+        }
+        return metadata;
+    }
+
     private boolean invokeOp(Bytecode.Insn in) {
         String desc = methodDesc(in.a);
         int[] pk = paramKinds(desc);
@@ -1400,7 +1530,7 @@ public final class Lifter {
         boolean typedEligible = !erasedBridge
                 && (kind == Isa.CALL_STATIC || kind == Isa.CALL_VIRTUAL || kind == Isa.CALL_ITF);
         if (INVOKE_TYPED.equals("typed-required") && !typedEligible)
-            throw new LiftFail("typed-required: pc " + in.pc + " (" + callKindName(kind) + " "
+            throw new LiftFail("TYPED_INVOKE_UNSUPPORTED", "typed-required: pc " + in.pc + " (" + callKindName(kind) + " "
                     + refClass(in.a) + "." + methodName(in.a) + desc + ") cannot take the typed route");
         boolean typed = !INVOKE_TYPED.equals("legacy") && typedEligible;
         String routeReason = typed ? "typed-auto-eligible"
@@ -1567,7 +1697,12 @@ public final class Lifter {
             previousSite = p.siteId;
             if (program[p.opVpc] != p.vmOpcode)
                 throw new LiftFail("site opcode mismatch at pc " + p.siteId);
-            if (p.constIndex < 0) throw new LiftFail("site constant missing at pc " + p.siteId);
+            if (p.constIndex < 0 || p.constIndex >= out.consts.size())
+                throw new LiftFail("site constant missing at pc " + p.siteId);
+            if (p.typed() && (p.vmOpcode != (p.field() ? Isa.TYPED_FIELD : Isa.TYPED_INVOKE)
+                    || p.opVpc + 1 >= program.length || program[p.opVpc + 1] != p.siteId
+                    || out.pcMap[p.opVpc] != p.siteId || out.pcMap[p.opVpc + 1] != p.siteId))
+                throw new LiftFail("typed site identity mismatch at pc " + p.siteId);
         }
         out.wCount = wTempBase + maxDepth + 1;   // +1: join-move scratch
         out.rCount = rTempBase + maxDepth + 2;   // excReg + join-move scratch
@@ -1610,6 +1745,13 @@ public final class Lifter {
         plan.vmOpcode = vmOpcode;
         if (typedRoute) plan.route = BridgePlan.ROUTE_TYPED;
         plan.routeReason = routeReason;
+        if (plan.field() && !typedRoute) {
+            plan.routeReason = FIELD_TYPED.equals("legacy")
+                    ? (erasedBridge ? "erased-bridge-keeps-legacy" : "field-mode-legacy")
+                    : fieldLegacyReason(in);
+            if (plan.routeReason == null) throw new LiftFail("field route lost its fallback reason at pc " + in.pc);
+        }
+        plan.resolveReceiver();
         out.sites.add(plan);
     }
 

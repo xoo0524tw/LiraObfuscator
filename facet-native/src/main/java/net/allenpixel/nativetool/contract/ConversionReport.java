@@ -218,7 +218,7 @@ public final class ConversionReport {
             // mode reports its own label. vmInvokeModeRequested (set by Main) names the
             // request, this field names what the vm stage actually applied.
             root.put("vmInvokeMode", vm.invokeMode.equals("legacy") ? "legacy-resolved-handles" : vm.invokeMode);
-            root.put("vmFieldMode","legacy-resolved-handles");
+            root.put("vmFieldMode", vm.fieldMode.equals("legacy") ? "legacy-resolved-handles" : vm.fieldMode);
             root.put("vmSites",vm.sites);
             long typed = vm.sites.stream().filter(r -> "typed".equals(r.get("route"))).count();
             long refused = vm.sites.stream().filter(r -> "refused".equals(r.get("route"))).count();
@@ -230,6 +230,8 @@ public final class ConversionReport {
             root.put("vmRefusedSiteCount",refused);
             root.put("vmInvokeSiteCount",invokes);
             root.put("vmFieldSiteCount",vm.sites.size() - invokes);
+            root.put("vmTypedInvokeSiteCount",vm.sites.stream().filter(r -> "typed".equals(r.get("route")) && ((Integer)r.get("opcode")) >= 0xB6).count());
+            root.put("vmTypedFieldSiteCount",vm.sites.stream().filter(r -> "typed".equals(r.get("route")) && ((Integer)r.get("opcode")) < 0xB6).count());
         }
         if (stage == null) return;
         root.put("nativePassInputSha256",stage.inputSha256());

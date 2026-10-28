@@ -3,13 +3,12 @@ package net.allenpixel.vmtool;
 import net.allenpixel.nativetool.CapabilityRejected;
 import net.allenpixel.nativetool.classfile.ClassFile;
 import net.allenpixel.nativetool.classfile.Cp;
-import net.allenpixel.vmrt.Isa;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** P2-T5: emits one static synthetic {@code (Frame)void} adapter per typed invoke site into
+/** Emits one static synthetic {@code (Frame)void} adapter per typed invoke/field site into
  *  the original caller class — the P2 plan §6.2 shape. The adapter inlines the site's
  *  input/destination registers, reads primitives from {@code Frame.w} as raw bits and
  *  references from {@code Frame.r}, performs the exact original opcode through the exact
@@ -96,8 +95,16 @@ final class TypedAdapterEmitter {
     }
 
     private static byte[] emitOne(ClassFile cf, BridgePlan plan, String frame, String name, String desc) {
-        List<String> params = splitParams(plan.targetDesc);
-        boolean hasRecv = plan.callKind != Isa.CALL_STATIC;
+        boolean field = plan.field();
+        boolean setter = plan.opcode == 0xB3 || plan.opcode == 0xB5;
+        List<String> params = field ? (setter ? List.of(plan.targetDesc) : List.of())
+                : splitParams(plan.targetDesc);
+        boolean hasRecv = plan.hasReceiver();
+        if (plan.erasedBridge || (!field && plan.opcode != 0xB6 && plan.opcode != 0xB8 && plan.opcode != 0xB9))
+            throw new IllegalStateException("unsupported typed site " + plan.siteId);
+        if (plan.inputPacked.length != params.size() + (hasRecv ? 1 : 0)
+                || (hasRecv && plan.receiverType == null))
+            throw new IllegalStateException("invalid typed input shape at site " + plan.siteId);
         Asm a = new Asm(cf);
         int paramSlots = 0;
         for (String p : params) paramSlots += slotWidth(p);
@@ -108,7 +115,10 @@ final class TypedAdapterEmitter {
         // ---- inputs, in program operand order (receiver first for instance calls) ----
         int firstParam = hasRecv ? 1 : 0;
         for (int k = 0; k < plan.inputPacked.length; k++) {
-            int packed = plan.inputPacked[k];
+            // Site layout follows direct PUTF order (value, receiver), while the JVM
+            // opcode consumes receiver then value. Register reads have no user effects.
+            int input = plan.opcode == 0xB5 ? 1 - k : k;
+            int packed = plan.inputPacked[input];
             int reg = packed >>> 1;
             boolean primitive = (packed & 1) != 0;
             if (!primitive) {
@@ -116,26 +126,35 @@ final class TypedAdapterEmitter {
                 a.getfield(frameR);
                 a.pushInt(reg);
                 a.op(Asm.AALOAD);
-                // The original verifier proved this value assignable to the symbolic owner /
-                // parameter type, so the cast re-states what the JVM checked, never narrows it.
-                String type = k < firstParam ? plan.targetOwner : internalOf(params.get(k - firstParam));
+                // A protected cross-package access may require caller, while same-package
+                // and hidden inferred subtypes must keep the accessible symbolic owner.
+                // Do not substitute targetOwner or a data-flow subtype for this decision.
+                String type = k < firstParam ? plan.receiverType : internalOf(params.get(k - firstParam));
                 a.checkcast(a.cpClass(type));
             } else {
                 a.aload(0);
                 a.getfield(frameW);
                 a.pushInt(reg);
                 a.op(Asm.LALOAD);
-                emitRegisterValue(a, plan.inputKinds[k]);
+                emitRegisterValue(a, plan.inputKinds[input]);
             }
         }
 
         // ---- the single operation, through the exact original opcode and reference tag ----
-        int tag = plan.refTag == Cp.IFACEMETHODREF ? Cp.IFACEMETHODREF : Cp.METHODREF;
-        int ref = cf.addMemberRef(tag, a.cpClass(plan.targetOwner),
+        // JVM field opcodes retain volatile, declaring-class initialization and access
+        // checks. No cached field value, reflection setter or widened final-write helper.
+        int ref = cf.addMemberRef(plan.refTag, a.cpClass(plan.targetOwner),
                 cf.addUtf8(plan.targetName), cf.addUtf8(plan.targetDesc));
-        if (plan.callKind == Isa.CALL_STATIC) a.invokestatic(ref);
-        else if (plan.callKind == Isa.CALL_ITF) a.invokeinterface(ref, 1 + paramSlots);
-        else a.invokevirtual(ref);
+        switch (plan.opcode) {
+            case 0xB2 -> a.getstatic(ref);
+            case 0xB3 -> a.putstatic(ref);
+            case 0xB4 -> a.getfield(ref);
+            case 0xB5 -> a.putfield(ref);
+            case 0xB6 -> a.invokevirtual(ref);
+            case 0xB8 -> a.invokestatic(ref);
+            case 0xB9 -> a.invokeinterface(ref, 1 + paramSlots);
+            default -> throw new IllegalStateException("unsupported typed opcode " + plan.opcode);
+        }
 
         // ---- result: parked in a JVM local first, then written into the frame register ----
         if (plan.dstKind == 0) {

@@ -31,6 +31,19 @@ public final class BridgePlanCheck {
             t.value = a;
             return a + t.value;
         }
+        public int branch(int n) {
+            try {
+                switch (n) {
+                    case 1: field = n; break;
+                    case 100: sfield = n; break;
+                    default: field = field / n;
+                }
+                return field;
+            } catch (ArithmeticException failure) {
+                field = 17;
+                return field;
+            }
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -117,7 +130,7 @@ public final class BridgePlanCheck {
                 if (!p.typed() && !"invoke-mode-legacy".equals(p.routeReason)
                         && !"erased-bridge-keeps-legacy".equals(p.routeReason)
                         && !"special-or-constructor-keeps-legacy".equals(p.routeReason)
-                        && !"typed-field-t6-reserved".equals(p.routeReason))
+                        && !"field-mode-legacy".equals(p.routeReason))
                     throw new AssertionError("legacy site " + p.siteId + " lost its route reason: "
                             + p.routeReason);
             }
@@ -157,8 +170,8 @@ public final class BridgePlanCheck {
                         continue;
                     }
                     if (p.opcode <= 0xB5) {
-                        // Field sites stay legacy until T6.
-                        if (p.typed() || !"typed-field-t6-reserved".equals(p.routeReason))
+                        // Invoke mode must not enable the independent field mode.
+                        if (p.typed() || !"field-mode-legacy".equals(p.routeReason))
                             throw new AssertionError("field site " + p.siteId + " took the typed route");
                         continue;
                     }
@@ -197,9 +210,125 @@ public final class BridgePlanCheck {
             } finally {
                 Lifter.INVOKE_TYPED = previousMode;
             }
-            System.out.println("BridgePlan check passed: typed-auto routing and typed-required refusal");
+            checkFieldModes(cf, method, fixture);
+            System.out.println("BridgePlan check passed: invoke/field mode isolation and required refusals");
         } finally {
             Lifter.PAYLOAD_CLASSES = previousPayload;
+        }
+    }
+
+    private static void checkFieldModes(ClassFile cf, ClassFile.Member method, String fixture) {
+        String invoke = Lifter.INVOKE_TYPED, field = Lifter.FIELD_TYPED;
+        Set<String> payload = Lifter.PAYLOAD_CLASSES;
+        try {
+            for (VmRewriter.FieldMode mode : VmRewriter.FieldMode.values())
+                if (VmRewriter.FieldMode.fromOption(mode.label()) != mode)
+                    throw new AssertionError("field option round trip");
+            try {
+                VmRewriter.FieldMode.fromOption("typed");
+                throw new AssertionError("unknown field option accepted");
+            } catch (IllegalArgumentException expected) {
+                if (!expected.getMessage().contains("--vm-field-mode")) throw expected;
+            }
+            Lifter.INVOKE_TYPED = "legacy";
+            Lifter.FIELD_TYPED = "typed-auto";
+            VmMethod fields = Lifter.lift(cf, method, new Random(1));
+            int count = 0;
+            for (BridgePlan site : fields.sites) {
+                if (site.field() && !site.erasedBridge) {
+                    if (!site.typed() || site.vmOpcode != Isa.TYPED_FIELD
+                            || fields.program[site.opVpc + 1] != site.originalPc())
+                        throw new AssertionError("eligible field not typed at " + site.siteId);
+                    if (site.opcode == 0xB5 && !Arrays.equals(site.inputKinds, new int[]{5, 9}))
+                        throw new AssertionError("typed putfield lost direct value/receiver order");
+                    count++;
+                } else if (site.typed()) throw new AssertionError("field mode enabled invoke/erased site");
+            }
+            if (count != 3) throw new AssertionError("typed field count " + count);
+            int fieldMask = net.allenpixel.vmrt.RuntimeAbi.FEATURE_SITES
+                    | net.allenpixel.vmrt.RuntimeAbi.FEATURE_TYPED_FIELD;
+            if (CodePoolGen.featureMask(List.of(fields)) != fieldMask)
+                throw new AssertionError("field-only mask must not advertise typed invoke");
+            Lifter.INVOKE_TYPED = "typed-auto";
+            VmMethod mixed = Lifter.lift(cf, method, new Random(3));
+            if (CodePoolGen.featureMask(List.of(mixed)) != (fieldMask
+                    | net.allenpixel.vmrt.RuntimeAbi.FEATURE_TYPED_INVOKE))
+                throw new AssertionError("mixed mask dropped a feature");
+            Lifter.INVOKE_TYPED = "legacy";
+            Lifter.FIELD_TYPED = "typed-required";
+            checkFieldLayout(cf);
+            expectFieldRefusal(cf, method, "TYPED_FIELD_ERASED_BRIDGE");
+
+            // Known owner without member metadata cannot authorize a helper setter.
+            Lifter.PAYLOAD_CLASSES = Set.of(fixture, Target.class.getName().replace('.', '/'));
+            expectFieldRefusal(cf, method, "TYPED_FIELD_METADATA_UNAVAILABLE");
+
+            // Final writes keep the pre-existing legacy boundary; no new helper may move
+            // a write out of its original legal initializer, even for old class versions.
+            for (String name : List.of("field", "sfield")) {
+                ClassFile.Member own = cf.fields.stream().filter(f -> f.name(cf).equals(name)).findFirst().orElseThrow();
+                int access = own.access;
+                try {
+                    own.access |= org.objectweb.asm.Opcodes.ACC_FINAL;
+                    Lifter.FIELD_TYPED = "typed-auto";
+                    VmMethod auto = Lifter.lift(cf, method, new Random(5));
+                    for (BridgePlan p : auto.sites)
+                        if ((p.opcode == 0xB3 || p.opcode == 0xB5) && p.targetOwner.equals(fixture)
+                                && p.targetName.equals(name)
+                                && (p.typed() || !p.routeReason.equals("final-field-write-keeps-legacy")))
+                            throw new AssertionError("final setter acquired a typed adapter");
+                    Lifter.FIELD_TYPED = "typed-required";
+                    expectFieldRefusal(cf, method, "TYPED_FIELD_FINAL_WRITE");
+                } finally {
+                    own.access = access;
+                }
+            }
+        } finally {
+            Lifter.PAYLOAD_CLASSES = payload;
+            Lifter.INVOKE_TYPED = invoke;
+            Lifter.FIELD_TYPED = field;
+        }
+    }
+
+    private static void checkFieldLayout(ClassFile cf) {
+        ClassFile.Member branch = cf.findMethod("branch", "(I)I");
+        boolean shuffle = Lifter.SHUFFLE_BLOCKS;
+        try {
+            for (boolean enabled : new boolean[]{false, true}) {
+                Lifter.SHUFFLE_BLOCKS = enabled;
+                for (int seed = 0; seed < 10; seed++) {
+                    VmMethod vm = Lifter.lift(cf, branch, new Random(seed));
+                    VmEncoder encoder = new VmEncoder(new Random(seed));
+                    int[] masked = encoder.permute(vm.program, vm.opcodeWords);
+                    Set<Integer> starts = new HashSet<>();
+                    for (int at : vm.opcodeWords) starts.add(at);
+                    int[] row = CodePoolGen.siteRow(vm);
+                    for (int i = 0; i < vm.sites.size(); i++) {
+                        BridgePlan p = vm.sites.get(i);
+                        if (!p.typed() || p.vmOpcode != Isa.TYPED_FIELD || !starts.contains(p.opVpc)
+                                || (masked[p.opVpc] ^ encoder.xorKey()) != Isa.TYPED_FIELD
+                                || masked[p.opVpc + 1] != p.siteId
+                                || vm.pcMap[p.opVpc] != p.siteId || vm.pcMap[p.opVpc + 1] != p.siteId
+                                || row[1 + i * 8] != p.siteId || row[2 + i * 8] != p.opVpc)
+                            throw new AssertionError("typed field pc/word/site mapping drifted at seed " + seed);
+                    }
+                    for (int h = 0; h < vm.handlers.length; h += 4)
+                        if (!starts.contains(vm.handlers[h + 2]))
+                            throw new AssertionError("handler points inside typed instruction");
+                }
+            }
+        } finally {
+            Lifter.SHUFFLE_BLOCKS = shuffle;
+        }
+    }
+
+    private static void expectFieldRefusal(ClassFile cf, ClassFile.Member method, String code) {
+        try {
+            Lifter.lift(cf, method, new Random(2));
+            throw new AssertionError("typed-required field accepted " + code);
+        } catch (Lifter.LiftFail rejected) {
+            if (!code.equals(rejected.capabilityCode))
+                throw new AssertionError("wrong field capability: " + rejected.capabilityCode, rejected);
         }
     }
 }
