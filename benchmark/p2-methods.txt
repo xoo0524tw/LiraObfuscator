@@ -1,0 +1,17 @@
+benchpayload/Kernel#tiny#(JI)J
+benchpayload/Kernel#loop#(JI)J
+benchpayload/Kernel#invoke#(JJ)J
+benchpayload/Kernel#array#([II)J
+benchpayload/Kernel#strings#(Ljava/lang/String;I)Ljava/lang/String;
+benchpayload/Kernel#authorization#(Ljava/lang/String;JI)Z
+benchpayload/Kernel#exceptions#(II)I
+benchpayload/ImmediateKernel#immediates#(II)I
+benchpayload/P2Kernel#stub#(J)J
+benchpayload/P2Kernel#invokeOnly#(Lbenchpayload/P2Kernel$Operation;JI)J
+benchpayload/P2Kernel#fieldOnly#(Lbenchpayload/P2Kernel$Cell;J)J
+benchpayload/P2Kernel#invokeField#(Lbenchpayload/P2Kernel$Cell;Lbenchpayload/P2Kernel$Operation;J)J
+benchpayload/P2Kernel#recursion#(JI)J
+benchpayload/P2Kernel#callback#(JI)J
+benchpayload/P2Kernel#exceptionFinally#(Lbenchpayload/P2Kernel$Cell;II)J
+benchpayload/P2Kernel#shape#(J[Lbenchpayload/P2Kernel$Cell;)J
+benchpayload/P2Kernel#cold#(J)J
