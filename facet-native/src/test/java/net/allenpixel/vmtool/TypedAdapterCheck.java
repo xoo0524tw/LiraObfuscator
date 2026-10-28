@@ -375,6 +375,22 @@ public final class TypedAdapterCheck {
                         for (ClassFile.Member source : cf.methods) {
                             if (source.name(cf).startsWith("<")) continue;
                             BytecodeGuard.verify(cf, source, "vm");
+                            if (source.name(cf).equals("putHidden")) {
+                                // A legal original putfield need not name the hidden value
+                                // type in a checkcast. A typed setter would introduce one.
+                                try {
+                                    VmMethod hiddenSetter = Lifter.lift(cf, source, new Random(31));
+                                    if (!mode.equals("typed-auto") || hiddenSetter.sites.size() != 1
+                                            || hiddenSetter.sites.get(0).typed()
+                                            || !"inaccessible-field-value-type-keeps-legacy".equals(
+                                                    hiddenSetter.sites.get(0).routeReason))
+                                        throw new AssertionError("hidden field setter lost its legacy boundary");
+                                } catch (Lifter.LiftFail refused) {
+                                    if (!mode.equals("typed-required")
+                                            || !"TYPED_FIELD_REFERENCE_ACCESS".equals(refused.capabilityCode)) throw refused;
+                                }
+                                continue;
+                            }
                             VmMethod vm = Lifter.lift(cf, source, new Random(31));
                             for (BridgePlan p : vm.sites) {
                                 if (!p.hasReceiver()) continue;
