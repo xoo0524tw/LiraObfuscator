@@ -209,3 +209,9 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 單 seed 配置診斷：invokeField 在 JDK 8／17 的 P1 分別 448／456 B/op，P2 fresh legacy 488／496 B/op，combined 24／32 B/op；fresh 有退步，combined 並非零配置。JDK 17 JFR 觀察 fresh Frame／陣列、legacy boxing 與 combined 殘餘 Lookup 配置；JFR sandbox 暫存權限失敗保留，另以本機 attempt2 取樣。這些是機制診斷，並非正式耗時宣稱。
 - `ba3280b` 固定部分版本效能 profile（完整 runner 預設仍 17 項），`3e5b3b0` 新增從 raw evidence 重算的限定審查器；18 項工具合約通過。兩個正式 session 的門檻已在量測前固定：invokeField、5 seed、八組加 plain／P1、每 session 400 fork、每 fork 5×1s warmup／5×1s measurement、兩個 JDK 各 session 的 combined 對 P1 ratio ≤ 0.8 且 95% CI 上界 < 1。等待完整功能重播結束後才開始；100ms JMH harness smoke 不採為正式效能證據。
 - 狀態仍為 **P2 部分 Java VM 版本驗收中**；完整 P2 三後端／全工作負載效能、第二台機器、P3～P10、防護提升與全域 promotion 未完成。原失敗、工具身分、預設組態與歷史 tag 均保留；沒有 push／merge／部署。
+
+### 2026-10-29 Java VM 功能資格完成
+
+- `p2-vm-full-c942f755-attempt1/report.json` 最終 **passed**：80 planned／80 completed／80 passedDualJdkMatrices，50 fixture × 八組 × 十 seed；matrixTotals 為 3,520 execution match、480 expected reject、0 not-selected／failed，102,354 個 artifact hash。八十筆原始 JDK 8 replay 的固定文字差異及各版本 oracle 都保留。
+- 結合前節完整 check／生命週期、產品必要場景、有限 Java VM retention 與整組回滾，可將工具 `c942f755` 標為**限定 Java VM 範圍 function-verified**。這不改寫 qualifier 的 matrix-only／其他閘門獨立契約，也不授予 Native／vm-native、任意新輸入或全域 release 資格。
+- 第一個正式 invokeField session 已啟動，第二個按相同固定預算依序執行。此刻效能仍 pending，第二台機器與全域 promotion 仍未完成；後續以實際結果追加，不修改本事件。
