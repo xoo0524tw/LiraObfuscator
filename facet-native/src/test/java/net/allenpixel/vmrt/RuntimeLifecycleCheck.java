@@ -337,12 +337,11 @@ public final class RuntimeLifecycleCheck {
         }
         Class<?> isolatedCaller = Class.forName(Caller.class.getName(), true, new ChildLoader(true));
         MethodHandles.Lookup lookup = (MethodHandles.Lookup) isolatedCaller.getMethod("lookup").invoke(null);
-        ProgramState wrongFrame = ProgramState.create(new Context(lookup), template, 4);
         try {
-            wrongFrame.resolveAdapter(0, wrongFrame.caller);
+            ProgramState.create(new Context(lookup), template, 4);
             throw new AssertionError("same-name foreign Frame descriptor accepted");
-        } catch (NoSuchMethodError expected) {
-            require(wrongFrame.adapter(0) == null, "wrong Frame failure published an adapter");
+        } catch (IllegalStateException expected) {
+            require(expected.getMessage().contains("different Frame identity"), "wrong Frame failure reason");
         }
     }
 
