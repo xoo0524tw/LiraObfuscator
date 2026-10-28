@@ -21,11 +21,16 @@ def main():
     ap.add_argument("--timeout", type=int, default=90)
     ap.add_argument("--scenarios", action="store_true", help="controlled Discord, integrated world, rotation, listener/config scenarios")
     ap.add_argument("--modes", default="plain,facet-only,facet-vm,facet-native,facet-vm-native")
+    ap.add_argument("--runtime-java", type=Path, help="payload JVM; observer compiler remains JAVA_HOME")
     args=ap.parse_args()
     matrix,snapshot,out=args.matrix.resolve(),args.snapshot.resolve(),args.out.resolve()
     out.mkdir(parents=True,exist_ok=False)
     java17=Path(os.environ["JAVA_HOME"])/"bin/java.exe"
-    java8=Path("C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe")
+    java8=(args.runtime_java or Path("C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe")).resolve()
+    requested_modes=args.modes.split(",")
+    allowed_modes={"plain","facet-only","facet-vm","facet-native","facet-vm-native"}
+    if len(set(requested_modes)) != len(requested_modes) or not set(requested_modes) <= allowed_modes:
+        ap.error("--modes must be distinct supported product modes")
     classes=out/"agent-classes";classes.mkdir()
     agent_source=ROOT/"differential/product/LaunchObserver.java"
     shutil.copy2(agent_source,out/"LaunchObserver.java")
@@ -64,7 +69,7 @@ def main():
     start_mapped=probe["methods"][0]["resolved"]
     converted=json.loads((matrix/"facet-vm/capability.json").read_text())["methods"]
     records=[]
-    for mode in args.modes.split(","):
+    for mode in requested_modes:
         if mode not in {"plain","facet-only","facet-vm","facet-native","facet-vm-native"}: raise ValueError("unknown product mode")
         run=out/mode;run.mkdir(); game=run/"game";game.mkdir(); (game/"tmp").mkdir()
         artifact=matrix/mode/"product.jar"

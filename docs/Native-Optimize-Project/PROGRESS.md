@@ -179,3 +179,10 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 沿用 `codex/native-optimize-project-p2-t5-t10`；原始 48 個 WIP 檔案已備份至 `.evidence/native-optimize/p2-resume-20261029-161703/`，副本逐檔 SHA-256 相符。原始 `e1ab195` 還原點保留。
 - 補生命週期與模式選項的 Gradle 閘門接線；分組提交實作 checkpoint。此事件建立時尚未編譯或執行任何測試，所有新邏輯仍是 implemented-unverified。
 - 生產候選以 Windows x64、JDK 8／17、既有 Tenacity 凍結輸入為界。現階段不改預設、不沿用舊工具資格、不宣稱 P2 完成或 promotion-ready。
+
+### 2026-10-29 邏輯整合 checkpoint
+
+- 已將原始開發分成 `7e5b58c` runtime／生命週期、`78a5680` typed field／receiver、`21f77a8` 資格工具、`ef24731` benchmark／收尾工具、`3e7a7f8` 文件五個 commit；各 commit 明列未驗證及相依回滾順序。
+- 新增 Java 8 專用 runtime 合約編譯與 ProgramState／RuntimeLifecycle／FrameArena 三個執行閘門，完整 check 必須提供 `-Pp2Java8=<java.exe>`。新增 benchmark 工具合約閘門。
+- 產品驗收改為要求 `.evidence/native-optimize/` 內的乾淨來源凍結工具，明確傳 frame／invoke／field 模式與可選 runtime Native 化；啟動工具可指定 payload JVM，保留同一產品輸入與原始結果。
+- 本 checkpoint 的邏輯已整合；接下來才開始編譯、聚焦合約及矩陣。尚無新的功能、效能、產品或發佈資格。

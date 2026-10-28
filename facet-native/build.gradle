@@ -154,6 +154,38 @@ tasks.register('verifyModeOptions', JavaExec) {
     mainClass = 'net.allenpixel.nativetool.ModeOptionCheck'
 }
 tasks.named('check') { dependsOn 'verifyModeOptions' }
+
+def runtimeCheckOut = layout.buildDirectory.dir('runtime-checks-java8')
+tasks.register('compileRuntimeChecksJava8', JavaCompile) {
+    dependsOn 'compileLoader'
+    source = files('src/test/java/net/allenpixel/vmrt/ProgramStateCheck.java',
+            'src/test/java/net/allenpixel/vmrt/RuntimeLifecycleCheck.java',
+            'src/test/java/net/allenpixel/vmrt/FrameArenaCheck.java')
+    classpath = files(loaderOut)
+    destinationDirectory = runtimeCheckOut
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+['ProgramState', 'RuntimeLifecycle', 'FrameArena'].each { checkName ->
+    tasks.register('verify' + checkName + 'Java8', JavaExec) {
+        dependsOn 'compileRuntimeChecksJava8'
+        classpath = files(runtimeCheckOut, loaderOut)
+        mainClass = 'net.allenpixel.vmrt.' + checkName + 'Check'
+        jvmArgs '-Xverify:all'
+        doFirst {
+            if (!project.hasProperty('p2Java8'))
+                throw new GradleException('P2 runtime verification requires -Pp2Java8=<Java 8 executable>')
+            executable = rootProject.file(project.property('p2Java8')).absolutePath
+        }
+    }
+    tasks.named('check') { dependsOn 'verify' + checkName + 'Java8' }
+}
+
+tasks.register('verifyP2BenchmarkTools', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python', 'scripts/test-p2-benchmark-tools.py'
+}
+tasks.named('check') { dependsOn 'verifyP2BenchmarkTools' }
 tasks.register('freezeDifferentialTool') {
     dependsOn jar
     doLast {
