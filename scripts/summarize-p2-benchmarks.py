@@ -9,7 +9,7 @@ import math
 import random
 import statistics
 import sys
-from p2_benchmark_common import (BASELINE, IMPLEMENTATION, MODES, comparison, identity, load,
+from p2_benchmark_common import (BASELINE, IMPLEMENTATION, MODES, WORKLOAD_SCOPES, comparison, identity, load,
     new_run, normalize_conversion, verified_file, write, absolute)
 
 
@@ -63,6 +63,13 @@ def validate_run(path):
     run = load(path)
     if run.get('schema') != 'native-opt-p2-benchmark-run/1' or run.get('status') != 'measured-not-qualified':
         raise ValueError('Only complete, nonfailed runs can be summarized')
+    scope = run.get('workloadScope', 'full')
+    # Scope is validated independently; a partial run cannot inherit full-suite claims.
+    if scope not in WORKLOAD_SCOPES or {c['workload'] for c in run.get('cases', [])} != set(WORKLOAD_SCOPES[scope]):
+        raise ValueError('Measured workloads do not match their declared scope')
+    for name in ('runnerIdentity', 'commonIdentity'):
+        if name in run:
+            verified_file(run[name])
     variants = load(verified_file(run['variants']))
     for item in variants['inputs'].values(): verified_file(item)
     if variants['inputs']['tool']['sha256'] != run['toolSha256'] or variants['seeds'] != run['seeds']:
@@ -196,6 +203,7 @@ def summarize(path):
         allocation.append({**row, 'jmhBytesPerOp': mean_gc, 'quality': quality,
                            'mechanismProof': 'pending; counters do not isolate Frame/arrays/target allocation'})
     return {'sessionId': run['sessionId'], 'run': identity(path), 'variantsIdentity': run['variantsIdentity'],
+            'workloadScope': run.get('workloadScope', 'full'),
             'toolSha256': run['toolSha256'], 'startedNs': run['startedNs'], 'finishedNs': run['finishedNs'],
             'environment': run['environment'], 'denominators': run['denominators'], 'cases': run['cases'],
             'measurementConfiguration': {k: run[k] for k in ('forks', 'warmup', 'iterations', 'seconds', 'jvmArguments')},
@@ -224,6 +232,7 @@ def main():
         repeated = len(sessions) >= 2 and len({s['sessionId'] for s in sessions}) == len(sessions)
         for a, b in itertools.combinations(sessions, 2):
             repeated &= (a['variantsIdentity']['sha256'] == b['variantsIdentity']['sha256'] and a['cases'] == b['cases']
+                         and a['workloadScope'] == b['workloadScope']
                          and a['measurementConfiguration'] == b['measurementConfiguration'] and a['runtimes'] == b['runtimes']
                          and all(a['environment'][k] == b['environment'][k] for k in ('machineId', 'cpu', 'os', 'powerPlan', 'antivirus'))
                          and (a['finishedNs'] < b['startedNs'] or b['finishedNs'] < a['startedNs']))

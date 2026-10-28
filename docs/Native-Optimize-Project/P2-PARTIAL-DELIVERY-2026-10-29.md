@@ -30,3 +30,13 @@
 本次可以交付具明確平台、backend、policy 與旗標的 P2 生產候選；是否可提升為該範圍的 release-good，取決於以上實際驗收。缺少第二台機器、獨立 session 或特定產品環境時明列限制，不擴張為整體計畫 promotion-ready。原有 function-verified 與 promotion-ready 的區分繼續適用。
 
 目前狀態：implementation in progress；本文件建立時尚未編譯或執行測試。
+
+## 2026-10-29 集中驗證後的部分版本範圍決策
+
+前述建立時狀態保留。本次已有新工具 `c942f755` 的完整 check、17 工作負載雙 JDK 精確結果（1,700／1,700）、產品必要場景與實際整包回滾證據。完整 Java VM 資格的 JDK 17 階段為 80／80 矩陣，JDK 8 重播仍在執行，不能提前判定通過。
+
+Native runtime retention 在 JDK 8／17 各 900 秒內未完成，兩筆失敗保留；本次可交付範圍因此明確限定 **Java VM、Windows x64、JDK 8／17、`arena + typed-auto + typed-auto` 的 opt-in 組態**。Native／vm-native 保持候選，禁止沿用 Java VM 的資格。這是部分版本驗收，原訂三後端及全工作負載效能驗收仍列為後續工作，不能把整個 P2 或整體 P10 改標完成。
+
+正式 JMH 吞吐量測開始前，固定 `invoke-field-release` 效能 profile：僅對 `invokeField` 呼叫與欄位混合熱路徑評估加速；plain、凍結 P1 與 P2 八組皆保留，5 seed × 4 fork × 2 JDK × 10 變體 = **每 session 400 個獨立 fork**。每個 fork 5 × 1 秒暖身、5 × 1 秒量測；每格另有精確結果、10 次 fresh JVM 啟動、1 次暖機配置及 10 次強制 GC 診斷。兩個不重疊 session 分開判讀，每個 JDK／session 的 combined 對 P1 配對時間比例必須 ≤ 0.8，且 95% CI 上界 < 1；輸入、選取、policy、Native 覆蓋必須相同。
+
+全 17 工作負載仍是 runner 預設；部分 profile 必須明示，summary 再檢查範圍。未測工作負載只有既有功能證據，沒有耗時改善宣稱。單 seed 配置診斷只支持機制調查，不代替正式量測；殘餘配置、fresh 模式退步與 JDK 8 GC profiler 限制都必須揭露。工具凍結身分不因 benchmark／文件修改而替換，產品工具來源與驗收工具來源另記。

@@ -6,6 +6,7 @@ array of {id, workload, depth, sites, polymorphism, shape, threads}. No build,
 compiler invocation, artifact replacement, resume, or shell execution occurs.
 """
 import argparse
+from pathlib import Path
 import itertools
 import random
 import re
@@ -14,12 +15,15 @@ import time
 import uuid
 import zipfile
 import os
-from p2_benchmark_common import (BASELINE, IMPLEMENTATION, JVM_ARGS, MODES, ROOT, WORKLOADS,
+from p2_benchmark_common import (BASELINE, IMPLEMENTATION, JVM_ARGS, MODES, ROOT, WORKLOADS, WORKLOAD_SCOPES,
     absolute, command, digest, freeze, identity, load, new_run, verified_file, write)
 
 
-def cases_from(path):
-    cases = load(path) if path else [dict(id=w, workload=w, depth=16, sites=4, polymorphism=2, shape=8, threads=1) for w in WORKLOADS]
+def cases_from(path, workload_scope='full'):
+    if workload_scope not in WORKLOAD_SCOPES:
+        raise ValueError('Unknown workload scope')
+    required_workloads = WORKLOAD_SCOPES[workload_scope]
+    cases = load(path) if path else [dict(id=w, workload=w, depth=16, sites=4, polymorphism=2, shape=8, threads=1) for w in required_workloads]
     if not isinstance(cases, list) or not cases:
         raise ValueError('Cases must be a nonempty array')
     seen = set()
@@ -32,8 +36,8 @@ def cases_from(path):
         for key, lower, upper in [('depth', 0, 128), ('sites', 1, 4), ('polymorphism', 1, 2), ('shape', 4, 8192), ('threads', 1, 64)]:
             if type(c[key]) is not int or not lower <= c[key] <= upper:
                 raise ValueError('Invalid case parameter: ' + key)
-    if {c['workload'] for c in cases} != set(WORKLOADS):
-        raise ValueError('The full P2 suite must retain every workload; add cases, do not drop them')
+    if {c['workload'] for c in cases} != set(required_workloads):
+        raise ValueError('Workloads differ from the explicitly declared scope')
     return cases
 
 
@@ -80,6 +84,7 @@ def main():
     for name in ('variants', 'tool-jar', 'java8', 'java17', 'environment', 'out'):
         parser.add_argument('--' + name, required=True, type=absolute)
     parser.add_argument('--cases', type=absolute)
+    parser.add_argument('--workload-scope', choices=('full', 'invoke-field-release'), default='full')
     parser.add_argument('--forks', type=int, default=4)
     parser.add_argument('--warmup', type=int, default=5)
     parser.add_argument('--iterations', type=int, default=5)
@@ -108,7 +113,7 @@ def main():
     records = manifest['records']
     if len(records) != len(wanted) or {(r['seed'], r['mode']) for r in records} != wanted:
         parser.error('Incomplete/duplicate eight-mode plus control matrix')
-    cases = cases_from(args.cases)
+    cases = cases_from(args.cases, args.workload_scope)
     schedule = balanced_schedule(seeds, args.forks, cases, args.schedule_seed)
     environment = load(args.environment)
     if not isinstance(environment, dict) or any(not environment.get(k) for k in ('machineId', 'cpu', 'os', 'powerPlan', 'temperature', 'antivirus', 'backgroundLoad')):
@@ -116,6 +121,9 @@ def main():
     root = new_run(args.out)
     report = {'schema': 'native-opt-p2-benchmark-run/1', 'implementationStatus': IMPLEMENTATION, 'status': 'incomplete',
               'sessionId': str(uuid.uuid4()), 'startedNs': time.time_ns(), 'toolSha256': manifest['toolSha256'],
+              'workloadScope': args.workload_scope,
+              'runnerIdentity': freeze(Path(__file__).resolve(), root / 'run-p2-benchmarks.py'),
+              'commonIdentity': freeze(Path(__file__).resolve().with_name('p2_benchmark_common.py'), root / 'p2_benchmark_common.py'),
               'variantsIdentity': identity(args.variants), 'environment': environment, 'cases': cases,
               'forks': args.forks, 'warmup': args.warmup, 'iterations': args.iterations, 'seconds': args.seconds,
               'jvmArguments': JVM_ARGS, 'startupJvms': args.startup_jvms, 'seeds': seeds,
