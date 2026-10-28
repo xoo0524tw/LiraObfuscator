@@ -19,6 +19,7 @@ def module(name):
 runner = module('run-p2-benchmarks')
 summary = module('summarize-p2-benchmarks')
 collector = module('collect-p2-closeout')
+release_review = module('review-p2-invoke-field-release')
 
 
 class P2Contracts(unittest.TestCase):
@@ -76,6 +77,29 @@ class P2Contracts(unittest.TestCase):
                 common.write(path, report)
                 with self.assertRaisesRegex(ValueError, 'declared scope'):
                     summary.validate_run(path)
+
+    def test_release_target_requires_numeric_gain_and_identity_on_every_seed(self):
+        valid = dict(ratio=.7, ci95=[.6, .8], identityChecks=[{'comparable': True} for _ in range(5)])
+        self.assertTrue(release_review.target_passes(valid))
+        for bad in ({'ratio': .81}, {'ci95': [.6, 1]}, {'ratio': float('nan')},
+                    {'ratio': True}, {'ci95': [.9, .8]}, {'identityChecks': []},
+                    {'identityChecks': [{'comparable': False}] * 5}):
+            self.assertFalse(release_review.target_passes({**valid, **bad}))
+
+    def test_release_review_rejects_overlapping_sessions_even_if_summary_claims_independence(self):
+        profile = dict(schema='facet-p2-partial-performance-profile/1', platform='windows-x64', backends=['vm'],
+                       workloads=['invokeField'], target=release_review.TARGET, baseline=common.BASELINE,
+                       forks=4, warmup=5, iterations=5, seconds=1, sessions=2, startupJvms=10,
+                       seeds=list(range(20261012, 20261017)), predeclaredNs=1)
+        observed = dict(schema='native-opt-p2-benchmark-summary/1', status='pending',
+                        secondSession='independent-nonoverlapping-observations',
+                        sessions=[dict(sessionId='a', startedNs=2, finishedNs=5),
+                                  dict(sessionId='b', startedNs=4, finishedNs=8)])
+        with self.assertRaisesRegex(ValueError, 'Overlapping'):
+            release_review.evaluate(observed, profile, {}, {})
+        profile['predeclaredNs'] = 3
+        with self.assertRaisesRegex(ValueError, 'after measurement'):
+            release_review.evaluate(observed, profile, {}, {})
 
     def test_paired_ratio_uses_forks_not_iterations(self):
         pairs = [(seed, fork, 100 + fork, .7 * (100 + fork)) for seed in range(5) for fork in range(3)]
