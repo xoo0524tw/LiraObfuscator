@@ -195,3 +195,17 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 同工具 combined 三模式聚焦矩陣：arena-recursion-depth 與 typed-protected-receiver 各三格 match；typed-fields 的 native match、vm／vm-native run-failed。診斷觀察欄位 `i` 被寫成 53191 而非 -12345，根因為既有 SIPUSH 無號解碼；`ff85ae7` 修復 SIPUSH／WIDE IINC，131,329 項立即值合約通過。沒有將舊候選改標通過。
 - 證據入口 `.evidence/native-optimize/p2-resume-20261029-161703/`、`p2-benchmark-exact-7eac1b32/`、`p2-combined-focused-7eac1b32-attempt1/`、`p2-field-diagnostic-7eac1b32/`。新凍結工具及完整重驗尚待建立。
 - 資格工具新增明確 `--backends vm`（預設仍三後端）與有限並行，保留完整 50 corpus／八組／十 seed 的 full 要求。Java VM 資格不得被讀成 Native／vm-native 資格；產品、效能、retention 與回滾仍是獨立閘門。
+
+### 2026-10-29 集中驗證第二輪：功能收斂，限定版本驗收進行中
+
+- 正式候選工具凍結為 `c942f755ec2b6282a3c6f12b3a05de55f7f29b04b26f50fc7d7deeb3a0d4048f`，乾淨 build source `31eed41091bf648fcf0ec8c60ed857ba14f23c96`，副本位於 `.evidence/native-optimize/p2-candidate-tool-c942f755/`。之後 fixture／驗收工具／文件 commit 不替換此工具身分；`runtime-source-binding.json` 另核對 production source 與凍結來源。
+- 完整 `:facet-native:check` **BUILD SUCCESSFUL，35 tasks executed，48m41s**，含 Java 8 runtime 合約。ProgramState 265（雙 JDK）、FrameArena 593、Bytecode 131,329、Native C 66,594；六個 child loader／兩個長命 pool 的 12／12 weak roots 有卸載證據。log：`p2-resume-20261029-161703/full-check-attempt3.log`。不由此推論任意輸入語意等價。
+- 新工具 17 工作負載 × 5 seed × 10 變體 × 2 JDK 的精確 oracle **1,700／1,700 passed**（每格 1,024 case）。六個聚焦 fixture × 八組的雙 JDK smoke 通過；`typed-narrow-returns` 前兩次因 fixture 超出 maxLocals 200 邊界而 METHOD_LIMIT 拒絕的失敗保留，第三次使用仍會生成 WIDE IINC 的 local 1，雙 JDK 通過。
+- full Java VM 資格：50 fixture × 8 組 × 10 seed，JDK 17 **80／80 矩陣、3,520 execution match、480 expected reject、0 skip／failed**；此事件時 JDK 8 尚在重播，不能提前標 full function-verified。JDK 8 的 error-observation 只允許固定兩行 ClassCastException 版本文字差，原始 replay exit 1 仍保留，再以明確版本 oracle 核對。
+- Native 互通補充證據：完整 check 的 fresh／arena 各六 fixture × 三 backend，以及 reference-roots 三 backend 均通過；fresh／arena 另有 JDK 8 replay。這些是有限子集，不能擴張為十 seed 三後端完整資格。
+- 產品凍結輸入 `product-20261014` 的五種模式完成轉換／複製，兩個 start probe 為明確 INVOKEDYNAMIC expected reject。三種保護模式均完成受控必要場景；限定交付只採 Java VM 的六個選取方法（6／6 converted、117 typed invoke、84 typed field、30 legacy、0 refused）。JDK 8 場景涵蓋 95 module、Discord 受控分支、world rotation、listener 與 config；由 harness 終止仍在執行的遊戲，不能把程序 exit 1 當一般正常退出或產品吞吐量證據。
+- `p2-rollback-drill-c942f755/` 已在隔離 active 目錄演練 candidate → P1 整組 JAR／tool／capability 切換，同 policy，candidate 與基線場景皆通過；未修改實際 production 部署。
+- retention 原八筆結果 **6 passed、2 failed**：vm-native 在 JDK 17／8 各 900 秒逾時，分別只完成 7／8 checkpoint。原失敗不改標。限定 Java VM 的 plain／vm × 雙 JDK四筆皆完成，共 **16,000,000 iteration**，正成長界線與 ROOTS_OK 重算通過，見 `p2-scoped-retention-c942f755/`；本次部分版本因此排除 Native runtime promotion。
+- 單 seed 配置診斷：invokeField 在 JDK 8／17 的 P1 分別 448／456 B/op，P2 fresh legacy 488／496 B/op，combined 24／32 B/op；fresh 有退步，combined 並非零配置。JDK 17 JFR 觀察 fresh Frame／陣列、legacy boxing 與 combined 殘餘 Lookup 配置；JFR sandbox 暫存權限失敗保留，另以本機 attempt2 取樣。這些是機制診斷，並非正式耗時宣稱。
+- `ba3280b` 固定部分版本效能 profile（完整 runner 預設仍 17 項），`3e5b3b0` 新增從 raw evidence 重算的限定審查器；18 項工具合約通過。兩個正式 session 的門檻已在量測前固定：invokeField、5 seed、八組加 plain／P1、每 session 400 fork、每 fork 5×1s warmup／5×1s measurement、兩個 JDK 各 session 的 combined 對 P1 ratio ≤ 0.8 且 95% CI 上界 < 1。等待完整功能重播結束後才開始；100ms JMH harness smoke 不採為正式效能證據。
+- 狀態仍為 **P2 部分 Java VM 版本驗收中**；完整 P2 三後端／全工作負載效能、第二台機器、P3～P10、防護提升與全域 promotion 未完成。原失敗、工具身分、預設組態與歷史 tag 均保留；沒有 push／merge／部署。
