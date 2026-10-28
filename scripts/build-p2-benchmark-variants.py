@@ -32,6 +32,8 @@ def main():
         identity(tool)
     if digest(args.baseline_tool_jar) != P1_SHA:
         parser.error('Baseline is not the pinned function-verified P1 tool')
+    if provenance(args.tool_jar).get('dirtyStatus') != '':
+        parser.error('Candidate tool must be built from a clean source tree')
     if args.backend == 'vm-native' and (not args.native_selection or not args.cc):
         parser.error('vm-native requires --native-selection and --cc')
     for path in (args.payload, args.harness, args.selection, args.policy, args.java, args.profile, args.native_selection, args.cc):
