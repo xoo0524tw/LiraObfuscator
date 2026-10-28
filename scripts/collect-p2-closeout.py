@@ -108,6 +108,7 @@ def consume(category, path, tool_sha):
         row['schema'] = report.get('schema'); row['sourceStatus'] = report.get('status')
         row['denominators'] = report.get('denominators'); row['checks'] = report.get('checks')
         row['runs'] = report.get('runs')
+        row['backends'] = report.get('backends')
         if category == 'qualification' and report.get('schema') != 'native-opt-p2-qualification/1':
             row['unresolved'].append('qualification schema must be native-opt-p2-qualification/1')
         required = ('schema', 'checks', 'denominators', 'status', 'toolSha256') + (('runs',) if category == 'qualification' else ())
@@ -220,6 +221,7 @@ def main():
                 result['unresolved'].append({'category': category, 'status': row['status'], 'reasons': row['unresolved']})
         by_category = {r['category']: r for r in result['reports']}
         result['functionVerification'] = by_category['qualification']['status']
+        result['qualifiedBackends'] = by_category['qualification'].get('backends')
         result['performance'] = by_category['benchmark']['status']
         result['retention'] = by_category['retention']['status']
         result['product'] = by_category['product']['status']
