@@ -186,3 +186,11 @@ release policy 不允許的 fallback 必須拒絕，不得用裸 Java 方法應�
 正式方案保留原 reference table 與 sweep 門檻，將固定 256-slot operand／local arrays 改為依 `md.maxStack`／`md.maxLocals` 的有界 C11 VLA，零尺寸各配置一格，並維持整段零初始化。兩個尺寸須先驗證在 0～256 內；無效 metadata 在 VLA 配置前回報 InternalError。Native pass 在 NativeSemantics lowering 後再次執行 BytecodeGuard，原本就驗證實際 body 的 stack／local 界線；不改已接受的方法上限。
 
 小 stub／getter 可省去約 4 KiB 的固定 slot 空間；最大合法 shape 仍保有原容量。JNI roots 的容量、sweep 時點與頻率都不改。以正式 `fnj_exec` 執行 tiny／最大／無效 shape，實測 Native activation 的 stack 範圍；metadata 放在另一個 translation unit，避免測試把 interpreter 特化成 void return 而消掉陣列。另保留 §7 的 root alias／借用根／滿載合約，但不沿用小表的容量宣稱。實際 prologue／動態空間與雙 JDK 遞迴仍須以新凍結工具驗證。
+
+## 9. T7 integrity entry 契約（2026-10-27）
+
+採用每個 caller Context／實際 Pool／codeId 的獨立計數。ProgramState 在發佈前核對 program checksum，使並行首用不會略過初始驗證；之後以 AtomicLong 計算 entry，每累計 64 次 entry 再檢查 streamSum。驗證失敗不得發佈 ProgramState 或執行該次 invocation，不快取使用者 Throwable；計數溢位仍以低 6 位維持固定間隔。release 不執行 integrity 工作。
+
+Pool accessor、adapter 解析與使用者執行均在 Context 鎖外；鎖只保護完整 cache entry 的查找與發佈。Context 仍由原 caller 的 ClassValue 擁有，快取不改成全域 loader map，不新增永久強 ThreadLocal。typed field 使用獨立 feature 位元與 opcode，沿用 site layout 1 及精確 `(Frame)V` descriptor。
+
+本次先開發程式及驗收入口，不執行測試或效能量測；AtomicLong contention、卸載、併發與偵測間隔仍待驗證，不據此宣稱功能或防護通過。
