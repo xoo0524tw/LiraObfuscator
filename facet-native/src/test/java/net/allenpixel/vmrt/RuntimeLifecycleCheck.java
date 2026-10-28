@@ -48,6 +48,9 @@ public final class RuntimeLifecycleCheck {
             firstUseRace(workers, false);
             firstUseRace(workers, true);
             constantCopyRace(workers);
+            warmCacheReadsWithoutMonitor(workers);
+            cacheGrowthRace(workers, false);
+            cacheGrowthRace(workers, true);
             concurrentIntegrityEntries(workers);
             blockedInitializerDoesNotHoldCacheLock(workers);
             exceptionReferences();
@@ -178,6 +181,81 @@ public final class RuntimeLifecycleCheck {
         finally { start.countDown(); }
         for (Future<Void> task : tasks) get(task);
         require(pool.checksumReads.get() == 1 + WORKERS, "concurrent entries skipped or duplicated checks");
+    }
+
+    /** A thread linking an unrelated program may hold the short publication
+     *  monitor. Already-published entries must remain usable by other threads. */
+    public static void warmCacheReadsWithoutMonitor(ExecutorService workers) throws Exception {
+        final Context ctx = new Context(MethodHandles.lookup());
+        final ProgramStateCheck.FakePool pool = pool(ProgramStateCheck.adapterName(RuntimeLifecycleCheck.class));
+        final ProgramState state = ctx.program(pool, 4);
+        final Object[] constants = ctx.constants(pool, 4);
+        synchronized (ctx) {
+            List<Future<Void>> tasks = new ArrayList<Future<Void>>();
+            for (int i = 0; i < WORKERS; i++) tasks.add(workers.submit(new Callable<Void>() {
+                public Void call() {
+                    require(ctx.program(pool, 4) == state, "warm program identity changed");
+                    require(ctx.constants(pool, 4) == constants, "warm constants identity changed");
+                    return null;
+                }
+            }));
+            for (Future<Void> task : tasks) get(task);
+        }
+    }
+
+    /** Stress both identity-index publication and simultaneous distinct codeId
+     *  insertion. Equal Pool objects still belong to separate cache namespaces. */
+    public static void cacheGrowthRace(ExecutorService workers, boolean sharedPool) throws Exception {
+        final Context ctx = new Context(MethodHandles.lookup());
+        final ProgramStateCheck.FakePool[] pools = new ProgramStateCheck.FakePool[WORKERS];
+        final ProgramState[][] states = new ProgramState[WORKERS][33];
+        final Object[][][] constants = new Object[WORKERS][33][];
+        for (int i = 0; i < WORKERS; i++) {
+            pools[i] = sharedPool && i > 0 ? pools[0] : new CollidingPool();
+            configure(pools[i], ProgramStateCheck.adapterName(RuntimeLifecycleCheck.class));
+        }
+        final CountDownLatch ready = new CountDownLatch(WORKERS), start = new CountDownLatch(1);
+        List<Future<Void>> tasks = new ArrayList<Future<Void>>();
+        for (int i = 0; i < WORKERS; i++) {
+            final int worker = i;
+            tasks.add(workers.submit(new Callable<Void>() {
+                public Void call() throws Exception {
+                    ready.countDown();
+                    await(start, "cache growth start");
+                    for (int n = 0; n < 33; n++) {
+                        int codeId = n == 0 ? 4 : 128 + worker * 32 + n - 1;
+                        states[worker][n] = ctx.program(pools[worker], codeId);
+                        constants[worker][n] = ctx.constants(pools[worker], codeId);
+                    }
+                    return null;
+                }
+            }));
+        }
+        try { await(ready, "cache growth ready"); }
+        finally { start.countDown(); }
+        for (Future<Void> task : tasks) get(task);
+        for (int worker = 0; worker < WORKERS; worker++) {
+            for (int n = 0; n < 33; n++) {
+                int codeId = n == 0 ? 4 : 128 + worker * 32 + n - 1;
+                ProgramState state = states[worker][n];
+                Object[] copy = constants[worker][n];
+                require(ctx.program(pools[worker], codeId) == state && state.pool == pools[worker]
+                        && state.codeId == codeId, "program lost or rebound during concurrent growth");
+                require(ctx.constants(pools[worker], codeId) == copy && copy != pools[worker].consts
+                        && copy[0] != pools[worker].consts[0], "constant row lost, rebound or shared template");
+            }
+            for (int other = 0; other < worker; other++) {
+                require((states[worker][0] == states[other][0]) == sharedPool,
+                        "Pool equals/hashCode replaced identity or same-key publication was not canonical");
+                require((constants[worker][0] == constants[other][0]) == sharedPool,
+                        "constants crossed Pool identities or lost canonical publication");
+            }
+        }
+    }
+
+    private static final class CollidingPool extends ProgramStateCheck.FakePool {
+        public boolean equals(Object other) { return other instanceof CollidingPool; }
+        public int hashCode() { return 1; }
     }
 
     private static final class BlockingPool extends ProgramStateCheck.FakePool {
