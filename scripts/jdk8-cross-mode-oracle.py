@@ -50,6 +50,10 @@ def main():
     if a.fixture != "error-observation":
         ap.error("only the versioned error-observation oracle is supported")
     source_report = json.loads((a.run / "report.json").read_text(encoding="utf-8"))
+    selected = source_report.get("modes")
+    if selected not in (["vm"], ["vm", "native", "vm-native"]):
+        raise ValueError("unsupported source backend scope")
+    modes = ("plain", *selected)
     artifact_hashes = {k.replace("\\", "/"): v for k, v in source_report["artifacts"].items()}
     manifest = a.run / "inputs" / "fixtures.json"
     if d.sha256(manifest) != artifact_hashes.get("inputs/fixtures.json"):
@@ -66,7 +70,7 @@ def main():
     frozen = a.replay8 / a.fixture / "artifacts"
 
     jars = {}
-    for mode in MODES:
+    for mode in modes:
         path = (frozen / (mode + ".jar")).resolve()
         path.relative_to(frozen.resolve())
         if not path.is_file():
@@ -81,7 +85,7 @@ def main():
 
     rows = {}
     normalized = {}
-    for mode in MODES:
+    for mode in modes:
         cwd = out / mode
         cwd.mkdir()
         code, raw, timed_out = d.run_jar(jars[mode][0], fx["main"], fx.get("args", []),
@@ -102,7 +106,7 @@ def main():
             "artifactSha256": jars[mode][1],
         }
 
-    digests = {m: rows[m]["normalizedSha256"] for m in MODES}
+    digests = {m: rows[m]["normalizedSha256"] for m in modes}
     cross_mode_identical = len(set(digests.values())) == 1
 
     oracle_path = (a.run / oracle["normalizedOutput"]["path"]).resolve()
@@ -126,7 +130,7 @@ def main():
     contract_holds_jdk17 = d.completion_failure(
         contract, oracle["expectedExitCode"],
         oracle_bytes.decode("utf-8", errors="surrogateescape"), False) is None
-    contract_holds_jdk8 = all(rows[m]["completionFailure"] is None for m in MODES)
+    contract_holds_jdk8 = all(rows[m]["completionFailure"] is None for m in modes)
 
     report = {
         "schema": "native-optimize-jdk8-cross-mode-oracle/1",
@@ -153,7 +157,7 @@ def main():
 
     ok = (cross_mode_identical and contract_holds_jdk17 and contract_holds_jdk8
           and all(rows[m]["exitCode"] == oracle["expectedExitCode"] and not rows[m]["timedOut"]
-                  for m in MODES))
+                  for m in modes))
     report["verdict"] = ("jdk8-cross-mode-equivalent; strict byte oracle is JDK-version sensitive"
                          if ok else "FAILED")
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",

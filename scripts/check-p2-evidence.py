@@ -31,10 +31,10 @@ def bound_file(root, name, expected):
     return path
 
 
-def known_oracle_mismatch(rows):
+def known_oracle_mismatch(rows, modes=MODES):
     bad = [row for row in rows if row.get("status") not in
            ("match", "expected-reject-no-runtime-artifact", "not-selected-no-runtime-artifact")]
-    return (len(bad) == 4 and {r.get("mode") for r in bad} == {"plain", *MODES}
+    return (len(bad) == len(modes) + 1 and {r.get("mode") for r in bad} == {"plain", *modes}
             and all(r.get("fixture") == "error-observation" and r.get("status") == "oracle-mismatch" for r in bad))
 
 
@@ -116,14 +116,16 @@ def validate_capability(report, frame_mode, invoke_mode, field_mode):
     return problems, totals
 
 
-def check_matrix(root, tool_sha=None, expected_fixtures=None):
+def check_matrix(root, tool_sha=None, expected_fixtures=None, expected_modes=MODES):
     root = Path(root).resolve()
     report = read_json(root / "report.json")
     problems, cells, totals, native = [], Counter(), Counter(), []
     if report.get("schemaVersion") != 3:
         raise ValueError("schema-3 differential report required")
-    if report.get("modes") != list(MODES):
-        problems.append("three backend modes required in stable order")
+    if tuple(expected_modes) not in (MODES, ("vm",)):
+        raise ValueError("unsupported qualification backend scope")
+    if report.get("modes") != list(expected_modes):
+        problems.append("backend denominator differs from the declared qualification scope")
     if report.get("source", {}).get("status") != "" or report.get("toolBuild", {}).get("dirtyStatus") != "":
         problems.append("qualification requires clean run and build sources")
     if tool_sha is not None and report.get("toolJarSha256") != tool_sha:
@@ -150,7 +152,7 @@ def check_matrix(root, tool_sha=None, expected_fixtures=None):
         if fixture.get("status") != "match" or fixture.get("oracle", {}).get("valid") is not True:
             problems.append(fid + ": incomplete fixture/oracle")
         fx = manifest[fid]
-        for mode in MODES:
+        for mode in expected_modes:
             state = fixture.get("modes", {}).get(mode, {})
             status = state.get("status", "missing")
             cells[status] += 1
@@ -207,6 +209,7 @@ def check_matrix(root, tool_sha=None, expected_fixtures=None):
     if seen != expected_ids:
         problems.append("fixture denominator differs: missing=" + str(sorted(expected_ids - seen)) + ", extra=" + str(sorted(seen - expected_ids)))
     return dict(schema="native-opt-p2-evidence/1", status="passed" if not problems else "failed",
+                backends=list(expected_modes),
                 sourceReportSha256=digest(root / "report.json"), toolSha256=report["toolJarSha256"],
                 frameMode=report["vmFrameMode"], invokeMode=report["vmInvokeMode"], fieldMode=report["vmFieldMode"],
                 denominators=dict(fixtures=len(seen), cells=sum(cells.values()), executionMatch=cells["match"],
@@ -220,12 +223,14 @@ def main():
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--tool-sha256")
     parser.add_argument("--fixtures", default="")
+    parser.add_argument("--backends", choices=("vm", "vm,native,vm-native"), default="vm,native,vm-native")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.out.exists():
         parser.error("refusing to overwrite an evidence report")
     try:
-        report = check_matrix(args.run, args.tool_sha256, args.fixtures.split(",") if args.fixtures else None)
+        report = check_matrix(args.run, args.tool_sha256, args.fixtures.split(",") if args.fixtures else None,
+                              tuple(args.backends.split(",")))
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
         report = dict(schema="native-opt-p2-evidence/1", status="failed", problems=[str(error)])
     args.out.parent.mkdir(parents=True, exist_ok=True)

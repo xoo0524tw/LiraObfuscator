@@ -52,6 +52,14 @@ class EvidenceCheck(unittest.TestCase):
         self.assertFalse(e.known_oracle_mismatch(rows))
         self.assertFalse(e.known_oracle_mismatch([]))
 
+    def test_vm_scope_cannot_masquerade_as_three_backends(self):
+        rows = [dict(fixture="error-observation", mode=m, status="oracle-mismatch")
+                for m in ("plain", "vm")]
+        self.assertFalse(e.known_oracle_mismatch(rows))
+        self.assertTrue(e.known_oracle_mismatch(rows, ("vm",)))
+        rows.append(dict(fixture="typed-fields", mode="vm", status="run-failed"))
+        self.assertFalse(e.known_oracle_mismatch(rows, ("vm",)))
+
 
 if __name__ == "__main__":
     unittest.main()

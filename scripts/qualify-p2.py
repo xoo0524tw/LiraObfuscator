@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -48,14 +49,15 @@ def assess_replay(source, replay):
     if report.get("sourceReportSha256") != e.digest(source / "report.json"):
         raise ValueError("replay source binding differs")
     rows = report.get("rows", [])
-    expected = {(f["id"], m) for f in original["fixtures"] for m in ("plain", *e.MODES)}
+    modes = tuple(original["modes"])
+    expected = {(f["id"], m) for f in original["fixtures"] for m in ("plain", *modes)}
     actual = [(r.get("fixture"), r.get("mode")) for r in rows]
     if len(actual) != len(expected) or set(actual) != expected:
         raise ValueError("replay denominator differs")
     for name, digest in report["artifacts"].items():
         e.bound_file(replay, name, digest)
     passed = all(r.get("status") in ("match", "expected-reject-no-runtime-artifact", "not-selected-no-runtime-artifact") for r in rows)
-    return passed, e.known_oracle_mismatch(rows)
+    return passed, e.known_oracle_mismatch(rows, modes)
 
 
 def assess_oracle(source, replay, directory):
@@ -71,7 +73,7 @@ def assess_oracle(source, replay, directory):
             or report.get("completionContractHoldsOnJdk8AllModes") is not True):
         return False
     rows = report.get("modes", {})
-    if set(rows) != {"plain", *e.MODES}:
+    if set(rows) != {"plain", *original["modes"]}:
         return False
     for mode, row in rows.items():
         if (row.get("normalizedSha256") != JDK8_ERROR_ORACLE or row.get("completionFailure") is not None
@@ -96,6 +98,8 @@ def main():
     parser.add_argument("--seeds", default=",".join(str(20261012 + i) for i in range(10)))
     parser.add_argument("--fixtures", default="")
     parser.add_argument("--timeout", type=int, default=14400)
+    parser.add_argument("--backends", choices=("vm", "vm,native,vm-native"), default="vm,native,vm-native")
+    parser.add_argument("--jobs", type=int, choices=range(1, 5), default=1)
     args = parser.parse_args()
     seeds = [int(value) for value in args.seeds.split(",")]
     if not seeds or len(set(seeds)) != len(seeds) or any(not -(1 << 63) <= s < (1 << 63) for s in seeds):
@@ -104,8 +108,9 @@ def main():
         parser.error("positive timeout required")
     if args.tier == "full" and (len(seeds) < 10 or args.fixtures):
         parser.error("full qualification requires at least 10 seeds and the entire corpus")
-    if not os.environ.get("JAVA_HOME") or not os.environ.get("FACET_CC"):
-        parser.error("JAVA_HOME and FACET_CC are required")
+    modes = tuple(args.backends.split(","))
+    if not os.environ.get("JAVA_HOME") or ("native" in modes and not os.environ.get("FACET_CC")):
+        parser.error("JAVA_HOME and (for Native qualification) FACET_CC are required")
     tool = args.tool_jar.resolve()
     java8 = args.java8.resolve()
     if not tool.is_file() or not java8.is_file():
@@ -149,12 +154,14 @@ def main():
     summary = dict(schema="native-opt-p2-qualification/1", tier=args.tier, status="incomplete",
                    toolSha256=tool_sha, toolBuild=provenance, java8=version,
                    fixtureManifestSha256=e.digest(inputs / "fixtures.json"), seeds=seeds,
+                   backends=list(modes), jobs=args.jobs,
                    checks=[], runs=[], denominators=dict(plannedMatrices=len(schedule), completedMatrices=0),
                    functionVerification="not-evaluated", performance="not-evaluated", protection="not-evaluated", promotion="not-established")
     problems = []
-    for item in schedule:
+    def run_matrix(item):
+        errors = []
         directory = out / item["id"]
-        command = [sys.executable, str(HERE / "differential-check.py"), "--modes", ",".join(e.MODES),
+        command = [sys.executable, str(HERE / "differential-check.py"), "--modes", ",".join(modes),
                    "--tool-jar", str(frozen_tool), "--out", str(directory), "--keep", "--jvm-arg=-Xverify:all",
                    "--vm-seed", str(item["seed"]), "--vm-frame-mode", item["frameMode"],
                    "--vm-invoke-mode", item["invokeMode"], "--vm-field-mode", item["fieldMode"]]
@@ -163,7 +170,7 @@ def main():
         execution = command_run(command, out / (item["id"] + ".log"), args.timeout)
         row = dict(item, path=str(directory), execution=execution, status="failed")
         try:
-            evidence = e.check_matrix(directory, tool_sha, selected)
+            evidence = e.check_matrix(directory, tool_sha, selected, modes)
             save(out / (item["id"] + "-capability.json"), evidence)
             row["evidence"] = evidence
             row["sourceReportSha256"] = e.digest(directory / "report.json")
@@ -174,13 +181,20 @@ def main():
                                               for key in ("frameMode", "invokeMode", "fieldMode"))
             if execution["exitCode"] == 0 and evidence["status"] == "passed" and exact_modes:
                 row["status"] = "matrix-passed"
-                summary["denominators"]["completedMatrices"] += 1
             else:
-                problems.append(item["id"] + ": matrix/capability failed")
+                errors.append(item["id"] + ": matrix/capability failed")
         except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
             row["error"] = str(error)
-            problems.append(item["id"] + ": " + str(error))
-        summary["runs"].append(row)
+            errors.append(item["id"] + ": " + str(error))
+        return row, errors
+
+    with ThreadPoolExecutor(max_workers=args.jobs) as workers:
+        for row, errors in workers.map(run_matrix, schedule):
+            summary["runs"].append(row)
+            problems.extend(errors)
+            summary["denominators"]["completedMatrices"] += row["status"] == "matrix-passed"
+            save(out / (row["id"] + "-result.json"), row)
+            print(row["id"] + ": " + row["status"], flush=True)
     for row in summary["runs"]:
         if row["status"] != "matrix-passed":
             row["replayStatus"] = "not-run-source-failed"
@@ -215,7 +229,8 @@ def main():
     summary["checks"] = [dict(name="matrix-and-dual-jdk", status="passed" if not problems else "failed", problems=problems),
                          dict(name="long-lived-loader-retention-product-rollback", status="not-evaluated")]
     summary["status"] = "passed" if not problems else "failed"
-    summary["scope"] = "matrix-only; lifecycle, product, performance and rollback remain separate gates"
+    summary["scope"] = ",".join(modes) + "; matrix-only; lifecycle, product, performance and rollback remain separate gates"
+    summary["nativeInterop"] = "matrix-tested" if "vm-native" in modes else "not-evaluated"
     summary["artifacts"] = {p.relative_to(out).as_posix(): e.digest(p) for p in out.rglob("*") if p.is_file()}
     save(out / "report.json", summary)
     print("P2 " + args.tier + " matrix: " + summary["status"])
