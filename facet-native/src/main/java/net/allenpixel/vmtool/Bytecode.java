@@ -46,12 +46,12 @@ public final class Bytecode {
                     if (sub != 0x84 && !ONE_BYTE_VAR[sub]) { unsupported = "bad wide 0x" + Integer.toHexString(sub); return; }
                     in.op = sub;
                     in.a = g2(c, i);
-                    if (sub == 0x84) { in.b = g2(c, i + 2); i += 4; }
+                    if (sub == 0x84) { in.b = (short) g2(c, i + 2); i += 4; }
                     else i += 2;
                     break;
                 }
                 case 0x10: in.op = op; in.a = (byte) c[i]; i += 1; break;
-                case 0x11: in.op = op; in.a = g2(c, i); i += 2; break;
+                case 0x11: in.op = op; in.a = (short) g2(c, i); i += 2; break;
                 case 0x12: case 0x13: case 0x14:
                     in.op = op; in.a = op == 0x12 ? (c[i] & 0xFF) : g2(c, i); i += op == 0x12 ? 1 : 2; break;
                 case 0x15: case 0x16: case 0x17: case 0x18: case 0x19:
