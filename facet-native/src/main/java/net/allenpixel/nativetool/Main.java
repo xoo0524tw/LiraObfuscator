@@ -19,11 +19,11 @@ public final class Main {
   Map<String,String> opts=new LinkedHashMap<>();
   Set<String> valid=new HashSet<>(Arrays.asList("in","out","select","mapping","targets","cc","work","merge",
           "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed","vm-no-shuffle","vm-no-fold","vm-nativeize-runtime",
-          "vm-frame-mode","vm-invoke-mode","policy","report","profile","classpath"));
+          "vm-frame-mode","vm-invoke-mode","vm-field-mode","policy","report","profile","classpath"));
   for(int i=0;i<args.length;i++) {
    if(args[i].equals("--help")){System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
            + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]"
-           + " [--vm-frame-mode fresh|arena] [--vm-invoke-mode legacy|typed-auto|typed-required]"
+           + " [--vm-frame-mode fresh|arena] [--vm-invoke-mode legacy|typed-auto|typed-required] [--vm-field-mode legacy|typed-auto|typed-required]"
            + " [--classpath dependencies] [--policy bound-policy.json] [--profile protection-contract.json] [--report new-report.json]");return;}
    if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")||args[i].equals("--vm-suggest")){if(opts.put(args[i].substring(2),"1")!=null)throw new IllegalArgumentException("Duplicate argument: "+args[i]);continue;}
    if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
@@ -54,6 +54,11 @@ public final class Main {
    if(!vmMode)throw new IllegalArgumentException("--vm-invoke-mode requires VM mode");
    invokeMode=VmRewriter.InvokeMode.fromOption(opts.get("vm-invoke-mode"));
   }
+  VmRewriter.FieldMode fieldMode=VmRewriter.FieldMode.LEGACY;
+  if(opts.containsKey("vm-field-mode")) {
+   if(!vmMode)throw new IllegalArgumentException("--vm-field-mode requires VM mode");
+   fieldMode=VmRewriter.FieldMode.fromOption(opts.get("vm-field-mode"));
+  }
   Path input=canonical(Paths.get(opts.get("in"))), output=canonical(Paths.get(opts.get("out")));
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
   Path workRoot=canonical(Paths.get(opts.getOrDefault("work",output+"-work")));
@@ -67,6 +72,7 @@ public final class Main {
   ConversionReport capability=new ConversionReport(input,output,reportPath);
   capability.root.put("vmFrameMode",frameMode.name().toLowerCase(Locale.ROOT));
   capability.root.put("vmInvokeModeRequested",invokeMode.label());
+  capability.root.put("vmFieldModeRequested",fieldMode.label());
   Path candidate=Files.createTempFile(output.getParent(),"facet-native-",".tmp");
   try {
   if(opts.containsKey("vm-select"))capability.requestFile(Paths.get(opts.get("vm-select")),"java-vm");
@@ -83,14 +89,16 @@ public final class Main {
    long seed=opts.containsKey("vm-seed")?Long.parseLong(opts.get("vm-seed")):new SecureRandom().nextLong();
    Path vmOut=work.resolve("vm-stage.jar");
    VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed,
-           !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime"), frameMode, invokeMode)
+           !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime"), frameMode, invokeMode, fieldMode)
            .onRejection(capability::rejection).run(current.toString(),vmOut.toString());
    vmResult=r;
    for(String s:r.skipped)System.out.println("[facet-vm] skipped "+s);
-   System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+", frame-mode "+frameMode+", invoke-mode "+invokeMode.label()+") -> "+vmOut);
+   System.out.println("[facet-vm] virtualized "+r.methodsVm+" methods (pool "+r.poolClass+", seed "+seed+", frame-mode "+frameMode+", invoke-mode "+invokeMode.label()+", field-mode "+fieldMode.label()+") -> "+vmOut);
    current=vmOut;vmInjected=r.injectedClasses;vmInjectedPool=r.poolClass;
    if(!r.invokeMode.equals(invokeMode.label()))
     throw new IllegalStateException("vm stage ran invoke-mode "+r.invokeMode+" but "+invokeMode.label()+" was requested");
+   if(!r.fieldMode.equals(fieldMode.label()))
+    throw new IllegalStateException("vm stage ran field-mode "+r.fieldMode+" but "+fieldMode.label()+" was requested");
   }
   if(!opts.containsKey("select")) {
    Files.copy(current,candidate,StandardCopyOption.REPLACE_EXISTING);

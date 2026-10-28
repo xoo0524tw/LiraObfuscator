@@ -8,10 +8,8 @@ package net.allenpixel.vmtool;
  *  is filled in as the conversion proceeds. Only this tool-side class may use Java 17;
  *  the runtime copy is {@code net.allenpixel.vmrt.SiteSpec}, an immutable layout.
  *
- *  T4 records every site but routes all of them through the existing legacy opcodes. T5
- *  routes eligible invoke sites (virtual/interface/static, non-erased) through
- *  Isa.TYPED_INVOKE when the invoke mode opts in; field sites keep the legacy route until
- *  the typed field emitter lands (T6). */
+ *  Invoke and field modes independently route eligible sites through their typed opcode.
+ *  Both use the original caller's single-operation (Frame)V adapter. */
 public final class BridgePlan {
     public static final int ROUTE_LEGACY = 0, ROUTE_TYPED = 1;
 
@@ -77,4 +75,26 @@ public final class BridgePlan {
     public int originalPc() { return siteId; }
 
     public boolean typed() { return route == ROUTE_TYPED; }
+
+    public boolean field() { return opcode >= 0xB2 && opcode <= 0xB5; }
+
+    public boolean hasReceiver() {
+        return opcode == 0xB4 || opcode == 0xB5 || opcode == 0xB6 || opcode == 0xB9;
+    }
+
+    /** Inferred verifier subtypes can be inaccessible. Only the declaring-aware helper
+     *  chooses the cast; null means unavailable metadata, NOT a request to cast caller. */
+    void resolveReceiver() {
+        if (!hasReceiver()) {
+            if (opcode == 0xB7 && !targetName.equals("<init>")) {
+                receiverType = methodOwner;
+                receiverBasis = "special-caller";
+            }
+            return;
+        }
+        String type = net.allenpixel.nativetool.classfile.BytecodeGuard.declaringAwareReceiver(
+                methodOwner, targetOwner, targetName, targetDesc, field());
+        receiverType = type != null ? type : targetOwner;
+        receiverBasis = type != null ? "declaring-aware" : "symbolic-owner";
+    }
 }

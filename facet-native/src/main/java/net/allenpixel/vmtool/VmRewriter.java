@@ -56,6 +56,8 @@ public final class VmRewriter {
         public String frameMode;
         /** P2-T5 invoke routing actually applied to this conversion. */
         public String invokeMode = "legacy";
+        /** Requested field routing applied to this conversion, independently of invoke. */
+        public String fieldMode = "legacy";
         /** One receipt row per dynamic invoke/field site, in original bytecode order. */
         public final List<Map<String,Object>> sites = new ArrayList<>();
     }
@@ -79,6 +81,21 @@ public final class VmRewriter {
         public String label() { return name().toLowerCase(java.util.Locale.ROOT).replace('_', '-'); }
     }
 
+    /** Field routing is an independent opt-in; legacy remains the default. */
+    public enum FieldMode {
+        LEGACY, TYPED_AUTO, TYPED_REQUIRED;
+
+        public static FieldMode fromOption(String v) {
+            if ("legacy".equals(v)) return LEGACY;
+            if ("typed-auto".equals(v)) return TYPED_AUTO;
+            if ("typed-required".equals(v)) return TYPED_REQUIRED;
+            throw new IllegalArgumentException(
+                    "--vm-field-mode must be legacy, typed-auto or typed-required, got: " + v);
+        }
+
+        public String label() { return name().toLowerCase(java.util.Locale.ROOT).replace('_', '-'); }
+    }
+
     private final Set<String> selected;
     private final String selfAnnoDesc;   // "Lnet/.../Virtualize;" or null
     private final String vetoDesc;
@@ -87,6 +104,7 @@ public final class VmRewriter {
     private final boolean nativeizeRuntime;
     private final StubEmitter.FrameMode frameMode;
     private final InvokeMode invokeMode;
+    private final FieldMode fieldMode;
     private final Set<String> matched = new LinkedHashSet<>();
     private String poolName;
     private java.util.function.Consumer<CapabilityRejected> rejectionObserver = e -> {};
@@ -114,6 +132,13 @@ public final class VmRewriter {
     public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed,
                       boolean shuffleBlocks, boolean foldImmediates, boolean nativeizeRuntime,
                       StubEmitter.FrameMode frameMode, InvokeMode invokeMode) {
+        this(selected, annotationFqcn, suggestOnly, seed, shuffleBlocks, foldImmediates,
+                nativeizeRuntime, frameMode, invokeMode, FieldMode.LEGACY);
+    }
+
+    public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed,
+                      boolean shuffleBlocks, boolean foldImmediates, boolean nativeizeRuntime,
+                      StubEmitter.FrameMode frameMode, InvokeMode invokeMode, FieldMode fieldMode) {
         this.selected = new LinkedHashSet<>(selected);
         this.selfAnnoDesc = annotationFqcn != null ? descOf(annotationFqcn) : null;
         this.vetoDesc = descOf(SELF_VETO);
@@ -128,6 +153,7 @@ public final class VmRewriter {
         // Same rule for the typed route (P2 §10): the defaults stay legacy until T5 has its
         // own qualification; typed-auto/typed-required are explicit opt-ins.
         this.invokeMode = invokeMode;
+        this.fieldMode = fieldMode;
     }
 
     private static String descOf(String fqcn) { return "L" + fqcn.replace('.', '/') + ";"; }
@@ -143,22 +169,37 @@ public final class VmRewriter {
         result.poolClass = poolName;
         result.frameMode = frameMode.name().toLowerCase(java.util.Locale.ROOT);
         result.invokeMode = invokeMode.label();
+        result.fieldMode = fieldMode.label();
         // R6: payload-internal names gate erased caller bridges. A call/field
         // whose owner or descriptor references outside the payload (and not
         // java/*) gets a same-arity erased bridge so the runtime never
         // eagerly loads the missing type.
         Set<String> payloadClasses = new LinkedHashSet<>();
+        Map<String, ClassFile> fieldClasses = new LinkedHashMap<>();
         try (JarFile pf = new JarFile(inJar)) {
             Enumeration<JarEntry> pen = pf.entries();
             while (pen.hasMoreElements()) {
                 JarEntry pe = pen.nextElement();
                 String pn = pe.getName();
-                if (pn.endsWith(".class") && !pe.isDirectory())
-                    payloadClasses.add(pn.substring(0, pn.length() - ".class".length()));
+                if (pn.endsWith(".class") && !pe.isDirectory()) {
+                    String internal = pn.substring(0, pn.length() - ".class".length());
+                    payloadClasses.add(internal);
+                    // Read classfile metadata only: never reflect over field types or run clinit.
+                    if (fieldMode != FieldMode.LEGACY) {
+                        try (InputStream input = pf.getInputStream(pe)) {
+                            fieldClasses.put(internal, ClassReader.parse(readAll(input)));
+                        }
+                    }
+                }
             }
         }
+        Set<String> previousPayload = Lifter.PAYLOAD_CLASSES;
+        Map<String, ClassFile> previousFieldClasses = Lifter.FIELD_CLASSES;
+        String previousInvoke = Lifter.INVOKE_TYPED, previousField = Lifter.FIELD_TYPED;
         Lifter.PAYLOAD_CLASSES = payloadClasses;
+        Lifter.FIELD_CLASSES = fieldClasses;
         Lifter.INVOKE_TYPED = invokeMode.label();
+        Lifter.FIELD_TYPED = fieldMode.label();
         try {
         Map<String, byte[]> outEntries = new LinkedHashMap<>();
         Map<String, ClassFile> owners = new LinkedHashMap<>();
@@ -223,9 +264,11 @@ public final class VmRewriter {
                                 all.add(vm);
                             } catch (Lifter.LiftFail e) {
                                 result.skipped.add(identity + ": " + e.getMessage());
-                                CapabilityRejected rejection = new CapabilityRejected("vm", identity, CapabilityRejected.codeFor(e.getMessage()), e.getMessage());
+                                CapabilityRejected rejection = new CapabilityRejected("vm", identity,
+                                        e.capabilityCode != null ? e.capabilityCode : CapabilityRejected.codeFor(e.getMessage()), e.getMessage());
                                 rejectionObserver.accept(rejection);
-                                if (byList) explicitRejected.add(rejection);
+                                // Required site coverage is binding for annotation selection too.
+                                if (byList || e.capabilityCode != null) explicitRejected.add(rejection);
                             } catch (RuntimeException e) {
                                 throw new IllegalStateException("VM internal error on " + identity, e);
                             }
@@ -319,8 +362,10 @@ public final class VmRewriter {
         }
         return result;
         } finally {
-            Lifter.PAYLOAD_CLASSES = null;
-            Lifter.INVOKE_TYPED = "legacy";
+            Lifter.PAYLOAD_CLASSES = previousPayload;
+            Lifter.FIELD_CLASSES = previousFieldClasses;
+            Lifter.INVOKE_TYPED = previousInvoke;
+            Lifter.FIELD_TYPED = previousField;
         }
     }
 
@@ -425,16 +470,14 @@ public final class VmRewriter {
      * this caller, even when they are verifier-assignable to the symbolic owner.
      * Replace the temporary site PC with the final cast before bridge deduplication. */
     private static void attachReceiverTypes(ClassFile cf, ClassFile.Member m, VmMethod vm) {
+        // Lifter resolves every applicable invoke/field plan, not just erased sites.
+        // Reuse that exact decision when replacing an erased bridge's temporary PC.
         for (String[] b : vm.erasedBridges) {
             if (!carriesReceiver(b)) continue;
             int siteId = Integer.parseInt(b[9]);
-            String type = BytecodeGuard.declaringAwareReceiver(cf.className(), b[1], b[2], b[3], !b[6].equals("method"));
-            b[9] = type != null ? type : b[1];
-            for (BridgePlan p : vm.sites)
-                if (p.siteId == siteId) {
-                    p.receiverType = b[9];
-                    p.receiverBasis = type != null ? "declaring-aware" : "symbolic-owner";
-                }
+            BridgePlan site = vm.sites.stream().filter(p -> p.siteId == siteId).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("missing receiver site " + siteId));
+            b[9] = site.receiverType;
         }
     }
 
