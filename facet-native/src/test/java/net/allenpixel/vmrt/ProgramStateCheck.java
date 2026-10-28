@@ -90,11 +90,27 @@ public final class ProgramStateCheck {
     public static void main(String[] args) throws Throwable {
         legacyMetadataAndIsolation();
         typedInvokeAndField();
+        narrowInvokeResults();
         typedFieldShapes();
         metadataRejections();
         entryIdentityAndFailures();
         integrityIntervalsAndSnapshot();
         System.out.println("ProgramState checks passed: " + checks);
+    }
+
+    private static void narrowInvokeResults() throws Throwable {
+        String name = adapterName(ProgramStateCheck.class);
+        for (char descriptor : new char[]{'Z', 'B', 'C', 'S'}) {
+            FakePool normalized = typedPool(Isa.TYPED_INVOKE, name);
+            ((Object[]) normalized.consts[0])[3] = "()" + descriptor;
+            check(create(normalized).siteCount() == 1, "narrow invoke result occupies an int slot");
+            FakePool exact = typedPool(Isa.TYPED_INVOKE, name);
+            ((Object[]) exact.consts[0])[3] = "()" + descriptor;
+            exact.sites[6] = Isa.kindOf(descriptor);
+            check(create(exact).siteCount() == 1, "exact narrow kind remains valid");
+        }
+        for (String descriptor : new String[]{"()J", "()F", "()D", "()Ljava/lang/Object;", "()[I", "()V"})
+            typedReject(Isa.TYPED_INVOKE, p -> ((Object[]) p.consts[0])[3] = descriptor);
     }
 
     private static void legacyMetadataAndIsolation() throws Throwable {
