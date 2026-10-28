@@ -120,7 +120,7 @@ def main():
                 cwd = dest / mode
                 cwd.mkdir()
                 return d.run_jar(frozen / (mode + ".jar"), fx["main"], fx.get("args", []),
-                                 fx.get("jvmArgs", []), cwd, fx.get("timeoutSeconds", 60),
+                                 list(fx.get("jvmArgs", [])) + report.get("extraJvmArgs", []), cwd, fx.get("timeoutSeconds", 60),
                                  dest / (mode + ".log"), str(a.java), extra_cp=extra_cp)
 
             allowed = policy.get(fid, fx.get("allowJvmDiagnostics", []))

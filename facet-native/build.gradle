@@ -139,6 +139,21 @@ tasks.register('verifyProgramState', JavaExec) {
     mainClass = 'net.allenpixel.vmrt.ProgramStateCheck'
 }
 tasks.named('check') { dependsOn 'verifyProgramState' }
+
+tasks.register('verifyRuntimeLifecycle', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmrt.RuntimeLifecycleCheck'
+    jvmArgs '-Xverify:all'
+}
+tasks.named('check') { dependsOn 'verifyRuntimeLifecycle' }
+
+tasks.register('verifyModeOptions', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.nativetool.ModeOptionCheck'
+}
+tasks.named('check') { dependsOn 'verifyModeOptions' }
 tasks.register('freezeDifferentialTool') {
     dependsOn jar
     doLast {
@@ -223,3 +238,40 @@ tasks.register('verifyNativeLoaderContext', Exec) {
     }
 }
 tasks.named('check') { dependsOn 'verifyNativeLoaderContext' }
+
+tasks.register('verifyP2Evidence', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python', 'scripts/test-p2-evidence.py'
+}
+tasks.named('check') { dependsOn 'verifyP2Evidence' }
+
+['fresh', 'arena'].each { frame ->
+    def taskName = 'verifyP2' + frame.capitalize()
+    tasks.register(taskName, Exec) {
+        dependsOn 'freezeDifferentialTool'
+        workingDir rootProject.projectDir
+        environment 'JAVA_HOME', System.getProperty('java.home')
+        doFirst {
+            def destination = rootProject.file('.evidence/native-optimize/p2-check-' + frame + '-' + java.time.Instant.now().toEpochMilli())
+            commandLine 'python', 'scripts/differential-check.py', '--fixtures',
+                    'typed-protected-receiver,typed-fields,typed-interface-caller,hidden-receiver,optional-caller,arena-callback-reentry',
+                    '--modes', 'vm,native,vm-native', '--tool-jar', tasks.named('freezeDifferentialTool').get().frozenToolJar.absolutePath,
+                    '--vm-frame-mode', frame, '--vm-invoke-mode', 'typed-auto', '--vm-field-mode', 'typed-auto',
+                    '--jvm-arg=-Xverify:all', '--out', destination.absolutePath
+        }
+    }
+    tasks.named('check') { dependsOn taskName }
+}
+
+tasks.register('qualifyP2', Exec) {
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        if (!project.hasProperty('p2ToolJar') || !project.hasProperty('p2Java8'))
+            throw new GradleException('qualifyP2 requires -Pp2ToolJar=<frozen jar> and -Pp2Java8=<java executable>')
+        def destination = project.findProperty('p2Out') ?: '.evidence/native-optimize/p2-qualification-' + java.time.Instant.now().toEpochMilli()
+        commandLine 'python', 'scripts/qualify-p2.py', '--tool-jar', rootProject.file(project.property('p2ToolJar')).absolutePath,
+                '--java8', rootProject.file(project.property('p2Java8')).absolutePath,
+                '--tier', project.findProperty('p2Tier') ?: 'full', '--out', rootProject.file(destination).absolutePath
+    }
+}

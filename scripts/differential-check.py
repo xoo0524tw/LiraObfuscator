@@ -35,6 +35,7 @@ TOOL_JAR = ROOT / "facet-native" / "build" / "libs" / "facet-native.jar"
 # their existing behaviour without having to know the option exists.
 VM_FRAME_MODE = "fresh"
 VM_INVOKE_MODE = "legacy"
+VM_FIELD_MODE = "legacy"
 
 # A hard JVM crash (stack smashing in the C interpreter) leaves one of these next to the run.
 CRASH_MARKERS = ("hs_err_pid", "replay_pid")
@@ -181,7 +182,7 @@ def receipt_rejection(fx, mode, work):
         for r in report.get("methods", []))
 
 
-def compile_fixture(fx_dir, classes_dir, log):
+def compile_fixture(fx_dir, classes_dir, log, generator_main=None):
     sources = sorted((fx_dir / "src").rglob("*.java"))
     if not sources:
         return False, "no sources under " + str(fx_dir / "src")
@@ -206,6 +207,25 @@ def compile_fixture(fx_dir, classes_dir, log):
     write_output(log, out)
     if code != 0:
         return False, "javac exited %s (see %s)" % (code, log.name)
+    generators = sorted((fx_dir / "generator").rglob("*.java"))
+    if bool(generators) != bool(generator_main):
+        return False, "generator sources and generatorMain must be declared together"
+    if generator_main:
+        if not re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*", generator_main):
+            return False, "invalid generatorMain"
+        generated = classes_dir.parent / "generator-classes"
+        generated.mkdir()
+        cmd = [str(javac_exe()), "-encoding", "UTF-8", "--release", "8", "-cp", str(TOOL_JAR),
+               "-d", str(generated)] + [str(source) for source in generators]
+        code, text, timed_out = run(cmd, fx_dir, 300)
+        write_output(log.with_name("generator-javac.log"), text)
+        if code != 0 or timed_out:
+            return False, "fixture generator compilation failed"
+        code, text, timed_out = run([str(java_exe()), "-cp", str(generated) + os.pathsep + str(TOOL_JAR),
+                                     generator_main, str(classes_dir)], fx_dir, 300)
+        write_output(log.with_name("generator.log"), text)
+        if code != 0 or timed_out:
+            return False, "fixture generator failed"
     # Compile callers against one API, then replace only runtime dependencies. This
     # produces valid JVM linkage negatives without corrupting caller bytecode.
     runtime_sources = sorted((fx_dir / "runtime-src").rglob("*.java"))
@@ -258,7 +278,7 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
     if mode == "vm":
         cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed),
                 "--vm-frame-mode", VM_FRAME_MODE,
-                "--vm-invoke-mode", VM_INVOKE_MODE]
+                "--vm-invoke-mode", VM_INVOKE_MODE, "--vm-field-mode", VM_FIELD_MODE]
     elif mode == "native":
         cmd += ["--select", str(selection), "--targets", "windows-x64"]
         if cc:
@@ -271,7 +291,7 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
         # scripts/build-benchmarks.ps1 does the same thing with benchmark/runtime-native-methods.txt.
         cmd += ["--vm-select", str(selection), "--vm-seed", str(vm_seed),
                 "--vm-frame-mode", VM_FRAME_MODE,
-                "--vm-invoke-mode", VM_INVOKE_MODE,
+                "--vm-invoke-mode", VM_INVOKE_MODE, "--vm-field-mode", VM_FIELD_MODE,
                 "--vm-nativeize-runtime", "--targets", "windows-x64", "--cc", cc]
         if native_marker is not None:
             cmd += ["--select", str(native_marker)]
@@ -290,9 +310,10 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
         # matrices that differ only in this flag are worthless if the tool ignored it, and a
         # silently ignored flag reports match rather than an error, so it has to be checked here
         # rather than inferred from the run having succeeded.
-        echoed = "frame-mode " + VM_FRAME_MODE.upper()
-        if echoed not in out:
-            return False, "tool did not report " + echoed + " in its vm output", out
+        for echoed in ("frame-mode " + VM_FRAME_MODE.upper(),
+                       "invoke-mode " + VM_INVOKE_MODE, "field-mode " + VM_FIELD_MODE):
+            if echoed not in out:
+                return False, "tool did not report " + echoed + " in its vm output", out
     return True, None, out
 
 
@@ -438,7 +459,7 @@ def selection_for(fx, mode):
 
 
 def main():
-    global TOOL_JAR, MANIFEST, FIXTURE_ROOT, VM_FRAME_MODE, VM_INVOKE_MODE
+    global TOOL_JAR, MANIFEST, FIXTURE_ROOT, VM_FRAME_MODE, VM_INVOKE_MODE, VM_FIELD_MODE
     ap = argparse.ArgumentParser()
     ap.add_argument("--modes", default="vm,native",
                     help="comma list of vm, native, vm-native")
@@ -449,6 +470,8 @@ def main():
                     help="stub frame policy passed to the tool: fresh or arena")
     ap.add_argument("--vm-invoke-mode", default="legacy",
                     help="invoke dispatch passed to the tool: legacy, typed-auto or typed-required")
+    ap.add_argument("--vm-field-mode", default="legacy", choices=("legacy", "typed-auto", "typed-required"))
+    ap.add_argument("--jvm-arg", action="append", default=[], help="additional payload JVM flag, also frozen for replay")
     ap.add_argument("--runtime-java", default="", help="payload JVM; tool/compiler remain JAVA_HOME")
     ap.add_argument("--tool-jar", default="", help="exact archived tool for reproducing failures")
     ap.add_argument("--manifest", default="", help="fixture manifest for reproducer/minimizer")
@@ -465,6 +488,7 @@ def main():
     if args.vm_invoke_mode not in ("legacy", "typed-auto", "typed-required"):
         die("unknown --vm-invoke-mode " + args.vm_invoke_mode)
     VM_INVOKE_MODE = args.vm_invoke_mode
+    VM_FIELD_MODE = args.vm_field_mode
 
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     for m in modes:
@@ -529,7 +553,7 @@ def main():
         main_class = fx["main"]
         timeout = int(fx.get("timeoutSeconds", 60))
         print("[%s] compiling" % fid, flush=True)
-        ok, err = compile_fixture(fx["_dir"], classes, fx_out / "javac.log")
+        ok, err = compile_fixture(fx["_dir"], classes, fx_out / "javac.log", fx.get("generatorMain"))
         if not ok:
             results.append(record(fid, "harness-error", {}, err))
             print("  harness-error: %s" % err, flush=True)
@@ -561,7 +585,7 @@ def main():
         plain_dir = fx_out / "run-plain"
         plain_dir.mkdir(exist_ok=True)
         pcode, pout, pto = run_jar(plain_jar, main_class, fx.get("args", []),
-                                   fx.get("jvmArgs", []), plain_dir, timeout, fx_out / "run-plain.log", runtime_java,
+                                   list(fx.get("jvmArgs", [])) + args.jvm_arg, plain_dir, timeout, fx_out / "run-plain.log", runtime_java,
                                    extra_cp=[dep_jar] if dep_jar else [])
         oracle, plain_diagnostics = jni_diagnostics(pout, fx.get("allowJvmDiagnostics", []))
         write_output(fx_out / "plain.normalized.txt", oracle)
@@ -629,7 +653,7 @@ def main():
                 rdir = fx_out / ("run-" + mode)
                 rdir.mkdir(exist_ok=True)
                 code, out, timed_out = run_jar(variant_jar, main_class, fx.get("args", []),
-                                               fx.get("jvmArgs", []), rdir, timeout,
+                                               list(fx.get("jvmArgs", [])) + args.jvm_arg, rdir, timeout,
                                                fx_out / ("run-%s.log" % mode), runtime_java,
                                                extra_cp=[dep_jar] if dep_jar else [])
                 got, diagnostics = jni_diagnostics(out, fx.get("allowJvmDiagnostics", []))
@@ -710,6 +734,8 @@ def main():
         "vmSeed": args.vm_seed,
         "vmFrameMode": VM_FRAME_MODE,
         "vmInvokeMode": VM_INVOKE_MODE,
+        "vmFieldMode": VM_FIELD_MODE,
+        "extraJvmArgs": args.jvm_arg,
         "modes": modes,
         "facets": {"FACET_CC": os.environ.get("FACET_CC", "")},
         "counts": counts,
@@ -717,7 +743,7 @@ def main():
                      for key, status in [("executionMatch", "match"), ("expectedRejection", "reject"),
                                          ("incompleteSelection", "incomplete-selection")]},
         "artifacts": {p.relative_to(out_root).as_posix(): sha256(p) for p in sorted(out_root.rglob("*"))
-                      if p.is_file() and (p.suffix in (".jar", ".class", ".log", ".json", ".txt", ".java", ".patch")
+                      if p.is_file() and (p.suffix in (".jar", ".class", ".dll", ".c", ".h", ".log", ".json", ".txt", ".java", ".patch")
                                           or p.name.startswith(CRASH_MARKERS))},
         "fixtures": results,
     }
