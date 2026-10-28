@@ -1,0 +1,125 @@
+"""Pure contract tests for P2 tooling. Authored only; not executed in this delivery."""
+import importlib.util
+import itertools
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import p2_benchmark_common as common
+
+
+def module(name):
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_'), Path(__file__).resolve().with_name(name + '.py'))
+    result = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(result)
+    return result
+
+
+runner = module('run-p2-benchmarks')
+summary = module('summarize-p2-benchmarks')
+collector = module('collect-p2-closeout')
+
+
+class P2Contracts(unittest.TestCase):
+    def test_eight_modes_are_independent_axes(self):
+        self.assertEqual(8, len(common.MODES))
+        self.assertEqual(8, len({tuple(m.values()) for m in common.MODES.values()}))
+        self.assertIn('p2-arena-typed-auto-typed-auto', common.MODES)
+
+    def test_schedule_has_exact_position_and_pair_order_balance(self):
+        cases = [{'id': 'stub'}]
+        events = runner.balanced_schedule([11, 12, 13, 14, 15], 4, cases, 71)
+        self.assertEqual(events, runner.balanced_schedule([11, 12, 13, 14, 15], 4, cases, 71))
+        for runtime in ('8', '17'):
+            blocks = {}
+            for e in events:
+                if e['runtime'] == runtime:
+                    blocks.setdefault((e['seed'], e['fork']), []).append(e['mode'])
+            modes = ['plain', common.BASELINE, *common.MODES]
+            for mode in modes:
+                self.assertEqual([2] * 10, [sum(row[p] == mode for row in blocks.values()) for p in range(10)])
+            for a, b in itertools.combinations(modes, 2):
+                self.assertEqual(10, sum(row.index(a) < row.index(b) for row in blocks.values()))
+
+    def test_unbalanced_budget_is_rejected_not_silently_reduced(self):
+        with self.assertRaises(ValueError):
+            runner.balanced_schedule([1, 2, 3, 4, 5], 3, [{'id': 'stub'}], 71)
+
+    def test_paired_ratio_uses_forks_not_iterations(self):
+        pairs = [(seed, fork, 100 + fork, .7 * (100 + fork)) for seed in range(5) for fork in range(3)]
+        result = summary.paired_ratio(pairs, resamples=100)
+        self.assertAlmostEqual(.7, result['ratio'])
+        self.assertEqual(15, result['forkPairs'])
+        self.assertLess(result['ci95'][1], 1)
+        with self.assertRaises(ValueError): summary.paired_ratio(pairs[:3], resamples=100)
+        with self.assertRaises(ValueError): summary.paired_ratio(pairs + pairs[:1], resamples=100)
+
+    def test_native_coverage_reduction_blocks_attribution(self):
+        a = {'runtimeAbi': {'major': 1}, 'typedCoverage': [], 'nativeCoverage': ['protected-method']}
+        b = {**a, 'nativeCoverage': []}
+        result = common.comparison(a, b, 'frame')
+        self.assertFalse(result['comparable'])
+        self.assertIn('nativeCoverage', result['differences'])
+
+    def test_unrelated_route_change_blocks_arena_attribution(self):
+        site = {k: 1 for k in ('method', 'inputClassSha256', 'siteId', 'originalPc', 'opcode', 'refTag', 'targetOwner', 'targetName', 'targetDesc')}
+        site.update(kind='field', route='legacy', reason='legacy-mode')
+        a = {'runtimeAbi': {}, 'typedCoverage': [site]}
+        b = {'runtimeAbi': {}, 'typedCoverage': [{**site, 'route': 'typed', 'reason': 'supported'}]}
+        self.assertFalse(common.comparison(a, b, 'frame')['comparable'])
+        self.assertTrue(common.comparison(a, b, 'field')['comparable'])
+
+    def test_missing_qualification_can_never_pass(self):
+        row = collector.consume('qualification', None, 'a' * 64)
+        self.assertEqual('not-evaluated', row['status'])
+        self.assertFalse(row['eligibleForScopedReview'])
+
+    def test_insufficient_qualification_fields_are_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'qualification.json'
+            common.write(path, {'schema': 'native-opt-p2-qualification/1', 'status': 'passed'})
+            row = collector.consume('qualification', path, 'a' * 64)
+            self.assertFalse(row['eligibleForScopedReview'])
+            self.assertIn('missing field: runs', row['unresolved'])
+            self.assertIn('missing field: denominators', row['unresolved'])
+
+    def test_zero_or_incomplete_denominator_does_not_pass(self):
+        self.assertTrue(collector.denominator_issues({'expected': 0, 'actual': 0}))
+        self.assertTrue(collector.denominator_issues({'expectedCells': 15, 'actualCells': 14}))
+        self.assertFalse(collector.denominator_issues({'expectedCells': 15, 'actualCells': 15}))
+        self.assertTrue(collector.denominator_issues({'skipped': 100}))
+
+    def test_existing_run_and_receipts_are_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = common.new_run(Path(tmp) / 'run')
+            with self.assertRaises(FileExistsError): common.new_run(root)
+            common.write(root / 'results.json', {'status': 'failed'})
+            with self.assertRaises(FileExistsError): common.write(root / 'results.json', {'status': 'passed'})
+            self.assertEqual('failed', common.load(root / 'results.json')['status'])
+
+    def test_tampered_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'raw.json'
+            common.write(path, {'status': 'pending'})
+            record = common.identity(path)
+            path.write_text('{}')
+            with self.assertRaises(ValueError): common.verified_file(record)
+
+    def test_external_command_uses_argv_and_no_shell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(common.subprocess, 'run') as run:
+                run.return_value.returncode = 0
+                common.command(['C:/Program Files/Java/bin/java.exe', '-version'], Path(tmp), 'java')
+                self.assertFalse(run.call_args.kwargs['shell'])
+                self.assertEqual('C:/Program Files/Java/bin/java.exe', run.call_args.args[0][0])
+
+    def test_rollback_is_never_executed_by_collector(self):
+        self.assertEqual('e1ab195', collector.CHECKPOINT)
+        with patch.object(common.subprocess, 'run', side_effect=AssertionError('unexpected process')):
+            result = collector.consume('rollback', None, None)
+        self.assertFalse(result['eligibleForScopedReview'])
+
+
+if __name__ == '__main__':
+    unittest.main()

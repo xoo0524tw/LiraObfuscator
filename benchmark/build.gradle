@@ -20,6 +20,14 @@ jar {
     archiveFileName = 'harness.jar'
     manifest { attributes 'Main-Class': 'org.openjdk.jmh.Main' }
     from configurations.runtimeClasspath.findAll { it.name.endsWith('.jar') }.collect { zipTree(it) }
+    from('p2-methods.txt') {
+        into 'META-INF'
+        rename { 'p2-benchmark-selection.txt' }
+    }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
+}
+// Only benchmark inputs. Frozen Facet tools must never be rebuilt by this task.
+tasks.register('p2BenchmarkArtifacts') {
+    dependsOn tasks.named('jar'), tasks.named('payloadJar')
 }
