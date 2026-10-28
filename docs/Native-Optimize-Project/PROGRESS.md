@@ -186,3 +186,12 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 新增 Java 8 專用 runtime 合約編譯與 ProgramState／RuntimeLifecycle／FrameArena 三個執行閘門，完整 check 必須提供 `-Pp2Java8=<java.exe>`。新增 benchmark 工具合約閘門。
 - 產品驗收改為要求 `.evidence/native-optimize/` 內的乾淨來源凍結工具，明確傳 frame／invoke／field 模式與可選 runtime Native 化；啟動工具可指定 payload JVM，保留同一產品輸入與原始結果。
 - 本 checkpoint 的邏輯已整合；接下來才開始編譯、聚焦合約及矩陣。尚無新的功能、效能、產品或發佈資格。
+
+### 2026-10-29 集中驗證第一輪：新反例與修正
+
+- 編譯（含 benchmark、release-8 runtime 合約）通過。`ec17e55` 修正 hidden field setter 的測試預期；`2ab2d93` 在發佈前拒絕 caller 解析到另一個 Frame loader；`345fc12` 修正 Gradle Java 8 啟動器。雙 JDK ProgramState 251、arena 593、六個 child loader／兩個長命 thread pool 的 12／12 weak roots 均有聚焦證據。
+- 第一輪完整 check 遭 Windows sandbox 的 Zig cache 寫入 `Unexpected` 失敗後停止，保留 `full-check-attempt1.log` 與 `check-1793205039446/`。第二輪改本機執行，Native 轉換可成功；後因下述候選缺陷主動中斷，不能稱完整 check 通過。
+- 舊候選工具 `7eac1b32b5b14bcc695eea77d3cb13ddf6323db4ea920230598ded2e6d6cdb47`（乾淨來源 `345fc12`）已建 50 個 benchmark 變體（5 seed × plain／P1／8 組）。精確結果診斷共 1,700 格，1,660 passed、40 個 typed-invoke authorization 失敗；原因為 runtime 拒絕合法 char 回傳的 JVM int stack kind。`fb660e9` 修正，ProgramState 合約增至 265，雙 JDK 通過；新增正式 `typed-narrow-returns`（corpus 49→50），同時涵蓋生成的 WIDE IINC。
+- 同工具 combined 三模式聚焦矩陣：arena-recursion-depth 與 typed-protected-receiver 各三格 match；typed-fields 的 native match、vm／vm-native run-failed。診斷觀察欄位 `i` 被寫成 53191 而非 -12345，根因為既有 SIPUSH 無號解碼；`ff85ae7` 修復 SIPUSH／WIDE IINC，131,329 項立即值合約通過。沒有將舊候選改標通過。
+- 證據入口 `.evidence/native-optimize/p2-resume-20261029-161703/`、`p2-benchmark-exact-7eac1b32/`、`p2-combined-focused-7eac1b32-attempt1/`、`p2-field-diagnostic-7eac1b32/`。新凍結工具及完整重驗尚待建立。
+- 資格工具新增明確 `--backends vm`（預設仍三後端）與有限並行，保留完整 50 corpus／八組／十 seed 的 full 要求。Java VM 資格不得被讀成 Native／vm-native 資格；產品、效能、retention 與回滾仍是獨立閘門。
