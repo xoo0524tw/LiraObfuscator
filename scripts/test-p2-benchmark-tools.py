@@ -1,4 +1,4 @@
-"""Pure contract tests for P2 tooling. Authored only; not executed in this delivery."""
+"""Pure contract tests for P2 tooling; external evidence is never fabricated."""
 import importlib.util
 import itertools
 from pathlib import Path
@@ -45,6 +45,37 @@ class P2Contracts(unittest.TestCase):
     def test_unbalanced_budget_is_rejected_not_silently_reduced(self):
         with self.assertRaises(ValueError):
             runner.balanced_schedule([1, 2, 3, 4, 5], 3, [{'id': 'stub'}], 71)
+
+    def test_full_workload_scope_remains_the_default(self):
+        self.assertEqual(set(common.WORKLOADS), {c['workload'] for c in runner.cases_from(None)})
+        with self.assertRaises(ValueError):
+            runner.cases_from(None, 'unknown')
+
+    def test_partial_scope_cannot_be_presented_as_full_suite(self):
+        partial = runner.cases_from(None, 'invoke-field-release')
+        self.assertEqual(['invokeField'], [c['workload'] for c in partial])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'cases.json'
+            common.write(path, partial)
+            with self.assertRaises(ValueError):
+                runner.cases_from(path)
+            self.assertEqual(partial, runner.cases_from(path, 'invoke-field-release'))
+            full = Path(tmp) / 'full.json'
+            common.write(full, runner.cases_from(None))
+            with self.assertRaises(ValueError):
+                runner.cases_from(full, 'invoke-field-release')
+
+    def test_summary_rejects_missing_or_different_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for number, scope in enumerate((None, 'full', 'unknown')):
+                path = Path(tmp) / (str(number) + '.json')
+                report = {'schema': 'native-opt-p2-benchmark-run/1', 'status': 'measured-not-qualified',
+                          'cases': runner.cases_from(None, 'invoke-field-release')}
+                if scope is not None:
+                    report['workloadScope'] = scope
+                common.write(path, report)
+                with self.assertRaisesRegex(ValueError, 'declared scope'):
+                    summary.validate_run(path)
 
     def test_paired_ratio_uses_forks_not_iterations(self):
         pairs = [(seed, fork, 100 + fork, .7 * (100 + fork)) for seed in range(5) for fork in range(3)]

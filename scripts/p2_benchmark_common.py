@@ -19,6 +19,7 @@ MODES = {'p2-' + '-'.join(v): dict(zip(('frameMode', 'invokeMode', 'fieldMode'),
 BASELINE = 'p1-fresh-legacy-legacy'
 WORKLOADS = ('tiny', 'loop', 'invoke', 'array', 'strings', 'authorization', 'exceptions', 'immediates',
              'stub', 'invokeOnly', 'fieldOnly', 'invokeField', 'recursion', 'callback', 'exceptionFinally', 'shape', 'cold')
+WORKLOAD_SCOPES = {'full': WORKLOADS, 'invoke-field-release': ('invokeField',)}
 JVM_ARGS = ['-Xms256m', '-Xmx256m', '-XX:+UseSerialGC', '-Dfile.encoding=UTF-8']
 IMPLEMENTATION = 'implemented-unverified'
 
