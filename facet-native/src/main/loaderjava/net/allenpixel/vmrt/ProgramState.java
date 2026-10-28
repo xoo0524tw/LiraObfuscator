@@ -246,7 +246,10 @@ public final class ProgramState {
             if (pos >= desc.length() - 1 || input != inputs.length) throw invalid("invoke inputs disagree");
             pos++;
             int result = desc.charAt(pos) == 'V' ? 0 : Isa.kindOf(desc.charAt(pos));
-            if (typeEnd(desc, pos, true) != desc.length() || result != dstKind)
+            // JVM invocation results Z/B/C/S occupy an int stack slot. The lifter
+            // therefore records K_I even though the member descriptor stays narrow.
+            boolean narrowInt = dstKind == 5 && result >= 1 && result <= 4;
+            if (typeEnd(desc, pos, true) != desc.length() || (result != dstKind && !narrowInt))
                 throw invalid("invoke result disagrees with site");
         } else {
             if (kind < Isa.FLD_GET || kind > Isa.SFLD_PUT || typeEnd(desc, 0, false) != desc.length())

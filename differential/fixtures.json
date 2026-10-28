@@ -1473,6 +1473,17 @@
         "expectedExitCode": 0,
         "requiredLines": ["typed-fields=ok", "statics-init", "static-fields=ok", "argument-before-null", "null-field"]
       }
+    },
+    {
+      "id": "typed-narrow-returns",
+      "main": "diff.TypedNarrowReturns",
+      "generatorMain": "Generate",
+      "title": "typed invoke normalizes boolean byte char short results to JVM int stack slots",
+      "vmSelect": ["diff/TypedNarrowReturns#probe#(ZI)I", "diff/TypedNarrowReturns#wide#(I)I"],
+      "nativeSelect": ["diff/TypedNarrowReturns#probe#(ZI)I", "diff/TypedNarrowReturns#wide#(I)I"],
+      "jvmArgs": ["-Xverify:all"],
+      "timeoutSeconds": 120,
+      "completion": {"expectedExitCode": 0, "requiredLines": ["typed-narrow-returns=ok"]}
     }
   ]
 }
