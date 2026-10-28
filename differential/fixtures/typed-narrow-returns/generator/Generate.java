@@ -17,9 +17,11 @@ public final class Generate implements Opcodes {
                 MethodVisitor method = super.visitMethod(access, name, desc, signature, exceptions);
                 method.visitCode();
                 method.visitVarInsn(ILOAD, 0);
-                method.visitVarInsn(ISTORE, 300);
-                method.visitIincInsn(300, -12345);
-                method.visitVarInsn(ILOAD, 300);
+                // Keep maxLocals inside the VM's existing 256-local capability.
+                // The large signed increment itself forces the WIDE encoding.
+                method.visitVarInsn(ISTORE, 200);
+                method.visitIincInsn(200, -12345);
+                method.visitVarInsn(ILOAD, 200);
                 method.visitInsn(IRETURN);
                 method.visitMaxs(0, 0);
                 method.visitEnd();
