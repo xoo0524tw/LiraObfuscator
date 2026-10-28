@@ -174,7 +174,9 @@ public final class Isa {
     /** TYPED_INVOKE siteId — one whole single-operation invoke call executed by a per-site
      *  (Frame)void adapter in the original caller, addressed by site id. P2-T5. */
     public static final int TYPED_INVOKE = 159;
-    public static final int COUNT = 160;
+    /** TYPED_FIELD siteId — exact (Frame)void field adapter in the original caller. */
+    public static final int TYPED_FIELD = 160;
+    public static final int COUNT = 161;
 
     /** Invoke kinds (spec[0] before resolution). */
     public static final int CALL_STATIC = 0, CALL_VIRTUAL = 1, CALL_ITF = 2,

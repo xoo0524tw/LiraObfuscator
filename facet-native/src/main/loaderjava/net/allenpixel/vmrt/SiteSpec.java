@@ -12,7 +12,7 @@ public final class SiteSpec {
     public final int constIndex;
     public final int dstReg;
     public final int dstKind;
-    /** The caller-class adapter for a typed site (Isa.TYPED_INVOKE), or null for a legacy
+    /** The caller-class adapter for a typed invoke/field site, or null for a legacy
      *  site. The name is resolved only on first dispatch, against the original caller's
      *  Lookup, as an exact (Frame)void static. */
     public final String adapterName;
@@ -26,7 +26,7 @@ public final class SiteSpec {
         this.constIndex = constIndex;
         this.dstReg = dstReg;
         this.dstKind = dstKind;
-        this.inputs = inputs;
+        this.inputs = inputs.clone();
         this.adapterName = adapterName;
     }
 

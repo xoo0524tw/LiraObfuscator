@@ -19,7 +19,6 @@ import java.util.concurrent.locks.ReentrantLock;
  * path. Program opcodes are permuted per build and mapped through {@code rmap} at fetch.
  */
 public final class VM {
-    private static int tick;
     private static final ClassValue<java.util.concurrent.atomic.AtomicReference<Context>> CONTEXTS =
             new ClassValue<java.util.concurrent.atomic.AtomicReference<Context>>() {
                 protected java.util.concurrent.atomic.AtomicReference<Context> computeValue(Class<?> type) {
@@ -72,22 +71,30 @@ public final class VM {
         if (ctx == null) { slot.compareAndSet(null, new Context(lookup)); ctx = slot.get(); }
         ProgramState program = ctx.program(p, codeId);
         program.checkFrame(f);
-        int[] code = p.code(codeId);
+        int[] code = program.enter();
         Object[] cp = ctx.constants(p, codeId);
         int[] pcs = p.pcMap(codeId);
-        if ((tick++ & 0x3F) == 0 && Isa.streamSum(code) != p.checksum(codeId))
-            throw new IllegalStateException("vm integrity check failed");
         boolean debug = Boolean.getBoolean("fvm.debug");
         long[] w = f.w;
         Object[] r = f.r;
-        int xk = p.opcodeKey();
+        int xk = program.opcodeKey;
         int vpc = 0;
         int cur = 0;
         while (!f.returned) {
             cur = vpc;
-            if (debug) System.err.println("  exec codeId=" + codeId + " vpc=" + vpc + " canon=" + (code[vpc] ^ xk));
+            if (vpc < 0 || vpc >= code.length)
+                throw new IllegalStateException("facet-vm: program counter out of range");
+            int op = code[vpc] ^ xk;
+            // A damaged typed identity is not a user Throwable and cannot be caught by
+            // the protected method's catch-all. Target/linkage exceptions still can be.
+            int typedIndex = -1;
+            if (op == Isa.TYPED_INVOKE || op == Isa.TYPED_FIELD) {
+                if (vpc + 1 >= code.length)
+                    throw new IllegalStateException("facet-vm: truncated typed instruction");
+                typedIndex = program.dispatchIndex(vpc, op, code[vpc + 1]);
+            }
+            if (debug) System.err.println("  exec codeId=" + codeId + " vpc=" + vpc + " canon=" + op);
             try {
-                int op = code[vpc] ^ xk;
                 switch (op) {
                     case Isa.TRAP: throw new IllegalStateException("corrupt vm program");
                     case Isa.NOP: vpc += 1; break;
@@ -260,11 +267,22 @@ public final class VM {
                         Object[] s = (Object[]) cp[i];
                         MethodHandle mh;
                         int[] pks;
+                        Object[] candidate = null;
                         synchronized (s) {
-                            if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-                            else { mh = resolveCall(ctx, s, n); s[0] = mh; }
-                            pks = (int[]) s[4];
+                            mh = s[0] instanceof MethodHandle ? (MethodHandle) s[0] : null;
+                            if (mh == null) candidate = s.clone();
                         }
+                        if (mh == null) {
+                            MethodHandle resolved = resolveCall(ctx, candidate, n);
+                            synchronized (s) {
+                                if (!(s[0] instanceof MethodHandle)) {
+                                    s[4] = candidate[4];
+                                    s[0] = resolved;
+                                }
+                                mh = (MethodHandle) s[0];
+                            }
+                        }
+                        synchronized (s) { pks = (int[]) s[4]; }
                         Object[] args = new Object[n];
                         for (int k = 0; k < n; k++) {
                             int rg = code[base + k];
@@ -278,17 +296,14 @@ public final class VM {
                         vpc = base + n;
                         break;
                     }
-                    case Isa.TYPED_INVOKE: {
-                        // P2-T5: the whole single-operation call lives in a per-site
-                        // (Frame)void adapter inside the original caller. No Object[],
-                        // no boxing. A target exception propagates to the same handler
-                        // lookup the legacy route uses: the handler search keys on the
-                        // TYPED_INVOKE word's original PC (recorded by the lifter).
-                        int idx = program.siteIndexOf(code[vpc + 1]);
+                    case Isa.TYPED_INVOKE: case Isa.TYPED_FIELD: {
+                        // One original JVM operation in the caller's exact (Frame)void
+                        // adapter. Both routes avoid Object[] and primitive boxing; cur
+                        // retains the original operation's PC for exception dispatch.
                         vpc += 2;
-                        AdapterEntry entry = program.adapter(idx);
-                        if (entry == null) entry = program.resolveAdapter(idx, program.caller);
-                        ((MethodHandle) entry.adapter).invokeExact(f);
+                        AdapterEntry entry = program.adapter(typedIndex);
+                        if (entry == null) entry = program.resolveAdapter(typedIndex, ctx);
+                        entry.adapter.invokeExact(f);
                         break;
                     }
                     case Isa.AGET_I: w[code[vpc + 3]] = (long) ((int[]) r[code[vpc + 1]])[(int) w[code[vpc + 2]]]; vpc += 4; break;
@@ -587,25 +602,28 @@ public final class VM {
     private static Object fieldGet(Context ctx, Object[] cp, int i, Object recv) throws Throwable {
         Object c = cp[i];
         if (!(c instanceof Object[])) throw new IllegalStateException("bad field constant");
-        Object[] s = (Object[]) c;
-        MethodHandle mh;
-        synchronized (s) {
-            if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-            else { mh = resolveField(ctx, s, false); s[0] = mh; }
-        }
+        MethodHandle mh = cachedField(ctx, (Object[]) c, false);
         return mh.invoke(recv);
     }
 
     private static void fieldPut(Context ctx, Object[] cp, int i, Object recv, Object v) throws Throwable {
         Object c = cp[i];
         if (!(c instanceof Object[])) throw new IllegalStateException("bad field constant");
-        Object[] s = (Object[]) c;
-        MethodHandle mh;
-        synchronized (s) {
-            if (s[0] instanceof MethodHandle) mh = (MethodHandle) s[0];
-            else { mh = resolveField(ctx, s, true); s[0] = mh; }
-        }
+        MethodHandle mh = cachedField(ctx, (Object[]) c, true);
         mh.invoke(recv, v);
+    }
+
+    private static MethodHandle cachedField(Context ctx, Object[] spec, boolean put) {
+        Object[] candidate;
+        synchronized (spec) {
+            if (spec[0] instanceof MethodHandle) return (MethodHandle) spec[0];
+            candidate = spec.clone();
+        }
+        MethodHandle resolved = resolveField(ctx, candidate, put);
+        synchronized (spec) {
+            if (!(spec[0] instanceof MethodHandle)) spec[0] = resolved;
+            return (MethodHandle) spec[0];
+        }
     }
 
     private static int fieldKind(Object[] cp, int i) {

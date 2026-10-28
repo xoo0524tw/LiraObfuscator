@@ -12,8 +12,8 @@ public final class RuntimeAbi {
 
     public static final int FEATURE_SITES = 1;
     public static final int FEATURE_TYPED_INVOKE = 1 << 1;   // P2-T5 typed (Frame)void invoke adapters
-    public static final int FEATURE_TYPED_FIELD = 1 << 2;    // reserved for the typed field route
-    public static final int SUPPORTED = FEATURE_SITES | FEATURE_TYPED_INVOKE;
+    public static final int FEATURE_TYPED_FIELD = 1 << 2;    // P2-T6 typed (Frame)void field adapters
+    public static final int SUPPORTED = FEATURE_SITES | FEATURE_TYPED_INVOKE | FEATURE_TYPED_FIELD;
 
     /** Layout versions bound by MAJOR 1. Kept explicit so a change is a deliberate edit. */
     public static final int FRAME_LAYOUT = 1;
@@ -32,6 +32,8 @@ public final class RuntimeAbi {
         if (unsupported != 0)
             throw new IllegalStateException("facet-vm: pool requires unsupported features 0x"
                     + Integer.toHexString(unsupported));
+        if ((features & FEATURE_SITES) == 0)
+            throw new IllegalStateException("facet-vm: pool is missing FEATURE_SITES");
         if (!GENERATOR.equals(generator))
             throw new IllegalStateException("facet-vm: mixed pool/runtime generator " + generator
                     + " (expected " + GENERATOR + ")");

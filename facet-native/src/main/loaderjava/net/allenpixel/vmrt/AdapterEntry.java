@@ -1,20 +1,23 @@
 package net.allenpixel.vmrt;
 
-/** One completely built adapter, published into a ProgramState slot by compare-and-set.
- *  Every field is final: an entry that becomes visible through the cache is complete.
- *  The adapter payload is intentionally untyped until the typed invoke/field routes land. */
+import java.lang.invoke.MethodHandle;
+
+/** Complete immutable successful binding. Its owner binds caller, actual Pool, codeId
+ *  and ABI; it never contains invocation arguments, scratch storage or a Throwable. */
 public final class AdapterEntry {
+    final ProgramState program;
+    final SiteSpec site;
     public final int siteId;
     public final int abi;
     public final Class<?> receiver;
-    public final Object adapter;
-    public final String bodyHash;
+    public final MethodHandle adapter;
 
-    AdapterEntry(int siteId, int abi, Class<?> receiver, Object adapter, String bodyHash) {
-        this.siteId = siteId;
-        this.abi = abi;
-        this.receiver = receiver;
+    AdapterEntry(ProgramState program, SiteSpec site, MethodHandle adapter) {
+        this.program = program;
+        this.site = site;
+        this.siteId = site.siteId;
+        this.abi = program.abi;
+        this.receiver = program.caller.lookup.lookupClass();
         this.adapter = adapter;
-        this.bodyHash = bodyHash;
     }
 }

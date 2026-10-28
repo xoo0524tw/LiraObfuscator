@@ -14,31 +14,46 @@ public final class Context {
 
     Context(MethodHandles.Lookup lookup) { this.lookup = lookup; }
 
-    /** The cache key is this caller Context (the owner), the actual Pool instance, the
-     *  codeId and the ABI checked while creating the state. Creation is synchronized; the
-     *  returned state is immutable and every execution-path read is lock-free. */
-    synchronized ProgramState program(Pool pool, int codeId) {
-        Map<Integer, ProgramState> rows = programs.get(pool);
-        if (rows == null) { rows = new HashMap<Integer, ProgramState>(); programs.put(pool, rows); }
-        ProgramState state = rows.get(codeId);
-        if (state == null) { state = ProgramState.create(this, pool, codeId); rows.put(codeId, state); }
-        return state;
+    /** Only lookup/publication holds this monitor. Pool accessors can load classes or
+     *  reenter the VM; duplicate candidates are built and verified entirely outside it.
+     *  Ownership remains caller ClassValue -> Context -> actual Pool -> codeId. */
+    ProgramState program(Pool pool, int codeId) {
+        synchronized (this) {
+            Map<Integer, ProgramState> rows = programs.get(pool);
+            ProgramState state = rows == null ? null : rows.get(codeId);
+            if (state != null) return state;
+        }
+        ProgramState candidate = ProgramState.create(this, pool, codeId);
+        synchronized (this) {
+            Map<Integer, ProgramState> rows = programs.get(pool);
+            if (rows == null) { rows = new HashMap<Integer, ProgramState>(); programs.put(pool, rows); }
+            ProgramState state = rows.get(codeId);
+            if (state != null) return state;
+            rows.put(codeId, candidate);
+            return candidate;
+        }
     }
 
-    synchronized Object[] constants(Pool pool, int codeId) {
-        Map<Integer, Object[]> rows = constants.get(pool);
-        if (rows == null) { rows = new HashMap<Integer, Object[]>(); constants.put(pool, rows); }
-        Object[] row = rows.get(codeId);
-        if (row == null) {
-            row = pool.consts(codeId).clone();
-            // The pool remains an immutable template. Method/field specs and class/string
-            // constants are resolved only in this caller's copy, including nested calls.
-            for (int i = 0; i < row.length; i++) {
-                if (row[i] instanceof Object[]) row[i] = ((Object[]) row[i]).clone();
-                else if (row[i] instanceof char[]) row[i] = ((char[]) row[i]).clone();
-            }
-            rows.put(codeId, row);
+    Object[] constants(Pool pool, int codeId) {
+        synchronized (this) {
+            Map<Integer, Object[]> rows = constants.get(pool);
+            Object[] row = rows == null ? null : rows.get(codeId);
+            if (row != null) return row;
         }
-        return row;
+        Object[] candidate = pool.consts(codeId).clone();
+        // The pool remains an immutable template; each caller owns its resolved copies.
+        for (int i = 0; i < candidate.length; i++) {
+            if (candidate[i] instanceof Object[]) candidate[i] = ((Object[]) candidate[i]).clone();
+            else if (candidate[i] instanceof char[]) candidate[i] = ((char[]) candidate[i]).clone();
+            else if (candidate[i] instanceof int[]) candidate[i] = ((int[]) candidate[i]).clone();
+        }
+        synchronized (this) {
+            Map<Integer, Object[]> rows = constants.get(pool);
+            if (rows == null) { rows = new HashMap<Integer, Object[]>(); constants.put(pool, rows); }
+            Object[] row = rows.get(codeId);
+            if (row != null) return row;
+            rows.put(codeId, candidate);
+            return candidate;
+        }
     }
 }
