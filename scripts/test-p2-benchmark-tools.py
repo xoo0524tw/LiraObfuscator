@@ -145,6 +145,17 @@ class P2Contracts(unittest.TestCase):
         self.assertFalse(collector.denominator_issues({'expectedCells': 15, 'actualCells': 15}))
         self.assertTrue(collector.denominator_issues({'skipped': 100}))
 
+    def test_expected_reject_outcome_is_never_counted_as_execution(self):
+        counts = dict(fixtures=50, cells=150, executionMatch=111, expectedReject=14, notSelected=25, failedCells=0)
+        report = dict(plannedMatrices=80, completedMatrices=80, passedDualJdkMatrices=80, matrixTotals=counts)
+        self.assertFalse(collector.denominator_issues(report))
+        self.assertEqual(111, counts['executionMatch'])
+        with_missing_outcome = {**counts, 'executionMatch': 110}
+        self.assertTrue(collector.denominator_issues({**report, 'matrixTotals': with_missing_outcome}))
+        self.assertTrue(collector.denominator_issues({**report, 'matrixTotals': {**counts, 'expectedReject': True}}))
+        # Unknown schemas still need a real expected/actual pair; no prefix bypass.
+        self.assertTrue(collector.denominator_issues({'expectedReject': 14}))
+
     def test_existing_run_and_receipts_are_never_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = common.new_run(Path(tmp) / 'run')

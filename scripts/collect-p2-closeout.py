@@ -43,6 +43,14 @@ def denominator_issues(value):
         return ['missing nonempty denominator object']
     def walk(node, prefix='denominators'):
         if not isinstance(node, dict): return
+        outcomes = {'fixtures', 'cells', 'executionMatch', 'expectedReject', 'notSelected', 'failedCells'}
+        classified = set(node) == outcomes
+        if classified:
+            if any(type(v) is not int or v < 0 for v in node.values()):
+                issues.append(prefix + ' contains invalid outcome counters')
+            elif (node['fixtures'] <= 0 or node['cells'] < node['fixtures']
+                  or sum(node[k] for k in outcomes - {'fixtures', 'cells'}) != node['cells']):
+                issues.append(prefix + ' outcome partition is empty or incomplete')
         for key, val in node.items():
             if type(val) is int and val < 0: issues.append(prefix + '.' + key + ' is negative')
             if isinstance(val, dict): walk(val, prefix + '.' + key)
@@ -51,6 +59,9 @@ def denominator_issues(value):
             if expected in node and actual in node:
                 pairs.append((prefix, node[expected], node[actual]))
         for key in node:
+            # This is an observed capability outcome, not a planned denominator.
+            # Only the exact reviewed outcome schema gets this interpretation.
+            if classified and key == 'expectedReject': continue
             if key.startswith('expected') and len(key) > 8:
                 actual = 'actual' + key[8:]
                 if actual not in node: issues.append(prefix + '.' + actual + ' missing')
