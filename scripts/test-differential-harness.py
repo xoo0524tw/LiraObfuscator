@@ -16,6 +16,29 @@ spec.loader.exec_module(d)
 
 
 class HarnessCheck(unittest.TestCase):
+    def test_independent_vm_modes_are_forwarded_and_acknowledged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            artifact = root / "out.jar"
+            artifact.write_bytes(b"candidate")
+            output = "frame-mode ARENA, invoke-mode typed-auto, field-mode typed-required"
+            with patch.object(d, "VM_FRAME_MODE", "arena"), \
+                 patch.object(d, "VM_INVOKE_MODE", "typed-auto"), \
+                 patch.object(d, "VM_FIELD_MODE", "typed-required"), \
+                 patch.object(d, "java_exe", return_value=Path("java")), \
+                 patch.dict(os.environ, {"FACET_CC": "zig"}):
+                for mode in ("vm", "vm-native"):
+                    with patch.object(d, "run", return_value=(0, output, False)) as execute:
+                        self.assertTrue(d.convert(mode, root / "plain.jar", artifact, root,
+                                                  root / "select.txt", 42, root / "convert.log")[0])
+                        command = execute.call_args.args[0]
+                        for flag, value in (("frame", "arena"), ("invoke", "typed-auto"),
+                                            ("field", "typed-required")):
+                            self.assertEqual(command[command.index("--vm-" + flag + "-mode") + 1], value)
+                    with patch.object(d, "run", return_value=(0, output.replace("field-mode typed-required", ""), False)):
+                        self.assertFalse(d.convert(mode, root / "plain.jar", artifact, root,
+                                                   root / "select.txt", 42, root / "convert.log")[0])
+
     def test_real_baseline_completion_and_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

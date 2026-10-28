@@ -47,14 +47,22 @@ def main():
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
 
+    if a.fixture != "error-observation":
+        ap.error("only the versioned error-observation oracle is supported")
     source_report = json.loads((a.run / "report.json").read_text(encoding="utf-8"))
-    fixtures = {f["id"]: f for f in json.loads(
-        (ROOT / "differential" / "fixtures.json").read_text(encoding="utf-8"))["fixtures"]}
+    artifact_hashes = {k.replace("\\", "/"): v for k, v in source_report["artifacts"].items()}
+    manifest = a.run / "inputs" / "fixtures.json"
+    if d.sha256(manifest) != artifact_hashes.get("inputs/fixtures.json"):
+        raise ValueError("frozen fixture manifest hash mismatch")
+    fixtures = {f["id"]: f for f in json.loads(manifest.read_text(encoding="utf-8"))["fixtures"]}
     fx = fixtures[a.fixture]
     result = next(f for f in source_report["fixtures"] if f["id"] == a.fixture)
     oracle = result["oracle"]
-
-    artifact_hashes = {k.replace("\\", "/"): v for k, v in source_report["artifacts"].items()}
+    if result.get("runtimeDependencies") != [] or oracle.get("valid") is not True:
+        raise ValueError("error-observation requires a valid dependency-free source oracle")
+    replay_report = json.loads((a.replay8 / "report.json").read_text(encoding="utf-8"))
+    if replay_report.get("sourceReportSha256") != d.sha256(a.run / "report.json"):
+        raise ValueError("replay belongs to a different source run")
     frozen = a.replay8 / a.fixture / "artifacts"
 
     jars = {}
@@ -66,7 +74,7 @@ def main():
             return 1
         digest = d.sha256(path)
         expected = artifact_hashes.get(a.fixture + "/" + mode + ".jar")
-        if expected and digest != expected:
+        if not expected or digest != expected:
             print("artifact hash drifted from the frozen receipt: " + mode, file=sys.stderr)
             return 1
         jars[mode] = (path, digest)
@@ -77,7 +85,7 @@ def main():
         cwd = out / mode
         cwd.mkdir()
         code, raw, timed_out = d.run_jar(jars[mode][0], fx["main"], fx.get("args", []),
-                                         fx.get("jvmArgs", []), cwd, fx.get("timeoutSeconds", 60),
+                                         list(fx.get("jvmArgs", [])) + source_report.get("extraJvmArgs", []), cwd, fx.get("timeoutSeconds", 60),
                                          out / (mode + ".log"), str(a.java8))
         program, diagnostics = d.jni_diagnostics(raw, fx.get("allowJvmDiagnostics", []))
         d.write_output(out / (mode + ".normalized.txt"), program)
@@ -98,6 +106,7 @@ def main():
     cross_mode_identical = len(set(digests.values())) == 1
 
     oracle_path = (a.run / oracle["normalizedOutput"]["path"]).resolve()
+    oracle_path.relative_to(a.run.resolve())
     oracle_bytes = oracle_path.read_bytes()
     if d.sha256(oracle_path) != oracle["normalizedOutput"]["sha256"]:
         print("frozen JDK 17 oracle hash does not match its receipt", file=sys.stderr)
@@ -124,7 +133,9 @@ def main():
         "fixture": a.fixture,
         "java8": str(a.java8),
         "sourceRun": str(a.run),
+        "sourceReportSha256": d.sha256(a.run / "report.json"),
         "replayRun": str(a.replay8),
+        "replayReportSha256": d.sha256(a.replay8 / "report.json"),
         "frozenJdk17Oracle": {
             "path": oracle["normalizedOutput"]["path"],
             "sha256": oracle["normalizedOutput"]["sha256"],
