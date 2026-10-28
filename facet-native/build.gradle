@@ -167,15 +167,14 @@ tasks.register('compileRuntimeChecksJava8', JavaCompile) {
     options.encoding = 'UTF-8'
 }
 ['ProgramState', 'RuntimeLifecycle', 'FrameArena'].each { checkName ->
-    tasks.register('verify' + checkName + 'Java8', JavaExec) {
+    tasks.register('verify' + checkName + 'Java8', Exec) {
         dependsOn 'compileRuntimeChecksJava8'
-        classpath = files(runtimeCheckOut, loaderOut)
-        mainClass = 'net.allenpixel.vmrt.' + checkName + 'Check'
-        jvmArgs '-Xverify:all'
         doFirst {
             if (!project.hasProperty('p2Java8'))
                 throw new GradleException('P2 runtime verification requires -Pp2Java8=<Java 8 executable>')
-            executable = rootProject.file(project.property('p2Java8')).absolutePath
+            commandLine rootProject.file(project.property('p2Java8')).absolutePath, '-Xverify:all',
+                    '-cp', files(runtimeCheckOut, loaderOut).asPath,
+                    'net.allenpixel.vmrt.' + checkName + 'Check'
         }
     }
     tasks.named('check') { dependsOn 'verify' + checkName + 'Java8' }
