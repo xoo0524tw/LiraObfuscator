@@ -127,6 +127,13 @@ tasks.register('verifyBridgePlan', JavaExec) {
     mainClass = 'net.allenpixel.vmtool.BridgePlanCheck'
 }
 tasks.named('check') { dependsOn 'verifyBridgePlan' }
+
+tasks.register('verifyVmBytecode', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.vmtool.BytecodeCheck'
+}
+tasks.named('check') { dependsOn 'verifyVmBytecode' }
 tasks.register('verifyTypedAdapter', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
