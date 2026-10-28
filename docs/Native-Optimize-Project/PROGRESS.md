@@ -161,3 +161,21 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 更正 T5 分母：四矩陣各為 **111 execution match、14 expected reject、16 not selected = 141 格**。逐模式 vm 41／6／0、native 36／2／9、vm-native 34／6／7。前節的 14 skip 與 T5 文件的 0 skip／舊逐模式數字均錯；47 fixture 合約 match 的原始結果仍成立。
 - 更正 T5 文件來源 commit：實際為 `e8ae29fa5b7ef3d8950421cfc448fa2658b14a1b`，文件 §1 的 64 位來源值錯誤。工具 SHA-256 正確，provenance 乾淨；10,750 個封存檔案重新計算皆相符。
 - 驗收結果與分母／hash 稽核保存在 `.evidence/native-optimize/p2-t1-t5-review-20261025-*`。本次沒有重跑完整四矩陣、產品、效能或防護；沒有提交、推送或改預設值。
+
+## 2026-10-27 進度追加：T5–T10 開發中斷與交接
+
+本節只記錄中斷狀態；前述 T5 交付與 2026-10-25 驗收段落全部保留。**本輪沒有執行任何編譯、建置、測試、差分 run、benchmark 或 replay。**
+
+- 依使用者指示一次開發 P2 T5–T10（先不跑測試，之後再測試收斂）。開發中途因代理額度用盡而停止，使用者要求立即暫停並撰寫交接。
+- 還原點：分支 `codex/native-optimize-project-p2-t5-t10` 的 `e1ab195`（只含 2026-10-25 驗收文件與本檔追加）；固定分支 `restore/p2-before-t5-t10-20261027` 指向同一 commit。所有開發變更仍未提交、未 stage。
+- 已寫入工作樹但未驗證：T5 receiver 決策改為 declaring-aware `plan.receiverType`；T6 typed field（`Isa.TYPED_FIELD=160`、`COUNT=161`、`FEATURE_TYPED_FIELD=1<<2`、`[TYPED_FIELD, originalPc]`、`--vm-field-mode` 全鏈路）；T7 發佈前 checksum 與每 64 次 entry 核對、鎖外建構／短鎖發佈；`differential-check.py` 獨立模式轉發與 `generatorMain`；49 fixtures（新增 `typed-protected-receiver`、`typed-fields`）；`check-p2-evidence.py`、`qualify-p2.py`、benchmark 八組與 T10 收尾工具。
+- 未完成：`verifyRuntimeLifecycle` gradle 接線、編譯、`:facet-native:check`、P2 雙 JDK 矩陣、benchmark、T10 收尾、獨立靜態審查。`f82a375e` 只代表舊 T5 工具，不得沿用於新程式。
+- 完整清單、凍結介面、風險與續作順序見 [T5–T10 交接](P2-T5-T10-HANDOFF-2026-10-27.md)。狀態仍為 P2 in progress；沒有新的 function-verified、performance 或 promotion 宣稱。
+
+## 2026-10-29 進度追加：恢復 P2，獨立部分版本交付
+
+使用者授權繼續完成 P2，先寫完邏輯、最後集中驗證，並以可投入生產的部分最佳化版本為目標，不等待整體 P3～P10。範圍與驗收規則見 [P2 部分版本交付](P2-PARTIAL-DELIVERY-2026-10-29.md)。
+
+- 沿用 `codex/native-optimize-project-p2-t5-t10`；原始 48 個 WIP 檔案已備份至 `.evidence/native-optimize/p2-resume-20261029-161703/`，副本逐檔 SHA-256 相符。原始 `e1ab195` 還原點保留。
+- 補生命週期與模式選項的 Gradle 閘門接線；分組提交實作 checkpoint。此事件建立時尚未編譯或執行任何測試，所有新邏輯仍是 implemented-unverified。
+- 生產候選以 Windows x64、JDK 8／17、既有 Tenacity 凍結輸入為界。現階段不改預設、不沿用舊工具資格、不宣稱 P2 完成或 promotion-ready。
