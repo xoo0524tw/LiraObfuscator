@@ -215,3 +215,11 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - `p2-vm-full-c942f755-attempt1/report.json` 最終 **passed**：80 planned／80 completed／80 passedDualJdkMatrices，50 fixture × 八組 × 十 seed；matrixTotals 為 3,520 execution match、480 expected reject、0 not-selected／failed，102,354 個 artifact hash。八十筆原始 JDK 8 replay 的固定文字差異及各版本 oracle 都保留。
 - 結合前節完整 check／生命週期、產品必要場景、有限 Java VM retention 與整組回滾，可將工具 `c942f755` 標為**限定 Java VM 範圍 function-verified**。這不改寫 qualifier 的 matrix-only／其他閘門獨立契約，也不授予 Native／vm-native、任意新輸入或全域 release 資格。
 - 第一個正式 invokeField session 已啟動，第二個按相同固定預算依序執行。此刻效能仍 pending，第二台機器與全域 promotion 仍未完成；後續以實際結果追加，不修改本事件。
+
+### 2026-10-29 正式效能結果：c942f755 未達 20% 啟用門檻
+
+- 兩個不重疊 session 都完成固定預算：共 800 independent fork、200 verification、2,000 fresh-JVM startup、2,200 allocation；沒有執行失敗。原始資料在 `p2-invoke-field-formal-c942f755-session1/`、`session2/`；重算報告為 `p2-invoke-field-summary-c942f755/summary.json`。
+- combined 對 P1 的配對耗時比：session1 JDK 8 `0.83984 [0.81039, 0.86902]`、JDK 17 `0.93001 [0.88706, 0.98052]`；session2 JDK 8 `0.85707 [0.82711, 0.89201]`、JDK 17 `0.91210 [0.88704, 0.93717]`。四組 CI 支持改善，但**四組均未達點估計 ratio ≤ 0.8 的固定門檻**。完整版本比較不是單一 arena 機制歸因。
+- `p2-invoke-field-release-review-c942f755/report.json` 正式標為 **failed**。既有 raw summary 的 pending 狀態、未通過門檻與 Native retention 失敗都保留，沒有事後降低要求。P2 fresh legacy 的時間亦比 P1 退步約 10～16%，不能推薦為效能升級組態。
+- `c942f755` 與限定 Java VM function-verified tag 保留為可回復的功能基線；尚無 release-good／效能啟用資格。部分版本封包僅 staging，缺少最終 MANIFEST 時核對工具會拒絕其為完成交付。
+- 下一個有限實作候選：Context 的 program／constants 熱讀目前每次 VM entry 各取得一次 monitor；評估不可變 cache snapshot 的 volatile 發佈，保持 caller／Pool identity、建構在鎖外、canonical publication、完整 integrity 與卸載契約。是否能達標須用新工具、新 run 重驗，不預先宣稱收益。
