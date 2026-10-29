@@ -223,3 +223,14 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - `p2-invoke-field-release-review-c942f755/report.json` 正式標為 **failed**。既有 raw summary 的 pending 狀態、未通過門檻與 Native retention 失敗都保留，沒有事後降低要求。P2 fresh legacy 的時間亦比 P1 退步約 10～16%，不能推薦為效能升級組態。
 - `c942f755` 與限定 Java VM function-verified tag 保留為可回復的功能基線；尚無 release-good／效能啟用資格。部分版本封包僅 staging，缺少最終 MANIFEST 時核對工具會拒絕其為完成交付。
 - 下一個有限實作候選：Context 的 program／constants 熱讀目前每次 VM entry 各取得一次 monitor；評估不可變 cache snapshot 的 volatile 發佈，保持 caller／Pool identity、建構在鎖外、canonical publication、完整 integrity 與卸載契約。是否能達標須用新工具、新 run 重驗，不預先宣稱收益。
+
+### 2026-10-29 熱讀快取候選：功能重驗後段，正式效能待執行
+
+- 保留原分支與 `c942f755` 失敗門檻事件後，另開 `codex/native-optimize-project-p2-hot-cache`。`de01195` 只改 Context 快取與對應生命週期測試：Pool identity 索引以不可變快照／volatile 發佈，各 Pool 的 codeId row 使用 ConcurrentMap／putIfAbsent，命中讀取避開 Context monitor；Pool accessor、metadata 驗證與 constants 複製仍在發布鎖外。沒有移除 integrity、caller／Pool／site／ABI 檢查。
+- 新增持有 Context monitor 時的跨執行緒熱讀、equals/hashCode 相同 Pool 的身分隔離、同 Pool／異 Pool 的併發新增；雙 JDK ProgramState 265、生命週期及 12／12 卸載觀察通過。`5b5ae6a` 另修收尾工具誤把 `expectedReject` 觀察值視為 expected／actual 計畫分母；限定完整 outcome schema 並驗證格數分割，19 項工具合約通過。原 false-pending 審查保留，這項修正不會讓未達 20% 的舊候選通過。
+- 新工具 **`d48b80e0bce65a6657c3b017283d48837059d9d5574f00ec52af2f3c3b1ca2ff`**，乾淨 build source `de011952bcf3cf25159a3bebec5150ce40c0eb8d`，凍結於 `p2-hot-cache-tool-d48b80e0/`。`p2-hot-cache-source-de01195/source.json` 在後續驗收工具修改前凍結；benchmark orchestration source 另為 `5b5ae6a`，不可混稱工具 build HEAD。
+- 新工具完整 check **BUILD SUCCESSFUL，35 tasks executed，46m51s**，含擴充雙 JDK runtime 合約、C 66,594、StubEmitter 1,361、Bytecode 131,329。full-check receipt 位於 `p2-resume-20261029-161703/hot-cache-full-check-result.json`。fresh／arena 六 fixture 三後端子集另有 JDK 8 replay，皆通過，仍只屬有限 Native 互通證據。
+- 新工具 17 工作負載 × 5 seed × 10 變體 × 2 JDK，精確結果 **1,700／1,700 passed**，同時與 plain 逐格核對。Java VM retention 事前固定為 plain／vm × 雙 JDK 四程序、1,600 萬 iterations；全部完成且正成長在原界線內，見 `p2-retention-vm-d48b80e0/`。此輪沒有重跑或提升 Native runtime retention。
+- 原產品政策完整保留：除六個 Java VM 選取外，`SecureNames.keyPartA/keyPartB` 兩個純計算方法仍要求 `legacy-native`。新產品組合 **8／8 converted（6 java-vm、2 legacy-native），0 reject／incomplete**，runtime 保留 Java、`nativeizeRuntime=false`；JDK 8 必要場景與整包切回 P1 均通過，見 `p2-product-composition-review-d48b80e0/`。這是固定產品兩個既有 Native 方法的相容性驗收，不能擴張為通用 Native／runtime Native 化資格。
+- 組合回滾第一輪在 JVM 啟動前因隔離副本缺少 observer 所需 `facet-vm/capability.json` 失敗；原紀錄保留於 `p2-rollback-composition-d48b80e0/`。attempt2 複製各階段真正 VM／Native capability 收據後，candidate／P1 兩階段皆通過；未修改原產品工作區或實際部署。Java VM-only 組合亦有獨立成功場景與回滾。
+- 本事件時，新工具 full Java VM 的 JDK 17 階段 **80／80 矩陣通過**，JDK 8 正在重播；完整 function-verified 與正式效能仍待最終報告。新 profile 已在量測前固定，與舊候選相同 workload／20% 門檻／兩 session 預算；等待所有功能工作結束後才量測，不由移除 monitor 直接宣稱加速。
