@@ -90,6 +90,7 @@ public final class ProgramStateCheck {
     public static void main(String[] args) throws Throwable {
         legacyMetadataAndIsolation();
         typedInvokeAndField();
+        directDispatchBoundsAndIdentity();
         narrowInvokeResults();
         typedFieldShapes();
         metadataRejections();
@@ -111,6 +112,38 @@ public final class ProgramStateCheck {
         }
         for (String descriptor : new String[]{"()J", "()F", "()D", "()Ljava/lang/Object;", "()[I", "()V"})
             typedReject(Isa.TYPED_INVOKE, p -> ((Object[]) p.consts[0])[3] = descriptor);
+    }
+
+    private static void directDispatchBoundsAndIdentity() throws Throwable {
+        String name = adapterName(ProgramStateCheck.class);
+        for (int op : new int[]{Isa.TYPED_INVOKE, Isa.TYPED_FIELD}) {
+            FakePool pool = typedPool(op, name);
+            // Site identity is opaque. A high ID must not drive allocation size.
+            pool.sites[1] = Integer.MAX_VALUE;
+            pool.code[1] = Integer.MAX_VALUE;
+            pool.seal();
+            ProgramState state = create(pool);
+            check(state.dispatchIndex(0, op, Integer.MAX_VALUE) == 0, "large opaque site identity");
+            expect(IllegalStateException.class, () -> state.dispatchIndex(-1, op, Integer.MAX_VALUE));
+            expect(IllegalStateException.class, () -> state.dispatchIndex(Integer.MAX_VALUE, op, Integer.MAX_VALUE));
+            expect(IllegalStateException.class, () -> state.dispatchIndex(1, op, Integer.MAX_VALUE));
+            expect(IllegalStateException.class, () -> state.dispatchIndex(0, Isa.NOP, Integer.MAX_VALUE));
+            expect(IllegalStateException.class, () -> state.dispatchIndex(0,
+                    op == Isa.TYPED_INVOKE ? Isa.TYPED_FIELD : Isa.TYPED_INVOKE, Integer.MAX_VALUE));
+            expect(IllegalStateException.class, () -> state.dispatchIndex(0, op, 3));
+            Field field = ProgramState.class.getDeclaredField("typedSiteAtPc");
+            field.setAccessible(true);
+            int[] slots = (int[]) field.get(state);
+            int saved = slots[0];
+            for (int invalid : new int[]{-1, 0, state.siteCount() + 1, Integer.MAX_VALUE}) {
+                slots[0] = invalid;
+                expect(IllegalStateException.class, () -> state.dispatchIndex(0, op, Integer.MAX_VALUE));
+            }
+            slots[0] = saved;
+            check(state.dispatchIndex(0, op, Integer.MAX_VALUE) == 0, "restored dispatch identity");
+        }
+        ProgramState legacy = create(new FakePool());
+        expect(IllegalStateException.class, () -> legacy.dispatchIndex(0, Isa.TYPED_INVOKE, 3));
     }
 
     private static void legacyMetadataAndIsolation() throws Throwable {
