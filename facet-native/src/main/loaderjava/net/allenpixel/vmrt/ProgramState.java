@@ -24,6 +24,7 @@ public final class ProgramState {
     private final int checksum;
     private final int[] code;
     private final SiteSpec[] sites;
+    private final int[] typedSiteAtPc;
     private final AtomicLong entries = new AtomicLong();
     private final AtomicReferenceArray<AdapterEntry> adapters;
     private volatile Object[] resolvedConstants;
@@ -40,6 +41,16 @@ public final class ProgramState {
         this.checksum = checksum;
         this.code = code;
         this.sites = sites;
+        boolean typed = false;
+        for (SiteSpec site : sites) typed |= isTyped(site.vmOpcode);
+        // The verified code length bounds memory independently of opaque site IDs.
+        // Zero is a non-typed PC; ordinals use index+1. Never rewrite code operands
+        // or weaken the checksum/dispatch-identity contracts to obtain a fast lookup.
+        this.typedSiteAtPc = typed ? new int[code.length] : null;
+        if (typed) for (int i = 0; i < sites.length; i++) {
+            SiteSpec site = sites[i];
+            if (isTyped(site.vmOpcode)) typedSiteAtPc[site.opVpc] = i + 1;
+        }
         this.adapters = new AtomicReferenceArray<AdapterEntry>(sites.length);
     }
 
@@ -329,9 +340,14 @@ public final class ProgramState {
 
     /** Called outside the user exception handler: corruption is not a target Throwable. */
     int dispatchIndex(int pc, int op, int siteId) {
-        int index = siteIndexOf(siteId);
+        if (typedSiteAtPc == null || !isTyped(op) || pc < 0 || pc >= typedSiteAtPc.length)
+            throw invalid("typed dispatch identity disagrees with site row");
+        int ordinal = typedSiteAtPc[pc];
+        if (ordinal <= 0 || ordinal > sites.length)
+            throw invalid("typed dispatch identity disagrees with site row");
+        int index = ordinal - 1;
         SiteSpec spec = sites[index];
-        if (!isTyped(op) || spec.vmOpcode != op || spec.opVpc != pc)
+        if (spec.siteId != siteId || spec.vmOpcode != op || spec.opVpc != pc)
             throw invalid("typed dispatch identity disagrees with site row");
         return index;
     }
