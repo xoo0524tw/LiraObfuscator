@@ -40,3 +40,11 @@ Native runtime retention 在 JDK 8／17 各 900 秒內未完成，兩筆失敗�
 正式 JMH 吞吐量測開始前，固定 `invoke-field-release` 效能 profile：僅對 `invokeField` 呼叫與欄位混合熱路徑評估加速；plain、凍結 P1 與 P2 八組皆保留，5 seed × 4 fork × 2 JDK × 10 變體 = **每 session 400 個獨立 fork**。每個 fork 5 × 1 秒暖身、5 × 1 秒量測；每格另有精確結果、10 次 fresh JVM 啟動、1 次暖機配置及 10 次強制 GC 診斷。兩個不重疊 session 分開判讀，每個 JDK／session 的 combined 對 P1 配對時間比例必須 ≤ 0.8，且 95% CI 上界 < 1；輸入、選取、policy、Native 覆蓋必須相同。
 
 全 17 工作負載仍是 runner 預設；部分 profile 必須明示，summary 再檢查範圍。未測工作負載只有既有功能證據，沒有耗時改善宣稱。單 seed 配置診斷只支持機制調查，不代替正式量測；殘餘配置、fresh 模式退步與 JDK 8 GC profiler 限制都必須揭露。工具凍結身分不因 benchmark／文件修改而替換，產品工具來源與驗收工具來源另記。
+
+## 2026-10-29 原政策組合與熱讀候選補充
+
+「Java VM 部分版本」限定的是本次新增最佳化與完整十 seed 資格的範圍。原產品另有 `SecureNames.keyPartA/keyPartB` 兩個既有 Legacy Native 方法，組合交付必須保留其 native 最低保護要求；六個 VM 加兩個 Native 的 policy 與 P1 相同。此產品模式名為 `facet-vm-native`，但本輪明確 **不啟用 `--vm-nativeize-runtime`**，VM runtime 仍在 Java。不得把這兩種組合混稱為同一個 Native runtime 資格。
+
+舊候選 `c942f755` 的兩輪正式量測均未達 20% 啟用門檻，原始結果與 failed review 保留。新候選 `d48b80e0` 於獨立 hot-cache 分支改良 Context 熱讀，已有完整 check、1,700 精確結果、有限 Java VM retention、原政策產品組合與實際整包回滾證據；此補充建立時十 seed 的 JDK 8 重播與正式效能仍待完成。
+
+新候選沿用原門檻、工作負載與預算，使用新的凍結工具與獨立 run；不事後放寬舊 profile、不覆寫失敗事件，也不在資料尚未完成前交付 release-good 或更改全域預設。固定產品兩個 Native 方法的場景成功，亦不代表任意 Native 方法、runtime Native 化或整體 P10 通過。
