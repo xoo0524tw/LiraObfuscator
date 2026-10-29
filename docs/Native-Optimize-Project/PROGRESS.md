@@ -246,3 +246,10 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 新候選兩輪各 400 fork、100 verification、1,000 startup、1,100 allocation 均完成，無程序失敗。combined 對 P1：session1 JDK 8 `0.82322 [0.79880, 0.85197]`、JDK 17 `0.85124 [0.83635, 0.86593]`；session2 JDK 8 `0.80300 [0.79779, 0.80806]`、JDK 17 `0.84012 [0.82863, 0.85161]`。
 - 四組 CI 都支持改善，但點估計仍全部高於事前固定的 `0.8`。`p2-invoke-field-release-review-d48b80e0/report.json` 為 **failed**，後續收尾工具因此沒有建立 ready 結果；原資料不改寫，不因接近門檻而四捨五入通過。
 - `d48b80e0` 功能資格與回滾材料保留。下一個有限候選只處理重複 constants 查表：讓已綁定 caller／Pool／codeId 的 ProgramState 延遲保存同一份 canonical resolved constants，維持原解析時點、成功才快取、失敗可重試及全部 integrity／Frame 檢查。先做固定的小型方向診斷，正式資格與兩 session 門檻仍用新工具完整重驗。
+
+### 2026-10-29 constants 與 typed dispatch 查表候選
+
+- `d95ffd3` 讓 ProgramState 在原解析時點延遲保存 canonical constants；併發首用、lazy row alias、解析失敗後重試及 caller／Pool／codeId 隔離測試已加入，雙 JDK 聚焦合約通過。原型工具 `5428d0c1` 的短版方向診斷完成 40 fork，JDK 8／17 配對耗時比為 `0.81273`／`0.83109`；這是低於正式預算的探索結果，沒有正式效能或交付資格。
+- `0604c09` 再將 typed dispatch 的 site ID 二分查表改為已驗證 PC 的直接索引；記憶體大小由 code 長度限制，不依 opaque site ID 配置。保留 opcode／PC／site ID 身分核對、code operands、checksum 與每 64 次 entry 的 integrity 檢查。新增最大 site ID、無效 PC、錯誤身分及索引損壞負例。
+- 此改動雙 JDK 各 **290 項 ProgramState**、生命週期與 **12／12 weak roots** 通過；聚焦建置 11 tasks 全執行。新工具凍結為 **`4f6b185268fb4da7cdbaaa4915ef553bb54039ac7a1fbe04dfe6498a341c7ff4`**，乾淨 build source `0604c0954ae69b88d86ccb896ca7eb73d1e64803`，來源快照為 `p2-pc-index-source-0604c09/source.json`。
+- 此事件建立時，50 個比較變體已建立，短版方向診斷執行中；完整 check、十 seed 雙 JDK 資格、產品組合、retention、回滾與兩輪正式效能均須以新工具重驗。前兩版 failed review 與原有 function-verified tag 保留，未改門檻或預設，未建立 release-good。
