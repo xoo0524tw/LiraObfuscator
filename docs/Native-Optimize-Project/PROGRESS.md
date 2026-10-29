@@ -253,3 +253,16 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - `0604c09` 再將 typed dispatch 的 site ID 二分查表改為已驗證 PC 的直接索引；記憶體大小由 code 長度限制，不依 opaque site ID 配置。保留 opcode／PC／site ID 身分核對、code operands、checksum 與每 64 次 entry 的 integrity 檢查。新增最大 site ID、無效 PC、錯誤身分及索引損壞負例。
 - 此改動雙 JDK 各 **290 項 ProgramState**、生命週期與 **12／12 weak roots** 通過；聚焦建置 11 tasks 全執行。新工具凍結為 **`4f6b185268fb4da7cdbaaa4915ef553bb54039ac7a1fbe04dfe6498a341c7ff4`**，乾淨 build source `0604c0954ae69b88d86ccb896ca7eb73d1e64803`，來源快照為 `p2-pc-index-source-0604c09/source.json`。
 - 此事件建立時，50 個比較變體已建立，短版方向診斷執行中；完整 check、十 seed 雙 JDK 資格、產品組合、retention、回滾與兩輪正式效能均須以新工具重驗。前兩版 failed review 與原有 function-verified tag 保留，未改門檻或預設，未建立 release-good。
+
+### 2026-10-29 recent-program 候選：完整 check 通過，雙 JDK 重播中
+
+- `4f6b1852` 短版 40 fork 結束，JDK 8／17 配對耗時比為 `0.72789`／`0.82145`，僅作方向診斷。`472d106` 再加入 caller Context 自有的單列 recent-program hint；只保存已發布的 canonical ProgramState，命中時核對實際 Pool identity 與 codeId，其他情形仍走原 index／ConcurrentMap。沒有新增 ThreadLocal／全域 loader map，也沒有省略 Frame、site、ABI 或每 64 次 entry 的 integrity 檢查。
+- 新增等值不同 Pool、同 Pool 不同 codeId、最大 codeId、重複命中、失敗後重試、失敗不得污染既有 row、熱讀不等 Context monitor 與 integrity 週期測試。既有併發新增與 child-loader 卸載測試繼續執行；雙 JDK 聚焦 ProgramState 各 290 項及生命週期通過。
+- 新工具 **`3651da20b5105cf253d8a3a60c996537787a4fe43f8aba49b073cd7a30418d09`**，乾淨 build source **`472d1065982e72ade4122825926a27f16a72eaac`**，凍結於 `p2-recent-program-tool-3651da20/`；來源快照 `p2-recent-program-source-472d106/source.json` 的 SHA-256 為 `010835789d43e0f140c4f5710d5784f401fea0253095e9a723381c30535afc3b`。後續文件 commit 不替換此工具 build 身分。
+- 短版方向診斷完成 40 fork，JDK 8／17 耗時比分別 `0.71596`／`0.73561`。這些結果低於正式預算、沒有正式 CI 或啟用資格；據此啟動完整新工具驗收，沒有降低既定門檻。
+- 完整 `:facet-native:check` **BUILD SUCCESSFUL，52m15s、33 tasks 全執行**。另有先前 11-task 聚焦建置／JAR 凍結；完整 check 明確排除已完成的 `jar`／`writeBuildProvenance` 兩項，開始與結束均核對 build/libs 及 differential 凍結副本仍為 `3651da20`，沒有重建後沿用舊 SHA。收據為 `p2-resume-20261029-161703/recent-program-full-check-result.json`。
+- 該 check 另確認 Native reference／frame 66,594、StubEmitter 1,361、Bytecode immediate 131,329、雙 JDK ProgramState 各 290；長命兩個 thread pool／六個 child loader 的 weak roots 兩 JDK 各 12／12。fresh／arena 各六 fixture 三後端子集完成；其 JDK 8 重播仍另列，不能當作通用 Native 資格。
+- 新工具精確結果 **1,700／1,700 passed**；四程序 Java VM 有限 retention 共 **1,600 萬 iterations** 完成並符合原成長界線。原產品 **8／8 converted（6 Java VM、2 Legacy Native），0 rejected／incomplete**，runtime 保持 Java；VM 與組合版必要場景、兩組 candidate → P1 整包回滾及產品審查均通過，報告均以 `3651da20` 分開保存。
+- JFR 短探針 attempt1 的 combined 沒有 payload stack 樣本，但同執行緒計數器仍約 32 B/op；原報告保留。attempt2 對九個模式採相同 3×1s 暖身／5×1s 非 fork 診斷，只為延長配置取樣，不當正式耗時證據；取得 fresh Frame 943、arena legacy boxing 1,672、combined Lookup 471 筆相關樣本。沒有以零樣本宣稱零配置，正式審查使用 `p2-allocation-jfr-3651da20-attempt2/report.json`。
+- **此事件時**，主要 JDK 的 80／80 矩陣均完成，JDK 8 正在串行重播與固定版本 oracle 核對；最終雙 JDK 資格、兩輪正式效能、封包與新 tag 都仍 pending。正式 profile 在量測前凍結於 `p2-resume-20261029-161703/formal-3651da20-setup/profile.json`，等待所有功能工作結束；門檻仍是四組 combined／P1 ratio ≤ 0.8 且 95% CI 上界 < 1，各 session 400 fork。
+- 原型與失敗工具、舊 function-verified tag、原 Native runtime retention 逾時都保留。來源修正可按相依順序回復 `472d106` → `0604c09` → `d95ffd3`，之後仍須新建置／新驗證；產品回復使用已演練的 P1 整包，不能只換單一 runtime class。本輪沒有 push、merge、部署或全域 promotion。
