@@ -234,3 +234,9 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 原產品政策完整保留：除六個 Java VM 選取外，`SecureNames.keyPartA/keyPartB` 兩個純計算方法仍要求 `legacy-native`。新產品組合 **8／8 converted（6 java-vm、2 legacy-native），0 reject／incomplete**，runtime 保留 Java、`nativeizeRuntime=false`；JDK 8 必要場景與整包切回 P1 均通過，見 `p2-product-composition-review-d48b80e0/`。這是固定產品兩個既有 Native 方法的相容性驗收，不能擴張為通用 Native／runtime Native 化資格。
 - 組合回滾第一輪在 JVM 啟動前因隔離副本缺少 observer 所需 `facet-vm/capability.json` 失敗；原紀錄保留於 `p2-rollback-composition-d48b80e0/`。attempt2 複製各階段真正 VM／Native capability 收據後，candidate／P1 兩階段皆通過；未修改原產品工作區或實際部署。Java VM-only 組合亦有獨立成功場景與回滾。
 - 本事件時，新工具 full Java VM 的 JDK 17 階段 **80／80 矩陣通過**，JDK 8 正在重播；完整 function-verified 與正式效能仍待最終報告。新 profile 已在量測前固定，與舊候選相同 workload／20% 門檻／兩 session 預算；等待所有功能工作結束後才量測，不由移除 monitor 直接宣稱加速。
+
+### 2026-10-29 d48b80e0 Java VM 功能資格完成
+
+- `p2-vm-full-d48b80e0-attempt1/report.json` 最終 **passed**：80 planned／80 completed／80 passedDualJdkMatrices；3,520 execution match、480 expected reject、0 not-selected／failed。全部 JDK 8 原始 replay、固定文字差異及版本 oracle 保留。
+- `hot-cache-functions-ready.json` 核對新工具的完整 check、全矩陣、1,700 精確結果、四程序 retention、VM 產品場景／回滾、配置堆疊、50 變體及工具 provenance 的來源檔 hash 後通過；額外原政策 Native key 組合與有限 Native 三後端雙 JDK 互通證據另列於 `hot-cache-functional-supplement.json`。
+- 可將 `d48b80e0` 標為**限定 Java VM 範圍 function-verified**。正式效能仍待兩個新 session；runtime Native 化、通用 Native 資格、其他工作負載耗時、第二台機器、防護提升與全域 promotion 維持未完成。舊候選未達標事件不變。
