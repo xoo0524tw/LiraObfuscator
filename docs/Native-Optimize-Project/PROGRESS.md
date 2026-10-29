@@ -240,3 +240,9 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - `p2-vm-full-d48b80e0-attempt1/report.json` 最終 **passed**：80 planned／80 completed／80 passedDualJdkMatrices；3,520 execution match、480 expected reject、0 not-selected／failed。全部 JDK 8 原始 replay、固定文字差異及版本 oracle 保留。
 - `hot-cache-functions-ready.json` 核對新工具的完整 check、全矩陣、1,700 精確結果、四程序 retention、VM 產品場景／回滾、配置堆疊、50 變體及工具 provenance 的來源檔 hash 後通過；額外原政策 Native key 組合與有限 Native 三後端雙 JDK 互通證據另列於 `hot-cache-functional-supplement.json`。
 - 可將 `d48b80e0` 標為**限定 Java VM 範圍 function-verified**。正式效能仍待兩個新 session；runtime Native 化、通用 Native 資格、其他工作負載耗時、第二台機器、防護提升與全域 promotion 維持未完成。舊候選未達標事件不變。
+
+### 2026-10-29 d48b80e0 正式效能結果：仍未達啟用門檻
+
+- 新候選兩輪各 400 fork、100 verification、1,000 startup、1,100 allocation 均完成，無程序失敗。combined 對 P1：session1 JDK 8 `0.82322 [0.79880, 0.85197]`、JDK 17 `0.85124 [0.83635, 0.86593]`；session2 JDK 8 `0.80300 [0.79779, 0.80806]`、JDK 17 `0.84012 [0.82863, 0.85161]`。
+- 四組 CI 都支持改善，但點估計仍全部高於事前固定的 `0.8`。`p2-invoke-field-release-review-d48b80e0/report.json` 為 **failed**，後續收尾工具因此沒有建立 ready 結果；原資料不改寫，不因接近門檻而四捨五入通過。
+- `d48b80e0` 功能資格與回滾材料保留。下一個有限候選只處理重複 constants 查表：讓已綁定 caller／Pool／codeId 的 ProgramState 延遲保存同一份 canonical resolved constants，維持原解析時點、成功才快取、失敗可重試及全部 integrity／Frame 檢查。先做固定的小型方向診斷，正式資格與兩 session 門檻仍用新工具完整重驗。
