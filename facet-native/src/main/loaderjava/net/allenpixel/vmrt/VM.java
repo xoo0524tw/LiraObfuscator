@@ -72,7 +72,7 @@ public final class VM {
         ProgramState program = ctx.program(p, codeId);
         program.checkFrame(f);
         int[] code = program.enter();
-        Object[] cp = ctx.constants(p, codeId);
+        Object[] cp = program.constants();
         int[] pcs = p.pcMap(codeId);
         boolean debug = Boolean.getBoolean("fvm.debug");
         long[] w = f.w;
