@@ -266,3 +266,12 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - JFR 短探針 attempt1 的 combined 沒有 payload stack 樣本，但同執行緒計數器仍約 32 B/op；原報告保留。attempt2 對九個模式採相同 3×1s 暖身／5×1s 非 fork 診斷，只為延長配置取樣，不當正式耗時證據；取得 fresh Frame 943、arena legacy boxing 1,672、combined Lookup 471 筆相關樣本。沒有以零樣本宣稱零配置，正式審查使用 `p2-allocation-jfr-3651da20-attempt2/report.json`。
 - **此事件時**，主要 JDK 的 80／80 矩陣均完成，JDK 8 正在串行重播與固定版本 oracle 核對；最終雙 JDK 資格、兩輪正式效能、封包與新 tag 都仍 pending。正式 profile 在量測前凍結於 `p2-resume-20261029-161703/formal-3651da20-setup/profile.json`，等待所有功能工作結束；門檻仍是四組 combined／P1 ratio ≤ 0.8 且 95% CI 上界 < 1，各 session 400 fork。
 - 原型與失敗工具、舊 function-verified tag、原 Native runtime retention 逾時都保留。來源修正可按相依順序回復 `472d106` → `0604c09` → `d95ffd3`，之後仍須新建置／新驗證；產品回復使用已演練的 P1 整包，不能只換單一 runtime class。本輪沒有 push、merge、部署或全域 promotion。
+
+### 2026-10-29 3651da20 功能資格完成，正式第二輪中斷後完整重跑
+
+- `p2-vm-full-3651da20-attempt1/report.json` 最終 **passed**：80 planned／completed／passedDualJdkMatrices，3,520 execution match、480 expected reject、0 not-selected／failed；102,435 個 artifact hash。80 份原始 JDK 8 replay 及固定版本 oracle 都保留，未改標原始非零退出碼。
+- 完整 check、1,700 精確格、四程序有限 retention、原六 VM 加兩 Legacy Native 產品組合及回滾、配置堆疊、fresh／arena 有限 Native 子集的 JDK 8 重播全部完成。`recent-program-functions-ready.json` 與 `recent-program-functional-supplement.json` 為 passed，52 個 provenance production source 路徑 hash 相符。可認定新工具在**限定 Java VM 範圍 function-verified**；效能／封包／全域 promotion 另列。
+- 正式 session1 完成全部固定預算：400 fork、100 verification、1,000 startup、1,100 allocation，狀態 `measured-not-qualified`，原始資料保留，尚未單獨授予效能通過。
+- session2 首次執行在第 297 個 fork 的暖身中斷。後續查到 296 份完整 fork command 收據（exit 0），該 fork 的 JMH JSON 為空，日誌停在 warmup 4；觀察時已無對應自有 Python／JMH 程序，**中斷原因未知**。`session2/INTERRUPTION-RECEIPT.json` 保存當時觀察與 hash，原資料不改寫，也不計為完整 session。
+- 以新 `p2-invoke-field-formal-3651da20-session2-attempt2/` **完整重跑第二輪**，保留第一輪；沒有拼接前 296 份、變更 seed／runner／工具或降低門檻。事前替代契約位於 `formal-3651da20-session2-attempt2-setup/replacement-contract.json`；重新記錄環境並核對原 profile、runner／common／reader、工具／variants 與 production source hash。此事件時新第二輪正在執行，正式效能、封包與新 tag 仍 pending。
+- 原等待中的後處理程序亦已消失，另在其目錄追加 interruption 收據；新的 `post-3651da20-attempt3/` 只等待「完整第一輪＋完整替代第二輪」，再重算 summary／review／closeout。原中斷紀錄會隨交付索引保存；未推送、合併或部署。
