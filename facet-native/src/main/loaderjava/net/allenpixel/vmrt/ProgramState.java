@@ -26,6 +26,7 @@ public final class ProgramState {
     private final SiteSpec[] sites;
     private final AtomicLong entries = new AtomicLong();
     private final AtomicReferenceArray<AdapterEntry> adapters;
+    private volatile Object[] resolvedConstants;
 
     private ProgramState(Context caller, Pool pool, int codeId, int abi, int wCount, int rCount,
                          int opcodeKey, int checksum, int[] code, SiteSpec[] sites) {
@@ -109,6 +110,19 @@ public final class ProgramState {
                 throw invalid("vm integrity check failed for code " + codeId);
         }
         return code;
+    }
+
+    /** Resolve at the original VM entry point, after Frame/integrity checks.
+     *  Context supplies the canonical caller/Pool/codeId row even when several
+     *  threads race here. Publish only success; a failed copy remains retryable.
+     *  The array stays mutable for the existing per-caller lazy resolution. */
+    Object[] constants() {
+        Object[] cached = resolvedConstants;
+        if (cached == null) {
+            cached = caller.constants(pool, codeId);
+            resolvedConstants = cached;
+        }
+        return cached;
     }
 
     private static SiteSpec[] parse(int[] rows, int[] code, int opcodeKey, Object[] consts,

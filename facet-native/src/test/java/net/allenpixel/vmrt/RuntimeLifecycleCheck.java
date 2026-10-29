@@ -48,6 +48,8 @@ public final class RuntimeLifecycleCheck {
             firstUseRace(workers, false);
             firstUseRace(workers, true);
             constantCopyRace(workers);
+            programConstantsRace(workers);
+            programConstantsRetryAndOwnership();
             warmCacheReadsWithoutMonitor(workers);
             cacheGrowthRace(workers, false);
             cacheGrowthRace(workers, true);
@@ -181,6 +183,61 @@ public final class RuntimeLifecycleCheck {
         finally { start.countDown(); }
         for (Future<Void> task : tasks) get(task);
         require(pool.checksumReads.get() == 1 + WORKERS, "concurrent entries skipped or duplicated checks");
+    }
+
+    public static void programConstantsRace(ExecutorService workers) throws Exception {
+        final Context ctx = new Context(MethodHandles.lookup());
+        final BlockingPool pool = new BlockingPool(ctx, true);
+        configure(pool, ProgramStateCheck.adapterName(RuntimeLifecycleCheck.class));
+        pool.block = false;
+        final ProgramState state = ctx.program(pool, 4);
+        pool.block = true;
+        List<Future<Object[]>> tasks = new ArrayList<Future<Object[]>>();
+        for (int i = 0; i < WORKERS; i++) tasks.add(workers.submit(new Callable<Object[]>() {
+            public Object[] call() { return state.constants(); }
+        }));
+        try { await(pool.entered, "program constants first-use race"); }
+        finally { pool.release.countDown(); }
+        Object[] canonical = null;
+        for (Future<Object[]> task : tasks) {
+            Object[] row = get(task);
+            if (canonical == null) canonical = row;
+            require(row == canonical && row == ctx.constants(pool, 4), "program cached a losing constants copy");
+        }
+        Object resolved = new Object();
+        canonical[0] = resolved;
+        require(state.constants()[0] == resolved && ctx.constants(pool, 4)[0] == resolved,
+                "lazy resolution was detached from the canonical caller row");
+    }
+
+    public static void programConstantsRetryAndOwnership() {
+        Context caller = new Context(MethodHandles.lookup());
+        ThrowingConstantsPool pool = new ThrowingConstantsPool();
+        configure(pool, ProgramStateCheck.adapterName(RuntimeLifecycleCheck.class));
+        ProgramState first = caller.program(pool, 4), second = caller.program(pool, 5);
+        pool.fail = true;
+        try {
+            first.constants();
+            throw new AssertionError("failed constants copy was accepted");
+        } catch (ConstantsFailure expected) { }
+        pool.fail = false;
+        Object[] row = first.constants();
+        require(row == caller.constants(pool, 4), "repaired constants did not use canonical Context row");
+        require(second.constants() != row, "constants crossed codeId identity");
+        require(new Context(MethodHandles.lookup()).program(pool, 4).constants() != row,
+                "constants crossed caller Context identity");
+        ProgramStateCheck.FakePool other = pool(ProgramStateCheck.adapterName(RuntimeLifecycleCheck.class));
+        require(caller.program(other, 4).constants() != row, "constants crossed actual Pool identity");
+    }
+
+    private static final class ConstantsFailure extends RuntimeException { }
+
+    private static final class ThrowingConstantsPool extends ProgramStateCheck.FakePool {
+        boolean fail;
+        public Object[] consts(int id) {
+            if (fail) throw new ConstantsFailure();
+            return super.consts(id);
+        }
     }
 
     /** A thread linking an unrelated program may hold the short publication
