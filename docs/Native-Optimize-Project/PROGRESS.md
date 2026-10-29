@@ -275,3 +275,15 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - session2 首次執行在第 297 個 fork 的暖身中斷。後續查到 296 份完整 fork command 收據（exit 0），該 fork 的 JMH JSON 為空，日誌停在 warmup 4；觀察時已無對應自有 Python／JMH 程序，**中斷原因未知**。`session2/INTERRUPTION-RECEIPT.json` 保存當時觀察與 hash，原資料不改寫，也不計為完整 session。
 - 以新 `p2-invoke-field-formal-3651da20-session2-attempt2/` **完整重跑第二輪**，保留第一輪；沒有拼接前 296 份、變更 seed／runner／工具或降低門檻。事前替代契約位於 `formal-3651da20-session2-attempt2-setup/replacement-contract.json`；重新記錄環境並核對原 profile、runner／common／reader、工具／variants 與 production source hash。此事件時新第二輪正在執行，正式效能、封包與新 tag 仍 pending。
 - 原等待中的後處理程序亦已消失，另在其目錄追加 interruption 收據；新的 `post-3651da20-attempt3/` 只等待「完整第一輪＋完整替代第二輪」，再重算 summary／review／closeout。原中斷紀錄會隨交付索引保存；未推送、合併或部署。
+
+### 2026-10-30 3651da20 限定部分版本交付完成
+
+- 完整替代第二輪已完成原固定預算，與完整第一輪合計 **800 fork、200 verification、2,000 startup、2,200 allocation**。原中斷第二輪的 296 個完整 command 與未完成 fork 不在此分母內，收據與原始檔保留。
+- `p2-invoke-field-release-review-3651da20/report.json` **passed**，從兩輪 raw evidence 重算後四組均達原門檻。session1 JDK 8 `0.69341 [0.67064, 0.71072]`、JDK 17 `0.75505 [0.74160, 0.76684]`；替代 session2 JDK 8 `0.68758 [0.61498, 0.76125]`、JDK 17 `0.77159 [0.76033, 0.78166]`。只宣稱固定 `invokeField` profile 的耗時降低約 **22.8%～31.2%**；沒有事後降門檻、減少 Native 選取或擴張為產品／其他工作負載速度。
+- 配置消融、JDK 17 堆疊與有限 VM retention 審查通過。正式計數器 combined 約 JDK 8 24 B/op、JDK 17 32 B/op，仍非零配置；fresh legacy 的配置增加保留。原始 summary 的全域 pending 維持原樣。
+- `p2-scoped-closeout-3651da20/results.json` 為 **ready-for-scoped-review**，五類報告與來源／工具／產物 hash 全部核對，unresolved 空；`post-3651da20-attempt3/report.json` 同狀態、exit 0。全域 promotion 與防護強度欄位仍 blocked／not-evaluated。
+- 實際交付 ZIP `.evidence/native-optimize/p2-partial-product-3651da20.zip`，**254,406,430 bytes**，SHA-256 **`f429a7384474660f846b28b77d6d35467995a3ca390e7f329ea765876c328f96`**。原目錄與新解壓目錄各 **415 檔**通過 PowerShell verifier，ZIP CRC 通過；`partial-package-verified.json` 為 scoped-package-verified。最終 MANIFEST 已建立，舊失敗候選封包與 MANIFEST／tag／receipt 未覆寫。
+- 工具仍是 `3651da20…`、乾淨 build `472d106…`；產品範例為原六 VM 加兩 Legacy Native policy（runtime 保持 Java），另附實際演練的 P1 整包回滾。全域 fresh／legacy／legacy 預設不變；使用本版需明確提供 arena／typed-auto／typed-auto 三選項。
+- function-only tag `native-opt/p2-java-vm-function-verified-2026-10-29-recent-program` 指向 `c2d8978`；本次最終文件 commit 後另建立限定交付審查 tag `native-opt/p2-java-vm-partial-reviewed-2026-10-30`。此類 tag 不等於全域 promotion-ready。
+- [交付說明](P2-SCOPED-DELIVERY-2026-10-30.md) 與 [機讀索引](P2-SCOPED-DELIVERY-INDEX-2026-10-30.json) 記錄全部身分、四組 CI、main 差異與回復方式。原始 run 留在專案證據區；封包包含報告與來源快照，並非完整可攜 raw evidence 封存或完整遊戲安裝。
+- 狀態為**本次限定 Java VM 部分版本交付完成**。整個 P2 三後端／全工作負載、通用 Native／runtime Native 化、第二機、長期實際產品環境、P3～P10、P7 防護提升與全域 promotion 仍未完成。沒有 push、merge 或 production 部署。
