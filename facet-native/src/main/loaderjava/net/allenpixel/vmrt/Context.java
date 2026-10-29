@@ -18,6 +18,10 @@ public final class Context {
             new IdentityHashMap<Pool, ConcurrentMap<Integer, Object[]>>();
     private volatile Map<Pool, ConcurrentMap<Integer, ProgramState>> programs =
             new IdentityHashMap<Pool, ConcurrentMap<Integer, ProgramState>>();
+    // One already-published row, owned by this caller just like the full index.
+    // A hit needs neither identity-map probing nor codeId boxing. Contention can
+    // only replace this hint; canonical ownership/publication stays in programs.
+    private volatile ProgramState recentProgram;
 
     Context(MethodHandles.Lookup lookup) { this.lookup = lookup; }
 
@@ -27,9 +31,14 @@ public final class Context {
      *  successful use of a Pool copies its identity index under this monitor.
      *  Ownership remains caller ClassValue -> Context -> actual Pool -> codeId. */
     ProgramState program(Pool pool, int codeId) {
+        ProgramState state = recentProgram;
+        if (state != null && state.pool == pool && state.codeId == codeId) return state;
         ConcurrentMap<Integer, ProgramState> rows = programs.get(pool);
-        ProgramState state = rows == null ? null : rows.get(codeId);
-        if (state != null) return state;
+        state = rows == null ? null : rows.get(codeId);
+        if (state != null) {
+            recentProgram = state;
+            return state;
+        }
         ProgramState candidate = ProgramState.create(this, pool, codeId);
         if (rows == null) {
             synchronized (this) {
@@ -44,7 +53,9 @@ public final class Context {
             }
         }
         state = rows.putIfAbsent(codeId, candidate);
-        return state == null ? candidate : state;
+        if (state == null) state = candidate;
+        recentProgram = state;
+        return state;
     }
 
     Object[] constants(Pool pool, int codeId) {

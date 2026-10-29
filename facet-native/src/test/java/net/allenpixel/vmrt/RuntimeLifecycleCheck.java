@@ -50,6 +50,7 @@ public final class RuntimeLifecycleCheck {
             constantCopyRace(workers);
             programConstantsRace(workers);
             programConstantsRetryAndOwnership();
+            recentProgramIdentityAndRetry();
             warmCacheReadsWithoutMonitor(workers);
             cacheGrowthRace(workers, false);
             cacheGrowthRace(workers, true);
@@ -240,18 +241,54 @@ public final class RuntimeLifecycleCheck {
         }
     }
 
+    public static void recentProgramIdentityAndRetry() {
+        Context ctx = new Context(MethodHandles.lookup());
+        ProgramStateCheck.FakePool first = new CollidingPool(), second = new CollidingPool();
+        ProgramState a = ctx.program(first, Integer.MAX_VALUE);
+        ProgramState b = ctx.program(first, 4);
+        ProgramState c = ctx.program(second, Integer.MAX_VALUE);
+        for (int i = 0; i < 100; i++) {
+            require(ctx.program(first, Integer.MAX_VALUE) == a, "recent program crossed codeId/Pool identity");
+            require(ctx.program(first, Integer.MAX_VALUE) == a, "recent program changed on repeat hit");
+            require(ctx.program(first, 4) == b, "fallback lost same-Pool canonical row");
+            require(ctx.program(second, Integer.MAX_VALUE) == c, "equal Pool objects shared recent program");
+        }
+        require(new Context(MethodHandles.lookup()).program(first, Integer.MAX_VALUE) != a,
+                "recent program crossed caller ownership");
+        ProgramStateCheck.FakePool broken = new CollidingPool();
+        broken.expectedChecksum++;
+        for (int i = 0; i < 2; i++) {
+            try {
+                ctx.program(broken, Integer.MAX_VALUE);
+                throw new AssertionError("recent program bypassed first-use integrity");
+            } catch (IllegalStateException expected) {
+                require(expected.getMessage().contains("integrity"), "wrong recent program failure");
+            }
+            require(ctx.program(second, Integer.MAX_VALUE) == c, "failed candidate poisoned recent program");
+        }
+        require(broken.checksumReads.get() == 2, "failed program was cached");
+        broken.seal();
+        ProgramState repaired = ctx.program(broken, Integer.MAX_VALUE);
+        require(ctx.program(broken, Integer.MAX_VALUE) == repaired, "repaired recent row was not canonical");
+        for (int i = 0; i < 64; i++) ctx.program(broken, Integer.MAX_VALUE).enter();
+        require(broken.checksumReads.get() == 4, "recent hit changed integrity interval");
+    }
+
     /** A thread linking an unrelated program may hold the short publication
      *  monitor. Already-published entries must remain usable by other threads. */
     public static void warmCacheReadsWithoutMonitor(ExecutorService workers) throws Exception {
         final Context ctx = new Context(MethodHandles.lookup());
         final ProgramStateCheck.FakePool pool = pool(ProgramStateCheck.adapterName(RuntimeLifecycleCheck.class));
         final ProgramState state = ctx.program(pool, 4);
+        final ProgramState other = ctx.program(pool, 5);
         final Object[] constants = ctx.constants(pool, 4);
         synchronized (ctx) {
             List<Future<Void>> tasks = new ArrayList<Future<Void>>();
             for (int i = 0; i < WORKERS; i++) tasks.add(workers.submit(new Callable<Void>() {
                 public Void call() {
                     require(ctx.program(pool, 4) == state, "warm program identity changed");
+                    require(ctx.program(pool, 4) == state, "recent program identity changed");
+                    require(ctx.program(pool, 5) == other, "warm fallback identity changed");
                     require(ctx.constants(pool, 4) == constants, "warm constants identity changed");
                     return null;
                 }
