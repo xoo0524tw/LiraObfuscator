@@ -51,7 +51,7 @@ def main():
         script = out / (mode + ".facet")
         script.write_text(f'open "{original.as_posix()}";\nexclude fixture..;\nexclude fixture..*;\n'
             f'exclude fixture..* *;\nexclude fixture..* public *(*) ;\n'
-            f'obfuscate aggressiveMethodRenaming=false obfuscateFlow=none encryptStringLiterals=none keepInnerClassInfo=true allClassesOpened=true;\n'
+            f'obfuscate aggressiveMethodRenaming=false obfuscateFlow=none encryptStringLiterals=none keepInnerClassInfo=true allClassesOpened=true changeLogFileOut="{(out / (mode + "-mapping.txt")).as_posix()}";\n'
             f'saveAll "{protected.as_posix()}";\n', encoding="utf-8")
         defaults = out / "default-exclude.txt"
         defaults.write_text("exclude fixture..* public *(*) ;\n", encoding="utf-8")
