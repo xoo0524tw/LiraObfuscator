@@ -293,3 +293,10 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - Tenacity 保留全部第三方類別後，Facet 在 ParameterAnnotationsAttribute.collectUsedConstants 越界。單參數、單執行緒的最小案例同樣失敗；另有三參數含空槽、RUNTIME／CLASS annotation 與 class-valued 常數的回歸。原失敗證據保留於 .evidence/tenacity-reenable-20261030/parameter-upstream-red/。
 - 原外層 i 未隨 n2 前進，內層無條件迴圈最終存取下一個不存在的參數列。修正為逐參數列／逐 annotation 收集常數，不刪 metadata。這是 Facet 前端修復，未改 VM／Native production source 或 runtime。
 - scripts/facet-parameter-annotations-check.py 對舊凍結 JAR 重現失敗；修復版 serial／parallel 兩輪皆通過 Java 8 反射值、參數槽位、方法結果及 javap 的可見／不可見參數註解檢查。聚焦 build :jar --rerun-tasks 成功，3 tasks executed、43 秒；green 收據在 parameter-upstream-green/report.json。完整 Tenacity 全庫／產品／效能資格仍待後續整包驗證，未宣稱全局 promotion。
+
+### 2026-10-31 Tenacity 整包整合的限定結果
+
+- Tenacity codex/reenable-obfuscation-20261030 的 attempt18 以修復版 Facet 9dcb81b… 及既有 f997424e… VM／Native 完成全庫建置：23,430 個輸入 class 全數輸出，11,786 個分析宣告排除；642 tests、0 failures/errors、1 skipped，10 VM＋2 Native 均 converted，Windows／Linux／macOS x64 原生編譯通過。
+- 候選 final.jar SHA-256 de469306183bf16459ce076463c2d54ff4eecf84041b791025aed5ac101f4873。Windows 本機受控場景涵蓋模組、Discord、事件／設定、Aura／AirPush、協議 GUI／命令及 loopback TCP 壓縮區塊／聊天；對照基線通過，無 linkage error。Tenacity 工具回歸最終 23／23 passed。
+- 本機效能未合格：第一輪配對中位數 p95 約 +14%；後續相同未混淆包的控制本身相差約 20% 與 36%，第二輪依事前穩定度閘標記 measurement-unstable。使用者確認維持 Armoury Crate 效能模式，沒有切換全域電源配置。不能把波動全歸因於混淆，也不能宣稱 +5% 已達標。
+- 詳細產品證據在 Tenacity target/obfuscation-evidence/20261030/ 與 docs/obfuscation-reenable-20261030.md。高版本 Via、其餘平台 runtime、穩定產品效能及遠端 CI 仍未通過；本事件沒有授予工具的全域 promotion，也未 push／merge／release。
