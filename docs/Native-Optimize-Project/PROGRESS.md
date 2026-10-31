@@ -287,3 +287,9 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - function-only tag `native-opt/p2-java-vm-function-verified-2026-10-29-recent-program` 指向 `c2d8978`；本次最終文件 commit 後另建立限定交付審查 tag `native-opt/p2-java-vm-partial-reviewed-2026-10-30`。此類 tag 不等於全域 promotion-ready。
 - [交付說明](P2-SCOPED-DELIVERY-2026-10-30.md) 與 [機讀索引](P2-SCOPED-DELIVERY-INDEX-2026-10-30.json) 記錄全部身分、四組 CI、main 差異與回復方式。原始 run 留在專案證據區；封包包含報告與來源快照，並非完整可攜 raw evidence 封存或完整遊戲安裝。
 - 狀態為**本次限定 Java VM 部分版本交付完成**。整個 P2 三後端／全工作負載、通用 Native／runtime Native 化、第二機、長期實際產品環境、P3～P10、P7 防護提升與全域 promotion 仍未完成。沒有 push、merge 或 production 部署。
+
+### 2026-10-31 Facet 參數註解寫檔修復（Tenacity 全庫整合）
+
+- Tenacity 保留全部第三方類別後，Facet 在 ParameterAnnotationsAttribute.collectUsedConstants 越界。單參數、單執行緒的最小案例同樣失敗；另有三參數含空槽、RUNTIME／CLASS annotation 與 class-valued 常數的回歸。原失敗證據保留於 .evidence/tenacity-reenable-20261030/parameter-upstream-red/。
+- 原外層 i 未隨 n2 前進，內層無條件迴圈最終存取下一個不存在的參數列。修正為逐參數列／逐 annotation 收集常數，不刪 metadata。這是 Facet 前端修復，未改 VM／Native production source 或 runtime。
+- scripts/facet-parameter-annotations-check.py 對舊凍結 JAR 重現失敗；修復版 serial／parallel 兩輪皆通過 Java 8 反射值、參數槽位、方法結果及 javap 的可見／不可見參數註解檢查。聚焦 build :jar --rerun-tasks 成功，3 tasks executed、43 秒；green 收據在 parameter-upstream-green/report.json。完整 Tenacity 全庫／產品／效能資格仍待後續整包驗證，未宣稱全局 promotion。
