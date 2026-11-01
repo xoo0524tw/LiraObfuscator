@@ -7,7 +7,6 @@ import net.allenpixel.core.ui.component.ConstraintLayout;
 import net.allenpixel.core.ui.component.SwingUtils;
 import net.allenpixel.core.util.FacetUtils;
 
-import java.awt.Color;
 import java.awt.Container;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
@@ -42,32 +41,11 @@ public class AboutDialog extends EscapeClosingDialogBase implements ActionListen
         ConstraintLayout constraintLayout1 = new ConstraintLayout(container1);
         container1.setLayout(constraintLayout1);
         this.bannerPnl = new BannerPnl(klassMaster);
-        if (!this.bannerPnl.isPrimaryImageLoaded()) {
-            container1.setBackground(BannerPnl.FALLBACK_BACKGROUND);
-        }
-
-        if (!this.bannerPnl.isPrimaryImageLoaded()) {
-            this.setBackground(BannerPnl.FALLBACK_BACKGROUND);
-            this.setForeground(Color.black);
-        }
-
         container1.add(this.bannerPnl, "bannerPnl");
         this.okBtn = new JButton("OK");
         this.okBtn.addActionListener(this);
         container1.add(this.okBtn, "okBtn");
-        ConstraintLayout constraintLayout2;
-        String[] strings;
-        if (!this.bannerPnl.isPrimaryImageLoaded()) {
-            this.okBtn.setBackground(BannerPnl.FALLBACK_BACKGROUND);
-            this.okBtn.setForeground(Color.black);
-            constraintLayout2 = constraintLayout1;
-            strings = layoutSpec;
-        } else {
-            constraintLayout2 = constraintLayout1;
-            strings = layoutSpec;
-        }
-
-        constraintLayout2.setConstraints(strings);
+        constraintLayout1.setConstraints(layoutSpec);
         SwingUtils.packOnEdt(this);
         this.setResizable(false);
         AboutDialogEnterKeyListener aboutDialogEnterKeyListener = new AboutDialogEnterKeyListener(this);

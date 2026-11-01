@@ -1,4 +1,4 @@
-package net.allenpixel.core.license;
+package net.allenpixel.core.util;
 
 public abstract class EncodedClassNameSource {
     static {

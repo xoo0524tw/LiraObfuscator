@@ -45,8 +45,6 @@ import net.allenpixel.core.exceptions.FacetClassNotFoundException;
 import net.allenpixel.core.exceptions.FacetException;
 import net.allenpixel.core.exceptions.FacetProcessingException;
 import net.allenpixel.core.exceptions.FacetRuntimeException;
-import net.allenpixel.core.license.EvaluationExpiredException;
-import net.allenpixel.core.license.ObfuscatedLongDecoder;
 import net.allenpixel.core.log.MessageReporter;
 import net.allenpixel.core.obfuscator.exclude.ExistingSerializedClassesHandler;
 import net.allenpixel.core.obfuscator.exclude.FixedClassesExclusionSet;
@@ -206,7 +204,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
     public final Set bootstrapMethodHandleTargets = HiddenOptionFlags.USE_PARALLEL
             ? Collections.newSetFromMap(new ConcurrentHashMap())
             : FacetUtils.createHashSet();
-    public final Set classDigests = new LinkedHashSet();
     public HashMap jadFileArchives = FacetUtils.createHashMap(13);
     public ResourceFileIndex resourceFileIndex = new ResourceFileIndex();
     public Map objectMethods = FacetUtils.createHashMap();
@@ -215,10 +212,8 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
     public final ClasspathClassLoader classpathLoader;
     public final ClassResolver classResolver;
     public boolean verbose;
-    public boolean editionFlag;
     public boolean scriptModeFlag;
     public final Engine application;
-    public final ClasspathClassLoader selfClassLoader;
 
     @Override
     public final boolean implementsInterface(String string, String string1) throws FacetException, IOException {
@@ -1295,7 +1290,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
             klassMaster = this.application;
         }
 
-        classRepository2.recordClassDigests(klassMaster, 2, 0);
         this.statusHolder.setValue("Analyzing classes");
         int be = list2.size();
         Collections.sort(list2);
@@ -1884,27 +1878,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
             DialogCallback dialogCallback1,
             ScriptEnvironment scriptEnvironment1
     ) throws FacetException, IOException {
-        try {
-            String string12 = this.application.getEncodedExpiryTime();
-            checkEvaluationExpiry(string12, this.application.getEncodedEvaluationPeriod(), this.application.getEncodedGracePeriod(), this);
-            if (!string12.equals(Engine.validatedExpiryCode)) {
-                SimpleDateFormat simpleDateFormat = new SimpleDateFormat("dd MMM yyyy");
-                TimeZone timeZone = TimeZone.getDefault();
-                simpleDateFormat.setTimeZone(timeZone);
-                long bp = ObfuscatedLongDecoder.decodeLong(string12);
-                Date date = new Date(bp);
-                String string13 = simpleDateFormat.format(date);
-                String string14 = string13 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (17)" : "");
-                throw new EvaluationExpiredException(string14);
-            }
-        } catch (RuntimeException runtimeException) {
-            if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-            }
-
-            scriptEnvironment1.getLogWriter().print(' ');
-            return;
-        }
-
         if (string10 != null && string10.length() > 0) {
             this.newFieldNames = ObfuscationEngine.readNameListFile(string10, "newFieldNameFile", scriptEnvironment1);
         }
@@ -2400,19 +2373,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
                 dialogCallback1.onDialogCancelled();
             }
         }
-    }
-
-    public static ClassFileBase loadClassFile(ClasspathClassLoader classpathClassLoader1, String string, boolean bl) throws FacetException, IOException {
-        ClasspathClassFile classpathClassFile = null;
-        if (!bl) {
-            classpathClassFile = classpathClassLoader1.readUncachedClassFile(string);
-        }
-
-        if (classpathClassFile == null) {
-            classpathClassFile = classpathClassLoader1.tryLoadClassFile(string, !bl);
-        }
-
-        return classpathClassFile;
     }
 
     private boolean isSubclassOf(String string, String string1, boolean bl) throws FacetException, IOException {
@@ -3245,23 +3205,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
         this.clearHierarchyCaches();
     }
 
-    public static void collectClassDigests(String string, int ba, int bb, Set set1, ClasspathClassLoader classpathClassLoader1, List list1, boolean bl) throws FacetException, IOException {
-        if (set1.size() == bb || string == null) {
-            int bc = 0;
-
-            for (ClassFileBase classFileBase = loadClassFile(classpathClassLoader1, string.replace('.', '/'), bl); classFileBase != null && bc < ba; bc++) {
-                if (list1 != null) {
-                    list1.add(classFileBase.getLocationName());
-                }
-
-                byte[] classDigest = classFileBase.getClassDigest();
-                set1.add(FacetUtils.toHexString(classDigest));
-                String string1 = classFileBase.getSuperclassName();
-                classFileBase = loadClassFile(classpathClassLoader1, string1, bl);
-            }
-        }
-    }
-
     public InputFileLocation[] getYamlFileLocations() {
         InputFileLocation[] inputFileLocations = new InputFileLocation[this.yamlFileLocations.length];
         System.arraycopy(this.yamlFileLocations, 0, inputFileLocations, 0, this.yamlFileLocations.length);
@@ -3979,14 +3922,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
         }
     }
 
-    public void recordClassDigests(Object object, int ba, int bb) throws FacetException, IOException {
-        String string = object.getClass().getName();
-        Set set1 = this.classDigests;
-        ClasspathClassLoader classpathClassLoader1 = this.selfClassLoader;
-        Boolean boolean1 = false;
-        collectClassDigests(string, ba, bb, set1, classpathClassLoader1, (List) null, boolean1);
-    }
-
     public String getOriginalSuperclassName(String string) throws FacetException, IOException {
         String string1;
         ClassFileBase classFileBase;
@@ -4177,10 +4112,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
         }
     }
 
-    public Set getClassDigests() {
-        return this.classDigests;
-    }
-
     public InputFileLocation[] getXmlFileLocations() {
         InputFileLocation[] inputFileLocations = new InputFileLocation[this.xmlFileLocations.length];
         System.arraycopy(this.xmlFileLocations, 0, inputFileLocations, 0, this.xmlFileLocations.length);
@@ -4356,7 +4287,7 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
     }
 
     public ClassRepository(
-            ObservableHolder observableHolder, FacetClasspath facetClasspath, boolean verbose, boolean editionFlag, boolean bl2, boolean scriptModeFlag, Engine klassMaster
+            ObservableHolder observableHolder, FacetClasspath facetClasspath, boolean verbose, boolean bl2, boolean scriptModeFlag, Engine klassMaster
     ) throws FacetException, IOException {
         this.statusHolder = observableHolder;
         this.classpath = facetClasspath;
@@ -4364,12 +4295,8 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
         this.classResolver = new ClassResolver(this.classpathLoader);
         this.classpath.addObserver(this);
         this.verbose = verbose;
-        this.editionFlag = editionFlag;
         this.scriptModeFlag = scriptModeFlag;
         this.application = klassMaster;
-        FacetClasspath facetClasspath1 = new FacetClasspath(ChangeObservable.JAVA_CLASS_PATH);
-        this.selfClassLoader = new ClasspathClassLoader(facetClasspath1, bl2);
-        facetClasspath1.locateRuntimeClasses(new ObservableHolder(), new ObservableHolder());
         TempFileManager.deleteStaleTempFiles();
     }
 
@@ -4494,137 +4421,6 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
 
     
     
-    public static String checkEvaluationExpiry(String string, String string1, String string2, Object object) throws FacetException, IOException {
-        if (isPermanentLicense()) {
-            Engine.validatedExpiryCode = string;
-            return "unlimited";
-        }
-        try {
-            String string3 = object.getClass().getName();
-            SimpleDateFormat simpleDateFormat = new SimpleDateFormat("dd MMM yyyy");
-            TimeZone timeZone = TimeZone.getDefault();
-            simpleDateFormat.setTimeZone(timeZone);
-            long ba = ObfuscatedLongDecoder.decodeLong(string);
-            long bb = ObfuscatedLongDecoder.decodeLong(string1);
-            long bc = ObfuscatedLongDecoder.decodeLong(string2);
-            Date date = new Date(ba);
-            String string4 = simpleDateFormat.format(date);
-            long bd = System.currentTimeMillis();
-            if (bc * 4L * 4L != bb) {
-                String string5 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (09)" : "");
-                throw new EvaluationExpiredException(string5);
-            }
-
-            if (bd > ba) {
-                String string6 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (10)" : "");
-                throw new EvaluationExpiredException(string6);
-            }
-
-            if (bd < ba - bb) {
-                String string7 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (11)" : "");
-                throw new EvaluationExpiredException(string7);
-            }
-
-            long be = bd + bc;
-            ClassPathResolver classPathResolver1 = new ClassPathResolver(ChangeObservable.JAVA_CLASS_PATH);
-            Object[] objects = classPathResolver1.getEntries();
-
-            for (int i = 0; i < objects.length; i++) {
-                if (objects[i] instanceof File) {
-                    long bh = ((File) objects[i]).lastModified();
-                    if (bh > be) {
-                        String string8 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (12)" : "");
-                        throw new EvaluationExpiredException(string8);
-                    }
-                } else {
-                    File file1 = new File(((ZipFile) objects[i]).getName());
-                    if (file1.exists()) {
-                        if (file1.lastModified() > be) {
-                            String string9 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (13)" : "");
-                            throw new EvaluationExpiredException(string9);
-                        }
-
-                        if (file1.getName().endsWith("facet.jar")) {
-                            ArchiveZipFile archiveZipFile = null;
-                            boolean bl = false ;
-
-                            label201:
-                            {
-                                try {
-                                    bl = true;
-                                    archiveZipFile = new ArchiveZipFile(file1);
-                                    ZipEntry zipEntry1 = archiveZipFile.getEntry(string3.replace('.', '/') + ".class");
-                                    if (zipEntry1 != null) {
-                                        long time = zipEntry1.getTime();
-                                        if (time > be) {
-                                            String string10 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (14)" : "");
-                                            throw new EvaluationExpiredException(string10);
-                                        }
-
-                                        if (time != -1L) {
-                                            if (bd > time + bb) {
-                                                String string11 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (15)" : "");
-                                                throw new EvaluationExpiredException(string11);
-                                            }
-
-                                            bl = false;
-                                        } else {
-                                            bl = false;
-                                        }
-                                    } else {
-                                        bl = false;
-                                    }
-                                    break label201;
-                                } catch (IOException iOException3) {
-                                    bl = false;
-                                } finally {
-                                    if (bl) {
-                                        if (archiveZipFile != null) {
-                                            try {
-                                                net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                                archiveZipFile.close();
-                                            } catch (IOException iOException) {
-                                            }
-                                        }
-                                    }
-                                }
-
-                                try {
-                                    if (archiveZipFile != null) {
-                                        try {
-                                            net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                            archiveZipFile.close();
-                                        } catch (IOException iOException1) {
-                                        }
-                                    }
-                                    continue;
-                                } catch (NumberFormatException numberFormatException) {
-                                    throw numberFormatException;
-                                }
-                            }
-
-                            try {
-                                net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                archiveZipFile.close();
-                            } catch (IOException iOException2) {
-                            }
-                        }
-                    }
-                }
-            }
-
-            classPathResolver1.close();
-            return string4;
-        } catch (NumberFormatException numberFormatException1) {
-            String string12 = HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (16)" : "";
-            throw new EvaluationExpiredException(string12);
-        }
-    }
-
-    private static boolean isPermanentLicense() {
-        return true;
-    }
-
     public void setArchiveSaveFiles(HashMap hashMap) {
         this.archiveSaveFiles = hashMap;
     }
@@ -4711,12 +4507,7 @@ public class ClassRepository extends ChangeObservable implements NodeVisitor, Cl
             this.classResolver.releaseLoader();
         }
 
-        if (this.selfClassLoader != null) {
-            this.selfClassLoader.releaseReaders();
-            this.programClasses = null;
-        } else {
-            this.programClasses = null;
-        }
+        this.programClasses = null;
 
         this.classHierarchy = null;
         this.methodDeclaringClasses = null;

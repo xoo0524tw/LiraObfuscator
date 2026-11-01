@@ -37,11 +37,9 @@ public final class SettingsObjectInputStream extends ObjectInputStream {
         RENAMED.put("net.allenpixel.ew", "net.allenpixel.core.changelog.ChangeLogClassKey");
         RENAMED.put("net.allenpixel.he", "net.allenpixel.core.exceptions.AssertionFailedException");
         RENAMED.put("net.allenpixel.hi", "net.allenpixel.core.exceptions.CorruptHierarchyException");
-        RENAMED.put("net.allenpixel.hl", "net.allenpixel.core.license.LicenseExpiredException");
         RENAMED.put("net.allenpixel.hl6", "net.allenpixel.core.config.ReferenceObfIncludeStore");
         RENAMED.put("net.allenpixel.hm", "net.allenpixel.core.obfuscator.constants.LongEncryptionStorageKind");
         RENAMED.put("net.allenpixel.hs", "net.allenpixel.core.exceptions.FacetRuntimeException");
-        RENAMED.put("net.allenpixel.hw", "net.allenpixel.core.license.EvaluationExpiredException");
         RENAMED.put("net.allenpixel.i3", "net.allenpixel.core.ui.dialog.EscapeDialogCancelAction");
         RENAMED.put("net.allenpixel.i8", "net.allenpixel.core.util.SyncIndexedSet");
         RENAMED.put("net.allenpixel.ia", "net.allenpixel.core.ui.component.BannerPnl");
@@ -71,7 +69,6 @@ public final class SettingsObjectInputStream extends ObjectInputStream {
         RENAMED.put("net.allenpixel.n9", "net.allenpixel.core.ui.component.FileSelectorOwnedDialog");
         RENAMED.put("net.allenpixel.nb", "net.allenpixel.core.ui.dialog.TextViewerDialog");
         RENAMED.put("net.allenpixel.nc", "net.allenpixel.core.ui.dialog.AboutDialog");
-        RENAMED.put("net.allenpixel.nd", "net.allenpixel.core.ui.dialog.EvaluationLicenseDialog");
         RENAMED.put("net.allenpixel.ne", "net.allenpixel.core.ui.component.UpFolderButton");
         RENAMED.put("net.allenpixel.nk", "net.allenpixel.core.ui.dialog.AbstractTextViewerDialog");
         RENAMED.put("net.allenpixel.np", "net.allenpixel.core.util.OrderedIndexedMap");
@@ -202,7 +199,6 @@ public final class SettingsObjectInputStream extends ObjectInputStream {
         RENAMED.put("net.allenpixel.xy", "net.allenpixel.core.script.FacetScriptTokenMgrError");
         RENAMED.put("net.allenpixel.z_", "net.allenpixel.core.classfile.attribute.AnnotationNameKind");
         RENAMED.put("net.allenpixel.zf", "net.allenpixel.core.script.parser.FacetScriptParseException");
-        RENAMED.put("net.allenpixel.zm", "net.allenpixel.core.ui.dialog.EvaluationDialogEscapeAction");
         RENAMED.put("net.allenpixel.zr", "net.allenpixel.core.proguard.config.parser.ProGuardConfigTokenMgrError");
         RENAMED.put("net.allenpixel.zy", "net.allenpixel.core.config.MixedCaseNamesMode");
     }

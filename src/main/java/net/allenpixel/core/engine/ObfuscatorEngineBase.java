@@ -21,7 +21,6 @@ import net.allenpixel.core.exceptions.ClassFileLoadException;
 import net.allenpixel.core.exceptions.FacetClassNotFoundException;
 import net.allenpixel.core.exceptions.FacetException;
 import net.allenpixel.core.exceptions.FacetProcessingException;
-import net.allenpixel.core.license.LicenseCheckBase;
 import net.allenpixel.core.log.MessageReporter;
 import net.allenpixel.core.obfuscator.exclude.FixedClassesExclusionSet;
 import net.allenpixel.core.obfuscator.exclude.NameExclusionSet;
@@ -47,7 +46,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map.Entry;
 
-public abstract class ObfuscatorEngineBase extends LicenseCheckBase {
+public abstract class ObfuscatorEngineBase {
     public final ClassRepository classRepository;
     public ProgramClass[] programClasses;
     public final RootPackageNode rootPackageNode;

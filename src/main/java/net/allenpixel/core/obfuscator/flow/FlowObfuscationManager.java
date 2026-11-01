@@ -43,7 +43,7 @@ import net.allenpixel.core.engine.ClassInitOrderHandler;
 import net.allenpixel.core.engine.ProcessingStatistics;
 import net.allenpixel.core.exceptions.FacetException;
 import net.allenpixel.core.exceptions.FacetProcessingException;
-import net.allenpixel.core.license.EncodedClassNameSource;
+import net.allenpixel.core.util.EncodedClassNameSource;
 import net.allenpixel.core.obfuscator.exclude.AbstractExclusionSpec;
 import net.allenpixel.core.obfuscator.exclude.NameExclusionSet;
 import net.allenpixel.core.obfuscator.rename.IndexedNameGenerator;
