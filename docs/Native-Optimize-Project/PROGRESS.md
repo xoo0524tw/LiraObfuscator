@@ -328,3 +328,11 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 已啟動的完整 check 因需要重新封裝而主動中止，exit -1；原日誌、FORMAL-FULL-CHECK-fee6d3a-RECEIPT.json 與 `.evidence/native-optimize/check-1793545709550/` 保留，不能當完整通過。中止前的部分 Java VM match／expected reject 也不擴張為矩陣資格。
 - 中止前另觀察到三個 Native 轉換失敗：Zig 在 compiler runtime／MinGW 建置與 builtin.zig 快取寫入回報 Unexpected。以同一凍結工具、單 fixture 在允許編譯器寫入的執行環境診斷，結果另記；未修改轉換邏輯或將失敗算成 skip。
 - 封裝修正為前端 processResources 與兩個 JAR 排除空目錄。修正後須新建置、新凍結與重新執行 branding／完整 check；原工具及失敗資料不覆寫。
+
+### 2026-11-02 新名稱報告契約素材修正與 check 補驗
+
+- `7576568` 的凍結工具已通過新名稱／套件／manifest／乾淨 provenance 掃描及實際 GUI、API／Ant／mapping 工具驗證。正式完整 check 執行 45 分鐘後停在 `verifyReportContracts` 的 profile-mismatch；原始 aggregate exit 1 與工具前後 hash 相同的收據保留，不改標為成功。
+- 原測試借用歷史 `p1-static-inspection-v4.json`，其中 schema 仍是舊版。新版工具正確回報 PROFILE_SCHEMA_INVALID，早於預期的 PROFILE_POLICY_MISMATCH；不是工具接受錯誤 profile。新增 `differential/contracts/profile.json` 作為目前 schema 的獨立測試素材，歷史 profile 不修改、不轉接。素材維持 not-evaluated，不能當防護強度證明。
+- 同一凍結後處理 JAR 重跑報告契約 **23 cases passed**，另加入 Java 8，與 JDK 17 各自比對 plain／VM／combined。中斷後尚未執行的七個 Gradle 驗證 task 另輪通過（21 秒）；所有原始及凍結工具 hash 均未變。`CHECK-COVERAGE-RECEIPT.json` 核對 dry-run task graph：原先通過 20 項、修正後聚焦 1 項、剩餘 7 項，共 **28 個必要驗證項目皆有通過結果**。這是合併證據，原始完整 check 仍為 failed。
+- 此修正只改驗證腳本／素材／說明；工具 production source、資源、建置、版本及工具位置設定相對 `7576568` 無變更，無須重建或更換已凍結工具。首次 task graph 探測因未設定專案 Gradle home 而遇到全域 cache 權限錯誤，後使用 environment helper 的 dry-run 成功；dry-run 不算實際通過。
+- 證據在 `.evidence/native-optimize/lira-rebrand-20261101/`：formal-full-check-7576568.log、formal-report-contracts-attempt2、formal-remaining-checks.log、CHECK-COVERAGE-RECEIPT.json。全 50 fixture 三模式矩陣與跨 JDK 重播此時仍待完成，另記結果。
