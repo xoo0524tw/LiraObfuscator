@@ -55,4 +55,5 @@ saveAll     archiveCompression=all "output.jar";
 
 - Lira 1.0.0 名稱與套件遷移進行中；授權／評估版機制已拆除。新產品不提供舊入口、設定或 runtime 相容層。
 - 目前資格與未完成範圍以 [PROGRESS.md](docs/Native-Optimize-Project/PROGRESS.md) 為準；現行建置與驗證見 [驗證說明](docs/Lira-Rebrand/VERIFICATION.md)。
+- Lira 1.0.0 的來源、工具 hash、改名及授權機制拆除驗證見 [本輪結果](docs/Lira-Rebrand/RESULTS.md)。
 - 工具位置集中於 `tool-layout.json`，可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫，保留未來合併模組的空間。舊版操作與結果保留於歷史資料，不轉授新產物資格。
