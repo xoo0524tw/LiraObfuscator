@@ -41,7 +41,7 @@ def known_oracle_mismatch(rows, modes=MODES):
 def validate_capability(report, frame_mode, invoke_mode, field_mode):
     problems = []
     totals = Counter(sites=0, typed=0, legacy=0, invoke=0, field=0, typedInvoke=0, typedField=0)
-    for key, expected in (("vmRuntimeAbi", 1), ("vmRuntimeGenerator", "facet-vm/2"),
+    for key, expected in (("vmRuntimeAbi", 1), ("vmRuntimeGenerator", "lira-vm/2"),
                           ("vmSiteLayout", 1), ("vmFrameLayout", 1), ("vmArenaClearPolicy", 1),
                           ("vmFrameMode", frame_mode)):
         if report.get(key) != expected:
@@ -53,7 +53,7 @@ def validate_capability(report, frame_mode, invoke_mode, field_mode):
         if applied != expected:
             problems.append(key + " does not match the requested mode")
     frames = [name for name, origin in report.get("vmRuntimeOrigins", {}).items()
-              if origin == "net/allenpixel/vmrt/Frame"]
+              if origin == "net/allenpixel/obfuscator/vmrt/Frame"]
     if len(frames) != 1:
         problems.append("exactly one injected Frame identity is required")
     descriptor = "(L" + frames[0] + ";)V" if len(frames) == 1 else None
@@ -136,7 +136,7 @@ def check_matrix(root, tool_sha=None, expected_fixtures=None, expected_modes=MOD
             bound_file(root, name, expected)
         except (OSError, ValueError) as error:
             problems.append(str(error))
-    tool = bound_file(root, "inputs/facet-native.jar", report["toolJarSha256"])
+    tool = bound_file(root, "inputs/lira-native.jar", report["toolJarSha256"])
     with zipfile.ZipFile(tool) as jar:
         provenance = json.loads(jar.read("nativetool/build-provenance.json"))
     if provenance != report.get("toolBuild"):

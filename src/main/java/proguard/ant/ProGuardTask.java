@@ -1,6 +1,6 @@
 package proguard.ant;
 
-import net.allenpixel.FacetPGTask;
+import net.allenpixel.obfuscator.LiraPGTask;
 
-public class ProGuardTask extends FacetPGTask {
+public class ProGuardTask extends LiraPGTask {
 }

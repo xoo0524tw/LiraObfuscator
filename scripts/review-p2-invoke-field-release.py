@@ -33,7 +33,7 @@ def target_passes(row):
 
 
 def evaluate(summary, profile, retention, stacks):
-    require(profile.get('schema') == 'facet-p2-partial-performance-profile/1', 'Unknown profile')
+    require(profile.get('schema') == 'lira-p2-partial-performance-profile/1', 'Unknown profile')
     require(profile.get('platform') == 'windows-x64' and profile.get('backends') == ['vm']
             and profile.get('workloads') == ['invokeField'], 'Profile scope changed')
     require(profile.get('target') == TARGET and profile.get('baseline') == BASELINE, 'Target changed')
@@ -98,10 +98,10 @@ def evaluate(summary, profile, retention, stacks):
     by_mode = {r['mode']: r for r in stacks['rows']}
     require(set(by_mode) == {BASELINE, *MODES}, 'Stack ablations incomplete')
     fresh_samples = by_mode[FRESH]['samples']
-    require(any(any(f['originalOwner'] == 'net/allenpixel/vmrt/Frame' and f['method'] == '<init>'
+    require(any(any(f['originalOwner'] == 'net/allenpixel/obfuscator/vmrt/Frame' and f['method'] == '<init>'
                     for f in s['frames']) for s in fresh_samples), 'No fresh Frame allocation stack observed')
     require(any(s['originalObjectClass'] == 'java/lang/Long' and any(
-                f['originalOwner'] == 'net/allenpixel/vmrt/VM' for f in s['frames'])
+                f['originalOwner'] == 'net/allenpixel/obfuscator/vmrt/VM' for f in s['frames'])
                 for s in by_mode[ARENA]['samples']), 'No legacy boxing allocation stack observed')
     require(any(s['originalObjectClass'] == 'java/lang/invoke/MethodHandles$Lookup'
                 for s in by_mode[TARGET]['samples']), 'Residual allocation not explained by a sampled stack')
@@ -114,7 +114,7 @@ def main():
         parser.add_argument('--' + name, type=absolute, required=True)
     args = parser.parse_args()
     root = new_run(args.out)
-    result = dict(schema='facet-p2-invoke-field-release-review/1', status='failed',
+    result = dict(schema='lira-p2-invoke-field-release-review/1', status='failed',
                   qualifiedBackends=['vm'], workloadScope='invoke-field-release',
                   scope='Windows x64, Java VM opt-in; no global P2/P10 or Native promotion',
                   promotion='blocked', protection='not-evaluated', checks={}, unresolved=[])

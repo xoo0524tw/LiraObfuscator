@@ -48,7 +48,7 @@ def main():
     source_root = out / "candidate"
     shutil.copytree(original / "inputs" / a.fixture, source_root / a.fixture)
     shutil.copytree(original / "inputs" / a.fixture, out / "original-source")
-    shutil.copy2(original / "inputs/facet-native.jar", out / "tool.jar")
+    shutil.copy2(original / "inputs/lira-native.jar", out / "tool.jar")
     (out / "fixtures.json").write_text(json.dumps(manifest, indent=2)+"\n")
     attempts = []
 

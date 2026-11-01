@@ -1,0 +1,5 @@
+{
+  "schema": "lira-tool-layout/1",
+  "frontend": "build/libs/lira.jar",
+  "backend": "lira-native/build/libs/lira-native.jar"
+}

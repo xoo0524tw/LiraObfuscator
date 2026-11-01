@@ -1,4 +1,4 @@
-# Facet VMP 式位元組碼虛擬化實作計畫(facet-vm)
+# Lira VMP 式位元組碼虛擬化實作計畫(lira-vm)
 
 > 目前狀態以 [PROGRESS](Native-Optimize-Project/PROGRESS.md) 與 [P2 計畫](Native-Optimize-Project/P2-DEVELOPMENT-PLAN.md) 為準：P0 基線交付保留、P1 partial、P2 planned。本文其餘內容為既有設計與歷史實作說明，不作目前驗收或完成宣告。
 
@@ -19,7 +19,7 @@
 >   (入口區塊固定於 vpc 0);
 > - **完整性抽檢**:每方法串流校驾和入池,執行期每 64 次呼叫驗證一次現行方法,慣付成本近零;
 > - **每方法暫存器編號隨機化**:temp 基址隨機位移,跨方法暫存器模式相關性消除;
-> - **`--vm-nativeize-runtime`**(預設關):部分 VM 執行期方法經 facet-native 進 DLL；
+> - **`--vm-nativeize-runtime`**(預設關):部分 VM 執行期方法經 lira-native 進 DLL；
 >   完整隱藏與防護強度未驗收，逐方法覆蓋率以最新 receipt 為準;
 > - 微基準:小方法每次呼叫 607→404-491ns(約 20-30% 進步);三管線(白名單/註解/三層組合)
 >   24 條檢查全過。
@@ -31,15 +31,15 @@
 >
 > **決策記錄(2026-09-28,已與擁有者確認)**:v1 直接上**暫存器機**(最強防護路線);
 > 選取採**白名單 + 註解雙軌**;VM 執行期類別 v1 保持純 Java(native 化留 Phase 3 開關,預設關);
-> 目標位元組碼 **Java 8 相容**(與 facet-native loader 一致);主要保護標的為**授權驗證**,
+> 目標位元組碼 **Java 8 相容**(與 lira-native loader 一致);主要保護標的為**授權驗證**,
 > 字串解密是否進 VM 由 Phase 2 微基準決定(卡頓即不採)。
 
 ## 0. 目標與定位
 
 把 jar 中選定的少量關鍵方法,翻譯成 **自訂暫存器指令集的虛擬機程式**,方法體消失;執行期由注入的
-純 Java VM 解譯執行。與 facet-native 的分工:
+純 Java VM 解譯執行。與 lira-native 的分工:
 
-| | facet-native(JNIC 式) | facet-vm(VMP 式,本計畫) |
+| | lira-native(JNIC 式) | lira-vm(VMP 式,本計畫) |
 |---|---|---|
 | 執行者 | 原生動態庫(需要 zig/cl.exe) | 純 Java(免編譯器、跨平台) |
 | 倒出後的形態 | 原樣 JVM bytecode,可被 decompile/lift | 自訂暫存器 ISA + 加密 + 重排,不可直接利用 |
@@ -75,7 +75,7 @@ ISA 裡拿掉,反編譯者連原方法的棧結構都對不上)+ BytecodeVM 的�
   固定為一組入口暫存器;其餘前驅在跳轉前產生**平行搬移序列**(以一個暫存 temp 避免互相覆蓋),
   把自己的現值搬進該塊的入口暫存器。例外處理器入口語意照 JVM:堆疊只剩一個例外 → 固定一個
   例外暫存器,其他皆死。
-- **堆疊型別追蹤**:facet-native 的序列化器已經在算每條指令的堆疊效應與型別,直接擴充成完整
+- **堆疊型別追蹤**:lira-native 的序列化器已經在算每條指令的堆疊效應與型別,直接擴充成完整
   dataflow 走訪,不必重寫。JSR/RET、invokedynamic 一律拒絕(留 Java)。
 - **驗證面**:基本塊合流的不同前驅堆疊深度、例外處理器、switch——demo 測試程式加專門標靶。
 
@@ -94,8 +94,8 @@ opcode)、轉換、比較(CMP 系)、分支(IF 系/IFZ 系/GOTO/SWITCH)、呼叫
   opcode 經 per-VM-set 隨機重排,呼叫類運算元表變長(先給數量再給暫存器),解碼表(每 opcode 的
   運算元數)為 VM 類別內的 int 陣列查表,**不做位元級裝箱**——解碼快、產生器簡單。
 - 儲存沿用 BytecodeVM 已驗證的做法:int 流打包成 2 個 char 存 String 常數(4096 字元分段),
-  clinit 用隨機 key 依索引混淆解回;程式流再加一層 XOR keystream(沿用 facet-native 的 Keystream
-  設計,Java 端已雙向鏡像);常數池在 clinit 逐項建構,字串常數先經 Facet 風格加密、使用點解密。
+  clinit 用隨機 key 依索引混淆解回;程式流再加一層 XOR keystream(沿用 lira-native 的 Keystream
+  設計,Java 端已雙向鏡像);常數池在 clinit 逐項建構,字串常數先經 Lira 風格加密、使用點解密。
 - 跳轉目標一律用虛擬 pc(經 layout 映射),與原方法偏移無關。
 
 ### 2.4 執行期 frame 與解譯核心(效能第一原則)
@@ -111,14 +111,14 @@ opcode)、轉換、比較(CMP 系)、分支(IF 系/IFZ 系/GOTO/SWITCH)、呼叫
 4. **invoke**：使用原 caller Lookup，依 caller／實際 Pool 隔離解析與快取；後續槽位快取須保留同一存取身份。
    NEW／constructor 保留類別存取、初始化與解析錯誤順序；abstract／interface allocation 拋 InstantiationError。
    VM 的 monitor 明確拒絕，Native 使用 JVM monitor；不以 ReentrantLock 模擬替代。
-5. **例外**:單一 try/catch 包住 handler 本體;命中時查例外表(沿用 facet-native 已驗證的四欄位
+5. **例外**:單一 try/catch 包住 handler 本體;命中時查例外表(沿用 lira-native 已驗證的四欄位
    表格式)、清暫存、設例外暫存器、跳 handler 虛擬 pc——與 C 直譯器同一套語意。
 6. 效能驗收:demo 計算迴圈微基準,**v1 目標 ≤ 20 倍慢、期望 ≤ 10 倍**(參考者是數百倍)。
 
-## 3. 系統組成(facet-vm,放進 facet-native 子專案的新套件)
+## 3. 系統組成(lira-vm,放進 lira-native 子專案的新套件)
 
 ```
-facet.jar(已混淆) ──> 選取器(白名單 + 註解,雙軌)
+lira.jar(已混淆) ──> 選取器(白名單 + 註解,雙軌)
                           │
                           ├─ lifting:JVM bytecode → 暫存器碼(dataflow 走訪 + 合流搬移)
                           ├─ 加密器:程式流 XOR keystream + per-VM 隨機 key/opcode 重排
@@ -127,18 +127,18 @@ facet.jar(已混淆) ──> 選取器(白名單 + 註解,雙軌)
 ```
 
 1. **選取(雙軌)**:
-   - **白名單**:facet-native CLI 擴充 `--vm-method`(`Class#name#desc` 反覆給定)、`--vm-annotation`;
+   - **白名單**:lira-native CLI 擴充 `--vm-method`(`Class#name#desc` 反覆給定)、`--vm-annotation`;
      排除面沿用既有 `--exclude`。
-   - **註解**:`net.allenpixel.annotation` 新增 `@Virtualize`/`@DoNotVirtualize`(CLASS retention),
-     沿用 Facet 既有註解基礎設施確保改名後仍可辨識;類級=全方法、方法級=單方法,方法級否決類級。
+   - **註解**:`net.allenpixel.obfuscator.annotation` 新增 `@Virtualize`/`@DoNotVirtualize`(CLASS retention),
+     沿用 Lira 既有註解基礎設施確保改名後仍可辨識;類級=全方法、方法級=單方法,方法級否決類級。
    - **自動啟發式只產生建議清單**(5~50 條指令、非建構/類初始化/bridge/indy/JSR、上限約 500 條),
      不自動套用。
 2. **stub**:保留原方法簽名與修飾,方法體換成「建 frame → 參數按靜態型別直寫 wide/ref 暫存器 →
    呼叫解譯核心 → 回傳值裝箱回傳」;遞迴/互相呼叫直接走原符號。泛型入口的回傳裝箱是 v1 唯一的
    裝箱點,Phase 3 以常見回傳型別的特化入口消除。
-3. **順序**:Facet 改名與混淆 → facet-vm(虛擬化選定方法)→ facet-native(native 化其餘選定方法,
-   自動排除 VM 執行期類別)。重用 facet-native 的 classfile 讀寫、Conversion 池、jar 改寫與測試基建。
-4. **保護標的**:主用於授權驗證類方法。字串解密常規仍由 Facet 既有字串加密負責(Java 層,零 VM
+3. **順序**:Lira 改名與混淆 → lira-vm(虛擬化選定方法)→ lira-native(native 化其餘選定方法,
+   自動排除 VM 執行期類別)。重用 lira-native 的 classfile 讀寫、Conversion 池、jar 改寫與測試基建。
+4. **保護標的**:主用於授權驗證類方法。字串解密常規仍由 Lira 既有字串加密負責(Java 層,零 VM
    開銷);「把字串解密整包進 VM」只在 Phase 2 微基準顯示可接受時才考慮,卡頓即放棄(已與擁有者
    約定的門檻規則)。
 
@@ -155,7 +155,7 @@ facet.jar(已混淆) ──> 選取器(白名單 + 註解,雙軌)
 - **Phase 3(強化,選做)**:per-signature 特化入口(消回傳裝箱)、基本塊重排 + 虛擬 CFG、
   super instruction 融合、VM 執行期類別 native 化開關(預設關)、完整性抽檢、register ISA 的
   深度變異(假分支/等僷變體)。
-- **Phase 4(選做)**:納入 Tenacity 流程(light 混淆 → facet-vm 標記授權方法 → facet-native 其餘)。
+- **Phase 4(選做)**:納入 Tenacity 流程(light 混淆 → lira-vm 標記授權方法 → lira-native 其餘)。
 
 ## 5. 已知風險與對策
 
@@ -164,9 +164,9 @@ facet.jar(已混淆) ──> 選取器(白名單 + 註解,雙軌)
 - JVM 64KB 方法上限:shard 化 switch;CodePool clinit 過大時分段多個輔助方法。
 - Unsafe.allocateInstance 在新版 JDK 的可近性:單一存取點封裝,失敗即拒絕該方法留 Java。
 - VM 執行期類別特徵明顯:隨機命名 + 隨機套件;是否整併進宿主類別留 Phase 3。native 化 VM 執行期
-  技術上可行(其方法面符合 facet-native 約束),但除錯複雜度倍增,故 v1 純 Java、Phase 3 以
+  技術上可行(其方法面符合 lira-native 約束),但除錯複雜度倍增,故 v1 純 Java、Phase 3 以
   獨立開關提供(預設關)——這是決策 3 的選擇與理由。
-- 虛擬化方法被 Mixin/反射存取:與 facet-native 同一套 --exclude 保護面,選取器預設保守。
+- 虛擬化方法被 Mixin/反射存取:與 lira-native 同一套 --exclude 保護面,選取器預設保守。
 
 ## 6. 決策記錄(2026-09-28,擁有者確認)
 
@@ -174,5 +174,5 @@ facet.jar(已混淆) ──> 選取器(白名單 + 註解,雙軌)
    測試矩陣承擔)。
 2. **選取:白名單與註解雙軌,v1 都做**。
 3. **VM 執行期類別:v1 純 Java**,Phase 3 提供獨立 native 化開關(預設關)。
-4. **目標位元組碼:Java 8 相容**(與 facet-native loader 一致;產生工具本身仍跑在 Java 17)。
+4. **目標位元組碼:Java 8 相容**(與 lira-native loader 一致;產生工具本身仍跑在 Java 17)。
 5. **保護標的:授權驗證為主**;字串解密進 VM 與否由 Phase 2 微基準決定,卡頓即不採。

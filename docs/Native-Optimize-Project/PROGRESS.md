@@ -309,3 +309,15 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 第一輪編譯因殘留授權判斷結果變數出現七個錯誤；修正後第二輪建置通過，但實際開啟 JAR 因舊自我 digest 走訪固定繼承深度遇到空 superclass 而失敗。原失敗 HTML、執行日誌與輸出留在各 attempt 目錄。拆除該自我簽章鏈後第三輪建置通過。前端測試 attempt2 曾將證據目錄中的 license 字樣誤判為授權 UI，已收窄為實際訊息；原輸出保留。
 - 授權拆除工具 SHA-256 `7a7531459ac8706d83d4e9f36d81c35bec8e01ba0c4ebb1b1ad0a512dfb0f82f`。`license-frontend-attempt3/report.json` 通過：候選／原基線 × none／light × JDK 8／17 共八個執行結果與 plain 相同，另驗證新註解消費、parse-only，以及重新命名 JAR／變動 ZIP 與檔案時間後可執行。`license-parameter-annotations-attempt2/report.json` 的序列／平行兩輪通過。
 - 以上僅為改名前的前端範圍證據。名稱／套件／格式遷移、完整後處理矩陣與 Tenacity 新組合尚待驗證，不授予效能或全域 promotion 資格。
+
+### 2026-11-01 Lira 命名空間與介面遷移的聚焦驗證
+
+- 所有維護中的自有工具、註解與注入 runtime 遷移至 `net.allenpixel.obfuscator`，前端與後處理產物改為 `lira.jar`／`lira-native.jar`。版本由 gradle.properties 的 1.0.0 進入 manifest，再供 CLI／GUI／mapping 及產物標記使用。原始架構與操作文件、圖片、範本及時間表移至 docs/history/pre-lira；歷史事件與既有收據不改寫。
+- 自有類別／設定／環境／schema／generator 改用新名稱；299 個雜湊系統選項改為明確 LIRA_* 鍵名，不提供舊鍵名或序列化類別轉接。反射入口改由 Engine.class.getName 取得。工具位置集中於 tool-layout.json，Python／PowerShell 共用解析規則，保留未來合併模組的空間。
+- 舊 Python 報告讀取工具及 sibling imports 隔離在 scripts/history/pre-lira，只調整相對根目錄；其 19 項既有 benchmark reader 契約通過，新 run 使用根目錄的新工具。
+- 新命名空間聚焦 build 為 BUILD SUCCESSFUL、8 tasks executed。前端工具 SHA-256 `a03776bd114d7043cbb21eea715a90ab254a924ef566e33c05c330de2dcb1e18`；none／light 的候選與舊基線共八格在 JDK 8／17 均與 plain 一致，另驗證新註解、parse-only、LIRA_PARSE_ONLY、新 lira.properties、JAR 改名與時間戳變更。序列／平行參數註解亦通過。證據為 namespace-frontend-properties、namespace-parameter-annotations。
+- 真正 Swing 主視窗與 About 於隔離工作目錄啟動，標題為 Lira，About 四個標籤含 Version 1.0.0，無授權區塊；視窗及圖示 PNG 已目視檢查。證據 namespace-gui-attempt1。不是完整 GUI 所有操作的驗收。
+- 後端聚焦檢查 10 tasks（8 executed）：Contracts 75、RuntimeInjection 192、CodeRemapper 700、StubEmitter 1361 與 RuntimeSelection 通過。Python benchmark／evidence 契約分別 19／5 通過。
+- 直接執行 Python 測試首次因 sandbox 預設 TEMP 無法寫入／清理而失敗；改用專案 .tools/temp 後，harness 的 11 項只剩一個 expected-reject 解析失敗。原因是 escaped package regex 沒被一般字串遷移涵蓋；已改成新命名空間，聚焦 oracle-event 回歸通過。原日誌與各 attempt 保留，完整重跑另記。
+- 此時工具仍為 dirty tree 探索 build。乾淨來源凍結、完整新工具 check／跨 JDK／三後端及 Tenacity 整合待後續事件，不沿用舊效能或 promotion 資格。
+- escaped regex 修正後，harness 完整重跑 **11／11 passed**（40 秒），包含實際 infrastructure-fault、completion oracle 與 receipt 拒絕路徑；日誌為 test-differential-harness-attempt3.log。

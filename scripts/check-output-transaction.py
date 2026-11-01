@@ -1,5 +1,6 @@
 """Exercise real CLI failure/commit paths against disposable outputs; preserve every log."""
 import argparse
+from tool_paths import tool_jar
 import hashlib
 import json
 import os
@@ -24,7 +25,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     shutil.copy2(Path(__file__), out / Path(__file__).name)
     java = str(Path(os.environ["JAVA_HOME"]) / "bin/java.exe")
-    tool = ROOT / "facet-native/build/libs/facet-native.jar"
+    tool = tool_jar("backend")
     shutil.copy2(tool, out / "tool.jar")
     tool = out / "tool.jar"
     plain = args.matrix.resolve() / "super-retarget/plain.jar"
@@ -74,11 +75,11 @@ def main():
         check("resource-"+suffix, plain, native=good, extra=["--merge", str(out / "missing-resources"), "--targets", "windows-x64"], existing=existing)
         check("vm-success-"+suffix, plain, vm=good, extra=["--vm-seed", "42"], success=True, existing=existing)
         if not args.quick:
-            check("native-success-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
-            check("combined-success-"+suffix, plain, vm=good, native=["diff/SuperRetarget$Sub#warm#()Ljava/lang/String;"], extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64"], success=True, existing=existing)
+            check("native-success-"+suffix, plain, native=good, extra=["--cc", os.environ["LIRA_CC"], "--targets", "windows-x64"], success=True, existing=existing)
+            check("combined-success-"+suffix, plain, vm=good, native=["diff/SuperRetarget$Sub#warm#()Ljava/lang/String;"], extra=["--cc", os.environ["LIRA_CC"], "--targets", "windows-x64"], success=True, existing=existing)
         check("late-report-vm-"+suffix, plain, vm=good, extra=["--report", str(out / "absent-parent" / (suffix+"-vm.json"))], existing=existing)
         if not args.quick:
-            check("late-report-native-"+suffix, plain, native=good, extra=["--cc", os.environ["FACET_CC"], "--targets", "windows-x64", "--report", str(out / "absent-parent" / (suffix+"-native.json"))], existing=existing)
+            check("late-report-native-"+suffix, plain, native=good, extra=["--cc", os.environ["LIRA_CC"], "--targets", "windows-x64", "--report", str(out / "absent-parent" / (suffix+"-native.json"))], existing=existing)
     if not args.quick:
         for kind in ("same-path", "hardlink", "work-is-input", "output-in-work", "locked-output"):
             case = out / kind; case.mkdir()

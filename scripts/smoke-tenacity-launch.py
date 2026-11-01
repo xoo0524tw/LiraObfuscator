@@ -20,7 +20,7 @@ def main():
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--timeout", type=int, default=90)
     ap.add_argument("--scenarios", action="store_true", help="controlled Discord, integrated world, rotation, listener/config scenarios")
-    ap.add_argument("--modes", default="plain,facet-only,facet-vm,facet-native,facet-vm-native")
+    ap.add_argument("--modes", default="plain,lira-only,lira-vm,lira-native,lira-vm-native")
     ap.add_argument("--runtime-java", type=Path, help="payload JVM; observer compiler remains JAVA_HOME")
     args=ap.parse_args()
     matrix,snapshot,out=args.matrix.resolve(),args.snapshot.resolve(),args.out.resolve()
@@ -28,7 +28,7 @@ def main():
     java17=Path(os.environ["JAVA_HOME"])/"bin/java.exe"
     java8=(args.runtime_java or Path("C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe")).resolve()
     requested_modes=args.modes.split(",")
-    allowed_modes={"plain","facet-only","facet-vm","facet-native","facet-vm-native"}
+    allowed_modes={"plain","lira-only","lira-vm","lira-native","lira-vm-native"}
     if len(set(requested_modes)) != len(requested_modes) or not set(requested_modes) <= allowed_modes:
         ap.error("--modes must be distinct supported product modes")
     classes=out/"agent-classes";classes.mkdir()
@@ -67,10 +67,10 @@ def main():
                     scenario_mapping["M."+owner+"."+member[1]+"."+str(arity)]=target[1]
     probe=json.loads((matrix/"start-vm-probe/capability.json").read_text())
     start_mapped=probe["methods"][0]["resolved"]
-    converted=json.loads((matrix/"facet-vm/capability.json").read_text())["methods"]
+    converted=json.loads((matrix/"lira-vm/capability.json").read_text())["methods"]
     records=[]
     for mode in requested_modes:
-        if mode not in {"plain","facet-only","facet-vm","facet-native","facet-vm-native"}: raise ValueError("unknown product mode")
+        if mode not in {"plain","lira-only","lira-vm","lira-native","lira-vm-native"}: raise ValueError("unknown product mode")
         run=out/mode;run.mkdir(); game=run/"game";game.mkdir(); (game/"tmp").mkdir()
         artifact=matrix/mode/"product.jar"
         if not artifact.exists(): records.append(dict(mode=mode,status="no-converted-artifact"));continue
@@ -78,7 +78,7 @@ def main():
         menu="dev/tenacity/ui/mainmenu/CustomMainMenu" if plain else mappings["dev.tenacity.ui.mainmenu.CustomMainMenu"].replace(".","/")
         watches=[("dev/tenacity/bootstrap/ProtectedLaunch#start#()V" if plain else start_mapped,"ProtectedLaunch.start"),
                  (menu+"#initGui#()V","CustomMainMenu.initGui"),(menu+"#drawScreen#(IIF)V","CustomMainMenu.drawScreen"),
-                 ("net/allenpixel/nativeloader/NativeLoader#load0#()V","NativeLoader.load0")]
+                 ("net/allenpixel/obfuscator/nativeloader/NativeLoader#load0#()V","NativeLoader.load0")]
         for row in converted:
             watches.append((row["requested"] if plain else row["resolved"],row["requested"].split("#")[0].split("/")[-1]+"."+row["requested"].split("#")[1]))
         if args.scenarios:

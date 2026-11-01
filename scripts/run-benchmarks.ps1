@@ -19,12 +19,12 @@ param(
 )
 . (Join-Path $PSScriptRoot 'environment.ps1')
 if (-not $SkipBuild) { & (Join-Path $PSScriptRoot 'build-benchmarks.ps1') }
-if (-not $ResultDirectory) { $ResultDirectory = Join-Path $FacetRoot ('benchmark\build\results\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $Profile.ToLowerInvariant()) }
+if (-not $ResultDirectory) { $ResultDirectory = Join-Path $LiraRoot ('benchmark\build\results\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $Profile.ToLowerInvariant()) }
 $ResultDirectory = [IO.Path]::GetFullPath($ResultDirectory)
 if (Test-Path (Join-Path $ResultDirectory 'environment.json')) { throw 'Result directory already contains a run. Use a fresh directory to avoid mixing evidence.' }
 New-Item -ItemType Directory -Force -Path $ResultDirectory | Out-Null
-$harness = Join-Path $FacetRoot 'benchmark\build\libs\harness.jar'
-$variantDir = Join-Path $FacetRoot 'benchmark\build\variants'
+$harness = Join-Path $LiraRoot 'benchmark\build\libs\harness.jar'
+$variantDir = Join-Path $LiraRoot 'benchmark\build\variants'
 $artifactRecords = @(Get-Content (Join-Path $variantDir 'artifacts.json') -Raw | ConvertFrom-Json)
 foreach($mode in $Modes) {
     $record = $artifactRecords | Where-Object mode -eq $mode
@@ -60,16 +60,16 @@ foreach ($runtime in $Runtimes) {
 $cpu = Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors
 $os = Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber,TotalVisibleMemorySize
 $metadata = [ordered]@{
-    startedAt=(Get-Date -Format o); gitCommit=(& git -C $FacetRoot rev-parse HEAD); gitDiff=(& git -C $FacetRoot diff | Out-String);
+    startedAt=(Get-Date -Format o); gitCommit=(& git -C $LiraRoot rev-parse HEAD); gitDiff=(& git -C $LiraRoot diff | Out-String);
     profile=$Profile; modes=$Modes; include=$Include; measurementMode=$MeasurementMode; verificationEncoding='typed-binary-utf16'; verificationMain=$VerificationMain; verificationCases=$VerificationCases; startupMain=$StartupMain; antivirusContext=$AntivirusContext; cpu=$cpu; os=$os; runtimes=$runtimePaths;
-    powerPlan=(& powercfg /getactivescheme | Out-String).Trim(); zig=(& $env:FACET_CC version | Out-String).Trim();
+    powerPlan=(& powercfg /getactivescheme | Out-String).Trim(); zig=(& $env:LIRA_CC version | Out-String).Trim();
     harnessSha256=(Get-FileHash $harness -Algorithm SHA256).Hash;
     artifacts=(Get-Content (Join-Path $variantDir 'artifacts.json') -Raw | ConvertFrom-Json);
     forks=$(if($Profile -eq 'Full'){$Forks}else{1}); warmupIterations=$(if($Profile -eq 'Full'){$WarmupIterations}else{1}); measurementIterations=$(if($Profile -eq 'Full'){$MeasurementIterations}else{1}); iterationTime=$(if($Profile -eq 'Full'){$IterationTime}else{'100ms'});
     jvmArguments=@('-Xms256m','-Xmx256m','-XX:+UseSerialGC','-Dfile.encoding=UTF-8'); threads=1; startupForks=$StartupForks
 }
-$sourcePaths = @(& rg --files (Join-Path $FacetRoot 'benchmark') (Join-Path $FacetRoot 'scripts') (Join-Path $FacetRoot 'facet-native\src') -g '*.java' -g '*.ps1' -g '*.gradle' -g '*.txt' -g '*.c' -g '*.h')
-$metadata.sourceFiles = @($sourcePaths | ForEach-Object { [ordered]@{path=[IO.Path]::GetRelativePath($FacetRoot,$_); sha256=(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash} })
+$sourcePaths = @(& rg --files (Join-Path $LiraRoot 'benchmark') (Join-Path $LiraRoot 'scripts') (Join-Path $LiraRoot 'lira-native\src') -g '*.java' -g '*.ps1' -g '*.gradle' -g '*.txt' -g '*.c' -g '*.h')
+$metadata.sourceFiles = @($sourcePaths | ForEach-Object { [ordered]@{path=[IO.Path]::GetRelativePath($LiraRoot,$_); sha256=(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash} })
 $metadata | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $ResultDirectory 'environment.json') -Encoding utf8
 $startup = @()
 $failures = @()

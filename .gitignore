@@ -5,7 +5,7 @@ __pycache__/
 build/
 out/
 # Eclipse/Buildship and VS Code Java output layout; matches bin/ at any depth
-# (bin/, benchmark/bin/, facet-native/bin/). Regenerable copies of tracked sources.
+# (bin/, benchmark/bin/, lira-native/bin/). Regenerable copies of tracked sources.
 bin/
 .idea/*
 *.iml
@@ -38,21 +38,21 @@ replay_pid*.log
 
 # Local evaluation/demo binaries
 !demo/ZKM27-eval.jar
-# facet-native test app build artifacts
-facet-native/testapp/classes/
-facet-native/testapp/*.jar
-facet-native/testapp/native-work*/
-facet-native/testapp/*.log
-facet-native/testapp/obf-change.log
-facet-native/testapp/actual*.txt
+# lira-native test app build artifacts
+lira-native/testapp/classes/
+lira-native/testapp/*.jar
+lira-native/testapp/native-work*/
+lira-native/testapp/*.log
+lira-native/testapp/obf-change.log
+lira-native/testapp/actual*.txt
 err*.txt
 *.BACKUP
-# facet-vm / facet run artifacts
-facet-native/testapp/vm-work/
-facet-native/testapp/ann-work/
-facet-native/testapp/combined-work/
-facet-native/testapp/native-work2/
-Facet_*.txt
-Facet_*.ser
-Facet_LoadLog.txt
-Facet_WarningLog.txt
+# lira-vm / lira run artifacts
+lira-native/testapp/vm-work/
+lira-native/testapp/ann-work/
+lira-native/testapp/combined-work/
+lira-native/testapp/native-work2/
+Lira_*.txt
+Lira_*.ser
+Lira_LoadLog.txt
+Lira_WarningLog.txt

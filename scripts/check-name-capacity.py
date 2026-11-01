@@ -28,7 +28,7 @@ def interface_class(owner):
 
 def main():
     ap=argparse.ArgumentParser();ap.add_argument("--out",type=Path,required=True)
-    ap.add_argument("--modes",default="vm,native,vm-native");ap.add_argument("--java8",type=Path,default=os.environ.get("FACET_TEST_JAVA8"))
+    ap.add_argument("--modes",default="vm,native,vm-native");ap.add_argument("--java8",type=Path,default=os.environ.get("LIRA_TEST_JAVA8"))
     a=ap.parse_args();out=a.out.resolve();out.mkdir(parents=True,exist_ok=False)
     inputs=out/"inputs";inputs.mkdir();classes=out/"classes";classes.mkdir()
     shutil.copy2(d.TOOL_JAR,inputs/"tool.jar");d.TOOL_JAR=inputs/"tool.jar"

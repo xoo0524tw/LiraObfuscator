@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Plain-JVM differential runner for the facet-vm and facet-native backends.
+"""Plain-JVM differential runner for the lira-vm and lira-native backends.
 
 The plain payload is the oracle (07-Verification-and-Benchmarks.md section 2). Every fixture is
 compiled once, run unmodified, then converted through each requested backend and run again.
 Fixture output must be byte-identical to the plain run; anything else is a finding.
 
-Stdlib only. Reads JAVA_HOME and FACET_CC from the environment (see scripts/environment.ps1).
+Stdlib only. Reads JAVA_HOME and LIRA_CC from the environment (see scripts/environment.ps1).
 
   python scripts/differential-check.py                     # all fixtures, vm + native
   python scripts/differential-check.py --modes vm
@@ -24,11 +24,12 @@ import time
 import zipfile
 from pathlib import Path
 from classfile_inspect import verify_receipt
+from tool_paths import tool_jar
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE_ROOT = ROOT / "differential" / "fixtures"
 MANIFEST = ROOT / "differential" / "fixtures.json"
-TOOL_JAR = ROOT / "facet-native" / "build" / "libs" / "facet-native.jar"
+TOOL_JAR = tool_jar("backend")
 
 # Stub frame policy, ADR-005/ADR-006. Kept at module scope with the P1 value as the default so
 # the scripts that import this one as a module (check-report-contracts, replay-differential) keep
@@ -159,7 +160,7 @@ def jni_diagnostics(text, allowed):
     return "".join(keep), events
 
 
-REJECT_RE = re.compile(r"^Exception in thread \"main\" net\.allenpixel\.nativetool\.CapabilityRejected: "
+REJECT_RE = re.compile(r"^Exception in thread \"main\" net\.allenpixel\.obfuscator\.nativetool\.CapabilityRejected: "
                        r"\[capability-reject\] phase=eligibility backend=(vm|native) "
                        r"code=([A-Z_]+) identity=(\S+) reason=([^\r\n]+)", re.M)
 
@@ -270,7 +271,7 @@ def write_selection(path, identities):
 
 def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_marker=None, classpath=None):
     """Returns (ok, error, toolOutput). ok is True, False, or the string "timeout"."""
-    cc = os.environ.get("FACET_CC")
+    cc = os.environ.get("LIRA_CC")
     cmd = [str(java_exe()), "-jar", str(TOOL_JAR), "--in", str(plain_jar),
            "--out", str(out_jar), "--work", str(work)]
     if classpath is not None:
@@ -285,7 +286,7 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
             cmd += ["--cc", cc]
     elif mode == "vm-native":
         if not cc:
-            return False, "FACET_CC is not set; cannot build the native runtime", ""
+            return False, "LIRA_CC is not set; cannot build the native runtime", ""
         # The native pass only runs when --select is present, and --vm-nativeize-runtime only
         # takes effect inside that pass (Main.java: `if(!opts.containsKey("select")) move+return`).
         # scripts/build-benchmarks.ps1 does the same thing with benchmark/runtime-native-methods.txt.
@@ -317,9 +318,9 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
     return True, None, out
 
 
-VM_COUNT_RE = re.compile(r"\[facet-vm\] virtualized (\d+) methods")
-NATIVE_COUNT_RE = re.compile(r"\[facet-native\] converted (\d+) methods")
-SKIPPED_RE = re.compile(r"^\[facet-vm\] skipped (\S+): (.*)$", re.M)
+VM_COUNT_RE = re.compile(r"\[lira-vm\] virtualized (\d+) methods")
+NATIVE_COUNT_RE = re.compile(r"\[lira-native\] converted (\d+) methods")
+SKIPPED_RE = re.compile(r"^\[lira-vm\] skipped (\S+): (.*)$", re.M)
 REPORT_LINE_RE = re.compile(r"^(\S+)\t=>\t(\S+)$", re.M)
 
 
@@ -327,7 +328,7 @@ def converted_identities(work):
     """Identities the native pass actually converted, from work/conversion-report.txt.
 
     A count is not enough for vm-native: --vm-nativeize-runtime also converts the injected
-    VM runtime, so `[facet-native] converted N` has a denominator the harness cannot know.
+    VM runtime, so `[lira-native] converted N` has a denominator the harness cannot know.
     The report is written from selection.resolved (Main.java:66), i.e. one `original => dest`
     line per explicitly requested identity, and never lists auto-selected runtime methods.
     That makes it the exact denominator in every mode.
@@ -342,7 +343,7 @@ def converted_identities(work):
 def coverage(mode, out, identities, work, native_identities=None, artifact=None):
     """Compare the tool's own accounting against what the fixture asked for.
 
-    The tool exits 0 and merely logs `[facet-vm] skipped ...` when the lifter rejects a
+    The tool exits 0 and merely logs `[lira-vm] skipped ...` when the lifter rejects a
     method, so a fixture can otherwise report `match` while most of its selection was never
     protected. The denominator is the requested list, not the eligible one, per
     08-Roadmap-and-Tasks.md P1-T4. Mirrors the assertions already in build-benchmarks.ps1.
@@ -372,7 +373,7 @@ def coverage(mode, out, identities, work, native_identities=None, artifact=None)
         m = VM_COUNT_RE.search(out)
         counts["vm"] = int(m.group(1)) if m else None
         if counts["vm"] is None:
-            problems.append("no [facet-vm] count line in the convert log")
+            problems.append("no [lira-vm] count line in the convert log")
         elif counts["vm"] != len(identities):
             problems.append("vm converted %d of %d requested" % (counts["vm"], len(identities)))
 
@@ -381,7 +382,7 @@ def coverage(mode, out, identities, work, native_identities=None, artifact=None)
         m = NATIVE_COUNT_RE.search(out)
         counts["native"] = int(m.group(1)) if m else None
         if counts["native"] is None:
-            problems.append("no [facet-native] count line in the convert log")
+            problems.append("no [lira-native] count line in the convert log")
         got = converted_identities(work)
         check_against = set(identities) if mode == "native" else want_native
         if got is None:
@@ -497,10 +498,10 @@ def main():
     only = {f.strip() for f in args.fixtures.split(",") if f.strip()}
 
     if not TOOL_JAR.exists():
-        die("missing " + str(TOOL_JAR) + "; run gradle :facet-native:jar first")
+        die("missing " + str(TOOL_JAR) + "; run gradle :lira-native:jar first")
     if "native" in modes or "vm-native" in modes:
-        if not os.environ.get("FACET_CC"):
-            print("warning: FACET_CC unset, native conversion will use --cc auto", file=sys.stderr)
+        if not os.environ.get("LIRA_CC"):
+            print("warning: LIRA_CC unset, native conversion will use --cc auto", file=sys.stderr)
 
     stamp = time.strftime("%Y%m%d-%H%M%S")
     out_root = Path(args.out) if args.out else ROOT / "differential" / "build" / stamp
@@ -517,11 +518,12 @@ def main():
     original_tool = TOOL_JAR
     frozen = out_root / "inputs"
     frozen.mkdir()
-    TOOL_JAR = frozen / "facet-native.jar"
+    TOOL_JAR = frozen / "lira-native.jar"
     shutil.copy2(original_tool, TOOL_JAR)
     if sha256(original_tool) != sha256(TOOL_JAR):
         die("tool changed while freezing")
     shutil.copy2(MANIFEST, frozen / "fixtures.json")
+    shutil.copy2(ROOT / "tool-layout.json", frozen / "tool-layout.json")
     for script in Path(__file__).parent.glob("*.py"):
         shutil.copy2(script, frozen / script.name)
     with zipfile.ZipFile(TOOL_JAR) as tool:
@@ -737,7 +739,7 @@ def main():
         "vmFieldMode": VM_FIELD_MODE,
         "extraJvmArgs": args.jvm_arg,
         "modes": modes,
-        "facets": {"FACET_CC": os.environ.get("FACET_CC", "")},
+        "liras": {"LIRA_CC": os.environ.get("LIRA_CC", "")},
         "counts": counts,
         "outcomes": {key: sum(m.get("status") == status for r in results for m in r["modes"].values())
                      for key, status in [("executionMatch", "match"), ("expectedRejection", "reject"),

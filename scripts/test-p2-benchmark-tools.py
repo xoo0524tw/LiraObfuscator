@@ -87,7 +87,7 @@ class P2Contracts(unittest.TestCase):
             self.assertFalse(release_review.target_passes({**valid, **bad}))
 
     def test_release_review_rejects_overlapping_sessions_even_if_summary_claims_independence(self):
-        profile = dict(schema='facet-p2-partial-performance-profile/1', platform='windows-x64', backends=['vm'],
+        profile = dict(schema='lira-p2-partial-performance-profile/1', platform='windows-x64', backends=['vm'],
                        workloads=['invokeField'], target=release_review.TARGET, baseline=common.BASELINE,
                        forks=4, warmup=5, iterations=5, seconds=1, sessions=2, startupJvms=10,
                        seeds=list(range(20261012, 20261017)), predeclaredNs=1)

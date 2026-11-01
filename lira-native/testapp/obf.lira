@@ -1,0 +1,6 @@
+open        "lira-native/testapp/test.jar";
+obfuscate   obfuscateFlow=light
+            encryptStringLiterals=normal
+            lineNumbers=delete
+            changeLogFileOut="lira-native/testapp/obf-change.log";
+saveAll     archiveCompression=all "lira-native/testapp/test-obf.jar";

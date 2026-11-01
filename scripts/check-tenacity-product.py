@@ -37,27 +37,27 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     inputs = out / "inputs"; inputs.mkdir()
     source = snapshot / "source"
-    for src, name in [(snapshot/"plain.jar","plain.jar"), (source/"target/facet/obfuscated.jar","facet.jar"),
-                      (source/"target/facet/reports/change-log.txt","mapping.txt"),
+    for src, name in [(snapshot/"plain.jar","plain.jar"), (source/"target/lira/obfuscated.jar","lira.jar"),
+                      (source/"target/lira/reports/change-log.txt","mapping.txt"),
                       (source/"tools/vm-select.txt","vm-select.txt"), (source/"tools/native-select.txt","native-select.txt"),
-                      (source/"tools/tenacity.facet","tenacity.facet"), (snapshot/"source-manifest.json","source-manifest.json"),
+                      (source/"tools/tenacity.lira","tenacity.lira"), (snapshot/"source-manifest.json","source-manifest.json"),
                       (tool,"tool.jar")]:
         shutil.copy2(src, inputs/name)
     if digest(inputs/"tool.jar") != tool_sha:
         raise ValueError("tool changed while freezing")
-    shutil.copytree(source/"target/facet/classpath", inputs/"deps")
+    shutil.copytree(source/"target/lira/classpath", inputs/"deps")
     def selected(path): return [s.strip() for s in path.read_text(encoding="utf-8").splitlines() if s.strip() and not s.lstrip().startswith("#")]
     vm, native = selected(inputs/"vm-select.txt"), selected(inputs/"native-select.txt")
     if len(vm) != 6 or len(native) != 2: raise SystemExit("product selection changed; review product policy before running")
     java = str(Path(os.environ["JAVA_HOME"])/"bin/java.exe")
     records = []
-    for mode in ["plain", "facet-only", "facet-vm", "facet-native", "facet-vm-native", "start-vm-probe", "start-native-probe"]:
+    for mode in ["plain", "lira-only", "lira-vm", "lira-native", "lira-vm-native", "start-vm-probe", "start-native-probe"]:
         run = out/mode; run.mkdir(); output = run/"product.jar"
-        if mode in ("plain", "facet-only"):
-            shutil.copy2(inputs/("plain.jar" if mode=="plain" else "facet.jar"), output)
+        if mode in ("plain", "lira-only"):
+            shutil.copy2(inputs/("plain.jar" if mode=="plain" else "lira.jar"), output)
             records.append(dict(mode=mode, status="copied-matching-input", artifactSha256=digest(output))); continue
-        use_vm = mode in ("facet-vm", "facet-vm-native", "start-vm-probe")
-        use_native = mode in ("facet-native", "facet-vm-native", "start-native-probe")
+        use_vm = mode in ("lira-vm", "lira-vm-native", "start-vm-probe")
+        use_native = mode in ("lira-native", "lira-vm-native", "start-native-probe")
         vm_ids = vm; native_ids = native
         if mode.startswith("start-"):
             probe = run/"probe-select.txt"; probe.write_text("dev/tenacity/bootstrap/ProtectedLaunch#start#()V\n")
@@ -65,16 +65,16 @@ def main():
         regions=[]
         for name, ids, minimum, backend in [("vm",vm_ids,"java-vm","java-vm"),("native",native_ids,"native","legacy-native")]:
             if (name=="vm" and use_vm) or (name=="native" and use_native): regions.append(dict(id=name,methods=ids,minimum=minimum,allowedBackends=[backend]))
-        policy = dict(schema="facet-policy/1",inputSha256=digest(inputs/"facet.jar"),profile="legacy-validation",regions=regions)
+        policy = dict(schema="lira-policy/1",inputSha256=digest(inputs/"lira.jar"),profile="legacy-validation",regions=regions)
         (run/"policy.json").write_text(json.dumps(policy,indent=2)+"\n")
-        cmd=[java,"-jar",str(inputs/"tool.jar"),"--in",str(inputs/"facet.jar"),"--out",str(output),"--work",str(run/"work"),
+        cmd=[java,"-jar",str(inputs/"tool.jar"),"--in",str(inputs/"lira.jar"),"--out",str(output),"--work",str(run/"work"),
              "--classpath",str(inputs/"deps/*"),"--policy",str(run/"policy.json"),"--report",str(run/"capability.json")]
         if use_vm: cmd += ["--vm-select",str(probe if mode.startswith("start-") else inputs/"vm-select.txt"),"--vm-mapping",str(inputs/"mapping.txt"),"--vm-seed","20261014"]
         if use_vm:
             cmd += ["--vm-frame-mode", args.vm_frame_mode, "--vm-invoke-mode", args.vm_invoke_mode,
                     "--vm-field-mode", args.vm_field_mode]
             if use_native and args.nativeize_runtime: cmd += ["--vm-nativeize-runtime"]
-        if use_native: cmd += ["--select",str(probe if mode.startswith("start-") else inputs/"native-select.txt"),"--mapping",str(inputs/"mapping.txt"),"--cc",os.environ["FACET_CC"],"--targets","windows-x64"]
+        if use_native: cmd += ["--select",str(probe if mode.startswith("start-") else inputs/"native-select.txt"),"--mapping",str(inputs/"mapping.txt"),"--cc",os.environ["LIRA_CC"],"--targets","windows-x64"]
         start=time.perf_counter(); proc=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         (run/"convert.log").write_bytes(proc.stdout)
         receipt=json.loads((run/"capability.json").read_text()) if (run/"capability.json").exists() else None

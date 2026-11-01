@@ -12,7 +12,7 @@
 
 # 新 PowerShell 工作階段啟用 Java、Zig、專案內 Gradle cache／temp
 . ./scripts/environment.ps1
-Invoke-FacetGradle :jar :facet-native:check
+Invoke-LiraGradle :jar :lira-native:check
 
 # 快速驗證五種變體與 Java 8／17；Smoke 結果不得用作正式效能證據
 ./scripts/run-benchmarks.ps1 -Profile Smoke
@@ -24,7 +24,7 @@ Invoke-FacetGradle :jar :facet-native:check
 python ./scripts/summarize-benchmarks.py <results-directory>
 ```
 
-非 IntelliJ 管理的 JDK 可先設定 `$env:FACET_JAVA_HOME = 'C:\path\to\jdk-17'`。環境腳本使用已快取的 Gradle 8.14.5；未快取時使用專案 wrapper。首次建置需要連線至 Zig 官方站與 Maven Central，之後 benchmark 建置使用 `--offline`。
+非 IntelliJ 管理的 JDK 可先設定 `$env:LIRA_JAVA_HOME = 'C:\path\to\jdk-17'`。環境腳本使用已快取的 Gradle 8.14.5；未快取時使用專案 wrapper。首次建置需要連線至 Zig 官方站與 Maven Central，之後 benchmark 建置使用 `--offline`。
 
 ## 測試設計
 

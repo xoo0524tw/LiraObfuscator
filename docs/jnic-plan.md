@@ -1,12 +1,12 @@
-# Facet JNIC 式 Native 化實作計畫
+# Lira JNIC 式 Native 化實作計畫
 
 > **效能驗證補充（2026-10-13）**：Windows Zig 環境與 JMH 基準已補齊，見
 > [benchmark/README.md](../benchmark/README.md) 與 [本次報告](../benchmark/results/2026-10-13/report.md)。
 > 本版仍為共用 C 直譯器，正式測量顯示明顯的分派／JNI 開銷；「Native」不能直接解讀為接近原 Java JIT 的效能。
 
-> **狀態更新(2026-09-28):Phase 0-2 已完成並驗證通過!** `facet-native` 子專案已可運作:
+> **狀態更新(2026-09-28):Phase 0-2 已完成並驗證通過!** `lira-native` 子專案已可運作:
 > 序列化+共用 C 直譯器路線、clinit 重建、加密 blob、zig 編譯、loader 注入全部落地。
-> 驗證:demo 測試程式 22 條檢查全過;「Facet 混淆 → facet-native」完整管線 22 條檢查全過。
+> 驗證:demo 測試程式 22 條檢查全過;「Lira 混淆 → lira-native」完整管線 22 條檢查全過。
 > 剩餘:Phase 3 強化(見 §4)、Linux/macOS 目標、`--exclude` 介面完善。
 >
 > 2026-09-28 基於兩個參考實作的原始碼研究撰寫:
@@ -15,7 +15,7 @@
 
 ## 0. 目標
 
-把 Facet 輸出 jar 中選定的方法,轉成 **ACC_NATIVE 方法**:方法體從 jar 消失、邏輯移進編譯後的動態庫,執行期由注入的載入器解密、載入、註冊。反編譯器只能看到 native 宣告,看不到任何實作。成功標準:Tenacity 以 light 級 Facet 混淆 → 經本工具 → 在 Windows 正常啟動且功能正常,反編譯產物中選定方法無任何可讀邏輯。
+把 Lira 輸出 jar 中選定的方法,轉成 **ACC_NATIVE 方法**:方法體從 jar 消失、邏輯移進編譯後的動態庫,執行期由注入的載入器解密、載入、註冊。反編譯器只能看到 native 宣告,看不到任何實作。成功標準:Tenacity 以 light 級 Lira 混淆 → 經本工具 → 在 Windows 正常啟動且功能正常,反編譯產物中選定方法無任何可讀邏輯。
 
 ## 1. 兩條技術路線的比較(來自實測,不是理論)
 
@@ -30,16 +30,16 @@
 
 **結論:採 kbox 路線(序列化 + 直譯器)為主體**。kbox 的 DevLog 是最有價值的情報——逐指令譯碼路線被他們實測淘汰;直譯器路線在 203 類別的 jar 上做到 49 秒全流程。若日後對熱點方法要極致效能,再按 PhantomShield 的模板法做第二後端(Phase 4)。
 
-## 2. Facet 的既有優勢(比兩個參考者都強的起點)
+## 2. Lira 的既有優勢(比兩個參考者都強的起點)
 
 - **自家 class 檔解析器**(`core/classfile/`)可直接讀寫 jar 內的 class 與常數池——兩個參考者都得依賴 ASM;我們序列化方法體、重映射常數池、改寫 ACC_NATIVE、注入載入器類別,全部用自家模型完成,不需要 ASM。
-- 現成的 archive 讀寫(`core/archive/`)、註解基礎設施(`net.allenpixel.annotation/`)、jar 對照表與測試樣本(demo/SnakeGame.jar)。
-- Facet 先跑完改名與輕度混淆再交給 native 後處理——註冊時用的是改名後的名字,順序天然正確(kbox 的鐵律:native pass 必須在改名之後)。
+- 現成的 archive 讀寫(`core/archive/`)、註解基礎設施(`net.allenpixel.obfuscator.annotation/`)、jar 對照表與測試樣本(demo/SnakeGame.jar)。
+- Lira 先跑完改名與輕度混淆再交給 native 後處理——註冊時用的是改名後的名字,順序天然正確(kbox 的鐵律:native pass 必須在改名之後)。
 
-## 3. 系統組成(facet-native 後處理器)
+## 3. 系統組成(lira-native 後處理器)
 
 ```
-facet.jar(已混淆) ──> 選取器 ──> 序列化器 ──> C 直譯器(共用,手寫一次)
+lira.jar(已混淆) ──> 選取器 ──> 序列化器 ──> C 直譯器(共用,手寫一次)
                           │            │              │
                           │            │         編譯器整合(cl.exe / gcc,分片並行,-O1)
                           │            ▼
@@ -50,7 +50,7 @@ facet.jar(已混淆) ──> 選取器 ──> 序列化器 ──> C 直譯器(
 ```
 
 1. **選取器**:v1 用設定檔(`Class#name#desc` 白/黑名單 + 自動啟發式:≥10 條指令、上限、由大到小);之後加 `@Native`/`@NotNative` 註解。排除:`<init>`/`<clinit>`、abstract、bridge、invokedynamic 方法、JSR/RET、maxStack/maxLocals 超限(>256)。
-2. **序列化器**:走訪 Facet 的 `MethodInfo`/`insn` 模型 → 輸出「opcode 流 + 平行常數池陣列(類別/欄位/方法/字串/int/long/float/double 各自 0-based 索引)」;LDC_W/LDC2_W 正規化、WIDE 支援;位元組流做 per-pc 加密(key 混淆,参照 kbox 的 FNV 式 keystream,與 C 端鏡像)。
+2. **序列化器**:走訪 Lira 的 `MethodInfo`/`insn` 模型 → 輸出「opcode 流 + 平行常數池陣列(類別/欄位/方法/字串/int/long/float/double 各自 0-based 索引)」;LDC_W/LDC2_W 正規化、WIDE 支援;位元組流做 per-pc 加密(key 混淆,参照 kbox 的 FNV 式 keystream,與 C 端鏡像)。
 3. **C 直譯器**(唯一手寫的 C 核心,約 2000 行):handler 表 + computed goto(gcc/clang)/函式指標表(MSVC);union slot 堆疊;例外表完整映對 JVM athrow 語意(清空堆疊→壓入例外→跳 handler,含 0xFFFFFFFF 全捕哨兵);所有 JNI 呼叫經類別/方法/欄位/字串快取(依呼叫者的 classloader 解析)。
 4. **編譯器整合**:偵測順序 cl.exe → mingw gcc → gcc → clang;MSVC 需自動推導 INCLUDE/LIB(kbox 踩過「stdio.h not found」);gcc 路線把 stub 分片成每核心一檔、平行 `-c`、單次連結,**用 -O1 不用 -O2**(kbox:monolithic -O2 編了 50 分鐘;O1 快 2-3 倍、執行速度相同)。無編譯器時優雅降級(方法留在 Java),`failOnError` 可選。
 5. **blob 打包與載入**:DEFLATE → 加密 → 自訂(偽裝過的)magic + salt/nonce/domainTag 標頭;**金鑰不放在 jar 裡**——執行期由硬體指紋 + domainTag 推導(kbox 的 KBNL 設計),解密失敗計數做枚舉保險絲;載入器靜態區塊解壓→暫存檔→System.load→刪除暫存(Windows 用改名再刪),進階模式可做記憶體內 PE 映射;註冊走 `JNI_OnLoad → RegisterNatives`,外加匯出 `registerNatives0(Class)` 兜底(自訂 classloader 下 FindClass 會失敗,這是 kbox 實測的坑);**每個帶 native 的類別其 `<clinit>` 都觸發載入**,不是只靠入口類別。
@@ -58,9 +58,9 @@ facet.jar(已混淆) ──> 選取器 ──> 序列化器 ──> C 直譯器(
 
 ## 4. 分階段里程碑
 
-- **Phase 0(半天)**:建 `facet-native` 專案骨架(Java 主體 + C 直譯器目錄),定設定檔格式;決策點見 §6。
+- **Phase 0(半天)**:建 `lira-native` 專案骨架(Java 主體 + C 直譯器目錄),定設定檔格式;決策點見 §6。
 - **Phase 1(核心 MVP,約 1-2 週)**:opcode 安全子集(算術/載入儲存/常量/基本 invokes 與欄位/基本陣列)端到端打通:SnakeGame 全流程 → 生成 blob → 載入 → 註冊 → 正確執行。不支援的 opcode 直接降級留在 Java。
-- **Phase 2(穩健性,約 1-2 週)**:例外語意完整映對、MONITOR、全部陣列 opcode、字串池、寬索引;最大測試面:Tenacity 以 light 級 Facet 輸出後全量 native 化(排除 Mixin 相關類別——kbox 的 Mixin 崩潰教訓)。
+- **Phase 2(穩健性,約 1-2 週)**:例外語意完整映對、MONITOR、全部陣列 opcode、字串池、寬索引;最大測試面:Tenacity 以 light 級 Lira 輸出後全量 native 化(排除 Mixin 相關類別——kbox 的 Mixin 崩潰教訓)。
 - **Phase 3(強化,約 1 週)**:無金鑰 blob(硬體指紋推導)、暫存檔清除、C 原始碼層字面值加密與 IAT 手動化(選做)、執行期自我完整性檢查(選做,Windows)。
 - **Phase 4(選做)**:PhantomShield 式逐方法 C 生成後端(熱點方法)、VMP 式自訂 VM(參照 kbox `kbox_vmp_core.c` 的兩態 XOR 分派)、對接 Themida/VMProtect。
 

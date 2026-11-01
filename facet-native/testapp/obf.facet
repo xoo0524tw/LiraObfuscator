@@ -1,6 +1,0 @@
-open        "facet-native/testapp/test.jar";
-obfuscate   obfuscateFlow=light
-            encryptStringLiterals=normal
-            lineNumbers=delete
-            changeLogFileOut="facet-native/testapp/obf-change.log";
-saveAll     archiveCompression=all "facet-native/testapp/test-obf.jar";
