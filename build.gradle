@@ -40,6 +40,7 @@ application {
 }
 
 jar {
+    includeEmptyDirs = false
     archiveFileName = 'lira.jar'
     manifest {
         attributes 'Main-Class': 'net.allenpixel.obfuscator.Lira',
@@ -52,6 +53,8 @@ jar {
     if (file('lib/lira-residue.jar').exists()) from(zipTree('lib/lira-residue.jar')) { exclude 'META-INF/**' }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
+
+tasks.named('processResources') { includeEmptyDirs = false }
 
 tasks.register('runJar', JavaExec) {
     dependsOn tasks.named('jar')

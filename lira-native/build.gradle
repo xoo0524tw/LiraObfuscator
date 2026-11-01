@@ -64,6 +64,7 @@ tasks.named('processResources') {
 }
 
 jar {
+    includeEmptyDirs = false
     archiveFileName = 'lira-native.jar'
     manifest {
         attributes 'Main-Class': 'net.allenpixel.obfuscator.nativetool.Main',

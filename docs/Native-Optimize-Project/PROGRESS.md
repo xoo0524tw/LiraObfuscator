@@ -321,3 +321,10 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 直接執行 Python 測試首次因 sandbox 預設 TEMP 無法寫入／清理而失敗；改用專案 .tools/temp 後，harness 的 11 項只剩一個 expected-reject 解析失敗。原因是 escaped package regex 沒被一般字串遷移涵蓋；已改成新命名空間，聚焦 oracle-event 回歸通過。原日誌與各 attempt 保留，完整重跑另記。
 - 此時工具仍為 dirty tree 探索 build。乾淨來源凍結、完整新工具 check／跨 JDK／三後端及 Tenacity 整合待後續事件，不沿用舊效能或 promotion 資格。
 - escaped regex 修正後，harness 完整重跑 **11／11 passed**（40 秒），包含實際 infrastructure-fault、completion oracle 與 receipt 拒絕路徑；日誌為 test-differential-harness-attempt3.log。
+
+### 2026-11-01 乾淨工具首次封裝審查與驗證中止
+
+- `fee6d3a` 乾淨來源建置 8 tasks 全執行，工具與來源凍結於 formal-tool-fee6d3a；前端 `a4cca424eff2a2c41ecf975b6897cc01e64153bc2f69042aa6dd3c0aa2432c10`、後處理 `c5b2f6a3d88cc8e6df3dd98d9f9c84d66a524f30c5c778554e2ac18a62a83950`。新 branding gate 發現前端仍包含已無檔案的舊範本目錄；來源檔已移走，但 Gradle 會打包空目錄。此工具不授予新發行物封裝通過。
+- 已啟動的完整 check 因需要重新封裝而主動中止，exit -1；原日誌、FORMAL-FULL-CHECK-fee6d3a-RECEIPT.json 與 `.evidence/native-optimize/check-1793545709550/` 保留，不能當完整通過。中止前的部分 Java VM match／expected reject 也不擴張為矩陣資格。
+- 中止前另觀察到三個 Native 轉換失敗：Zig 在 compiler runtime／MinGW 建置與 builtin.zig 快取寫入回報 Unexpected。以同一凍結工具、單 fixture 在允許編譯器寫入的執行環境診斷，結果另記；未修改轉換邏輯或將失敗算成 skip。
+- 封裝修正為前端 processResources 與兩個 JAR 排除空目錄。修正後須新建置、新凍結與重新執行 branding／完整 check；原工具及失敗資料不覆寫。
