@@ -1042,7 +1042,7 @@ public class FacetMainWindow extends EscapeClosableFrame implements EdtCallback,
             } else if (jMenuItem == this.classpathItem) {
                 this.showClasspathDialog();
             } else if (jMenuItem == this.aboutItem) {
-                new AboutDialog(this, "About Facet" + Engine.EVALUATION_SUFFIX, this.classRepository.getApplication());
+                new AboutDialog(this, "About Facet", this.classRepository.getApplication());
             } else if (jMenuItem == this.browserHelpItem) {
                 GuiResources.showHelpTopic("016");
             } else if (jMenuItem == this.overviewHelpItem) {

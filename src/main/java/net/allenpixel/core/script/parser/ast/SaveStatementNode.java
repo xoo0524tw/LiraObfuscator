@@ -465,7 +465,6 @@ public abstract class SaveStatementNode extends LiteralParamStatementNode {
                         + " classes in "
                         + (file4 == null ? "" : "\"" + file4.getAbsolutePath() + "\"")
                         + stringBuilder.toString()
-                        + (BasicBlock.getIntegrityState() == -1 ? ' ' : "")
         );
         System.out.println(FacetScriptSimpleNode.getTimestampPrefix() + " Saving " + classRepository1.getTotalClassCount() + " classes...");
         if (file4 == null) {

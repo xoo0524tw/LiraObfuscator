@@ -4,7 +4,6 @@ import net.allenpixel.core.config.HiddenOptionFlags;
 import net.allenpixel.core.config.SystemPropertiesFileLoader;
 import net.allenpixel.core.exceptions.FacetException;
 import net.allenpixel.core.exceptions.FacetRuntimeException;
-import net.allenpixel.core.license.LicenseExpiredException;
 import net.allenpixel.core.util.JavaRuntimeVersion;
 import net.allenpixel.core.util.ObservableHolder;
 import net.allenpixel.core.util.FacetUtils;
@@ -108,9 +107,7 @@ public abstract class FacetApiBase extends StartupErrorMessages {
                 System.err.println("Facet: Unexpected Error (C). Please report the problem to AllenPixel");
             } catch (InvocationTargetException invocationTargetException) {
                 Throwable throwable = invocationTargetException.getTargetException();
-                if (throwable instanceof LicenseExpiredException) {
-                    System.err.println("ERROR: Facet Evaluation has expired: " + throwable.getMessage());
-                } else if (throwable instanceof FacetRuntimeException) {
+                if (throwable instanceof FacetRuntimeException) {
                     System.err.println("Facet: " + throwable.getMessage());
                 } else {
                     printTrimmedStackTrace(throwable, (PrintWriter) observableHolder.getValue());
@@ -335,10 +332,6 @@ public abstract class FacetApiBase extends StartupErrorMessages {
             throw new Exception("Facet: Startup Error. (Check that facet.jar is in classpath) (2)");
         } catch (InvocationTargetException invocationTargetException) {
             Throwable throwable = invocationTargetException.getTargetException();
-            if (throwable instanceof LicenseExpiredException) {
-                throw new Exception("Facet Evaluation has expired: " + throwable.getMessage());
-            }
-
             if (throwable instanceof FacetRuntimeException) {
                 throw new Exception("Facet: " + throwable.getMessage());
             }

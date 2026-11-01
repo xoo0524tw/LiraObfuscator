@@ -44,7 +44,6 @@ import net.allenpixel.core.exceptions.StackAnalysisException;
 import net.allenpixel.core.exceptions.FacetClassNotFoundException;
 import net.allenpixel.core.exceptions.FacetException;
 import net.allenpixel.core.exceptions.FacetProcessingException;
-import net.allenpixel.core.license.LicenseCheckBase;
 import net.allenpixel.core.log.MessageReporter;
 import net.allenpixel.core.obfuscator.constants.IntegerConstantEncryptor;
 import net.allenpixel.core.obfuscator.constants.IntegerEncryptionExclusions;
@@ -331,221 +330,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
 
     
     
-    public boolean checkLicenseTimestamps(long ba, long bb, Object object) throws FacetException, IOException {
-        if (isPermanentLicense()) {
-            return true;
-        }
-        String string = object.getClass().getName();
-        if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-        }
-
-        if (ba > bb) {
-            if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-            }
-
-            return false;
-        } else {
-            String string1 = xorStrings(LicenseCheckBase.getEncodedEvaluationPeriod(), LicenseCheckBase.getXorKey());
-            String string3 = string1;
-            String string5 = string3;
-            long bc = this.m(string5);
-            String string2 = xorStrings(LicenseCheckBase.getEncodedGracePeriod(), LicenseCheckBase.getXorKey());
-            String string4 = string2;
-            String string6 = string4;
-            long bd = this.m(string6);
-            if (ba < bb - bc) {
-                if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-                }
-
-                return false;
-            } else {
-                long be = ba + bd;
-                ClassPathResolver classPathResolver1 = null;
-                boolean bl = false ;
-
-                label339:
-                {
-                    boolean bl2;
-                    label338:
-                    {
-                        label337:
-                        {
-                            label348:
-                            {
-                                try {
-                                    bl = true;
-                                    classPathResolver1 = new ClassPathResolver(System.getProperty("java.class.path"));
-                                    Object[] objects = classPathResolver1.getEntries();
-
-                                    for (int i = 0; i < objects.length; i++) {
-                                        if (objects[i] instanceof File) {
-                                            long bh = ((File) objects[i]).lastModified();
-                                            if (bh > be) {
-                                                if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-                                                }
-
-                                                bl = false;
-                                                break label339;
-                                            }
-                                        } else {
-                                            File file1 = new File(((ZipFile) objects[i]).getName());
-                                            if (file1.exists()) {
-                                                if (file1.lastModified() > be) {
-                                                    if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-                                                    }
-
-                                                    bl2 = false;
-                                                    bl = false;
-                                                    break label338;
-                                                }
-
-                                                if (file1.getName().endsWith("facet.jar")) {
-                                                    ArchiveZipFile archiveZipFile = null;
-                                                    boolean bl1 = false ;
-
-                                                    label325:
-                                                    {
-                                                        label324:
-                                                        {
-                                                            label323:
-                                                            {
-                                                                try {
-                                                                    label321:
-                                                                    {
-                                                                        long bg;
-                                                                        try {
-                                                                            bl1 = true;
-                                                                            archiveZipFile = new ArchiveZipFile(file1);
-                                                                            ZipEntry zipEntry1 = archiveZipFile.getEntry(string.replace('.', '/') + ".class");
-                                                                            if (zipEntry1 == null) {
-                                                                                bl1 = false;
-                                                                                break label323;
-                                                                            }
-
-                                                                            bg = zipEntry1.getTime();
-                                                                            if (bg > be) {
-                                                                                if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-                                                                                }
-
-                                                                                bl1 = false;
-                                                                                break label325;
-                                                                            }
-                                                                        } catch (IOException iOException5) {
-                                                                            bl1 = false;
-                                                                            break label321;
-                                                                        }
-
-                                                                        if (bg != -1L) {
-                                                                            if (ba > bg + bc) {
-                                                                                if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-                                                                                }
-
-                                                                                bl1 = false;
-                                                                                break label324;
-                                                                            }
-
-                                                                            bl1 = false;
-                                                                        } else {
-                                                                            bl1 = false;
-                                                                        }
-                                                                        break label323;
-                                                                    }
-                                                                } finally {
-                                                                    if (bl1) {
-                                                                        if (archiveZipFile != null) {
-                                                                            try {
-                                                                                net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                                                                archiveZipFile.close();
-                                                                            } catch (IOException iOException) {
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-
-                                                                try {
-                                                                    if (archiveZipFile != null) {
-                                                                        try {
-                                                                            net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                                                            archiveZipFile.close();
-                                                                        } catch (IOException iOException3) {
-                                                                        }
-                                                                    }
-                                                                    continue;
-                                                                } catch (
-                                                                        AssertionFailedException assertionFailedException) {
-                                                                    throw assertionFailedException;
-                                                                }
-                                                            }
-
-                                                            try {
-                                                                net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                                                archiveZipFile.close();
-                                                            } catch (IOException iOException4) {
-                                                            }
-                                                            continue;
-                                                        }
-
-                                                        try {
-                                                            net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                                            archiveZipFile.close();
-                                                            bl = false;
-                                                        } catch (IOException iOException2) {
-                                                            bl = false;
-                                                        }
-                                                        break label348;
-                                                    }
-
-                                                    try {
-                                                        net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                                        archiveZipFile.close();
-                                                        bl = false;
-                                                    } catch (IOException iOException1) {
-                                                        bl = false;
-                                                    }
-                                                    break label337;
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    bl = false;
-                                } finally {
-                                    if (bl) {
-                                        if (classPathResolver1 != null) {
-                                            classPathResolver1.close();
-                                        }
-                                    }
-                                }
-
-                                classPathResolver1.close();
-                                if (HiddenOptionFlags.DEBUG_LICENSE_CHECK) {
-                                }
-
-                                return true;
-                            }
-
-                            classPathResolver1.close();
-                            return false;
-                        }
-
-                        classPathResolver1.close();
-                        return false;
-                    }
-
-                    classPathResolver1.close();
-                    return bl2;
-                }
-
-                classPathResolver1.close();
-                return false;
-            }
-        }
-    }
-
-    private static boolean isPermanentLicense() {
-        return true;
-    }
-
     public void obfuscateClassFlow(
             ProgramClass programClass1,
             HashMap hashMap,
@@ -894,10 +678,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                     existingSerializedClassesHandler.applyNameExclusions(nameExclusionSet6, printWriter2);
                 }
 
-                Integer integer2 = 2;
-                Integer integer1 = 3;
-                ObfuscationEngine obfuscationEngine1 = this;
-                classRepository1.recordClassDigests(obfuscationEngine1, integer1, integer2);
                 if (scriptEnvironment1.getSeriousErrorCount() > seriousErrorCount) {
                     String string101 = scriptEnvironment1.getSeriousErrorsText();
                     ea = 81764775538649L;
@@ -1074,22 +854,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                 }
 
                 this.validateClassHierarchy(messageReporter1);
-                String string76 = this.getLicenseDateCode();
-                String string84 = scriptEnvironment1.getLogFileName();
-                short dg = 20803;
-                int dw = -557565592;
-                String string21 = string84;
-                long ch = this.getFileTimestamp(string21);
-                Boolean boolean4 = true;
-                String string22 = string76;
-                long bw = this.decodeLicenseTimestamp(string22, boolean4);
-                ClassRepository classRepository6 = classRepository1;
-                Long long3 = bw;
-                boolean bl33 = this.checkLicenseTimestamps(ch, long3, classRepository6);
-                if (!bl33) {
-                    scriptEnvironment1.incrementPendingMarkerCount();
-                }
-
                 Random random7;
                 label2414:
                 {
@@ -1115,7 +879,7 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                 if (bc != 0) {
                     String string11 = xorStrings("\u0002'5&2$$N$+4s\"(+N?*?s'+*Mm,=s.))Cm*=6a(7\u001a92<s,\"1R\"! s()e_,&;s\"+$I>", "MESSAGE:");
                     observableHolder.setValue(string11);
-                    String string85 = string11 + (bl33 ? "" : (HiddenOptionFlags.DOT_MESSAGE_SUFFIX ? " ." : " "));
+                    String string85 = string11;
                     long dh = 129120864439474L;
                     String string23 = string85;
                     scriptEnvironment1.logMessage(string23);
@@ -1141,7 +905,7 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                     }
 
                     Boolean boolean6 = bl12;
-                    Boolean boolean5 = bl33;
+                    Boolean boolean5 = true;
                     Random random3 = random7;
                     CommonSuperTypeResolver commonSuperTypeResolver5 = commonSuperTypeResolver1;
                     InheritedMemberAnalyzer inheritedMemberAnalyzer = inheritedMemberAnalyzer11;
@@ -1199,7 +963,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                     }
 
                     if (changeLogMapping1.hasParameterObfuscation()) {
-                        dg = 28368;
                         ClassResolver classResolver5 = super.classResolver;
                         Integer integer7 = 53487;
                         ClassResolver classResolver3 = classResolver5;
@@ -1459,7 +1222,7 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                 String string33 = string2;
                 Boolean boolean20 = bl1;
                 Boolean boolean19 = bl15;
-                Boolean boolean18 = bl33;
+                Boolean boolean18 = true;
                 Boolean boolean17 = bl5;
                 Boolean boolean16 = bl14;
                 Boolean boolean15 = bl4;
@@ -2053,7 +1816,7 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                     }
 
                     MethodOverrideAnalyzer methodOverrideAnalyzer1 = new MethodOverrideAnalyzer(
-                            classRepository1, super.classHierarchy, super.classResolver, scriptEnvironment1, super.programClasses.length, bl4, bl33, true
+                            classRepository1, super.classHierarchy, super.classResolver, scriptEnvironment1, super.programClasses.length, bl4, true, true
                     );
                     int ec = super.programClasses.length;
                     MethodOverrideAnalyzer methodOverrideAnalyzer3 = methodOverrideAnalyzer1;
@@ -2957,7 +2720,7 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
 
                     ListMultimap listMultimap6;
                     if (HiddenOptionFlags.USE_PARALLEL && HiddenOptionFlags.PROCESSOR_COUNT >= 2) {
-                        boolean bl38 = bl33;
+                        boolean bl38 = true;
                         listMultimap6 = new ListMultimap(true);
                         Vector vector = new Vector();
                         arrayList5.parallelStream()
@@ -2998,7 +2761,7 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                             FlowObfuscationExclusions flowObfuscationExclusions4 = flowObfuscationExclusions;
                             ScriptEnvironment scriptEnvironment23 = scriptEnvironment1;
                             Boolean boolean52 = bl12;
-                            Boolean boolean51 = bl33;
+                            Boolean boolean51 = true;
                             Integer integer22 = Integer.valueOf(cw);
                             programClass44.obfuscateFlowForParameterChanges(
                                     listMultimap6,
@@ -3352,49 +3115,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                 }
             }
         }
-    }
-
-    public long m(String string) {
-        char[] ba = string.toCharArray();
-        char[] bb = new char[ba.length];
-
-        for (int i = 0; i < ba.length; i++) {
-            char bd = ba[i];
-            if (bd >= '0' && bd <= '9') {
-                if (bd > '0') {
-                    bd = (char) (':' - bd + 48);
-                }
-            } else if (bd >= 'A' && bd <= 'J') {
-                bd = (char) (bd - 17);
-            } else if (bd >= 'K' && bd <= 'T') {
-                bd = (char) (bd - 27);
-            } else if (bd >= 'U' && bd <= 'Z') {
-                bd = (char) (bd - '%');
-            } else if (bd >= 'a' && bd <= 'd') {
-                bd = (char) (bd - '+');
-            } else if (bd >= 'e' && bd <= 'n') {
-                bd = (char) (bd - '5');
-            } else if (bd >= 'o' && bd <= 'x') {
-                bd = (char) (bd - '?');
-            }
-
-            bb[i] = bd;
-        }
-
-        Class<Long> class1 = Long.class;
-        Class[] class2 = new Class[]{String.class};
-        long be = 0L;
-
-        try {
-            Method method1 = class1.getMethod(xorStrings(LicenseCheckBase.getEncodedParseLong(), LicenseCheckBase.getXorKey()), class2);
-            Object[] objects = new Object[]{new String(bb)};
-            be = (Long) method1.invoke(null, objects);
-        } catch (AssertionFailedException assertionFailedException) {
-            throw assertionFailedException;
-        } catch (Exception exception) {
-        }
-
-        return be;
     }
 
     public SetMultiMap insertOpaquePredicates(
@@ -4111,26 +3831,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
         }
     }
 
-    public long getFileTimestamp(String string) {
-        long ba = 0L;
-        if (string != null) {
-            File file1 = new File(string);
-            if (file1.exists()) {
-                Class<?> class1 = file1.getClass();
-                Class[] class2 = new Class[0];
-
-                try {
-                    ba = (Long) class1.getMethod(xorStrings(LicenseCheckBase.getEncodedLastModified(), LicenseCheckBase.getXorKey()), class2).invoke(file1, class2);
-                } catch (AssertionFailedException assertionFailedException) {
-                    throw assertionFailedException;
-                } catch (Exception exception) {
-                }
-            }
-        }
-
-        return ba;
-    }
-
     public void addReferenceObfuscationExclusions(
             NestedMultiMap nestedMultiMap, NestedMultiMap nestedMultiMap1, ReferenceObfuscationExclusions referenceObfuscationExclusions, String string
     ) throws FacetException, IOException {
@@ -4629,11 +4329,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                 printWriter.println("\tLong Constant Encryption performed in class '" + programClass3.getDisplayLocationName() + "'");
             }
         }
-    }
-
-    public long decodeLicenseTimestamp(String string, boolean bl) {
-        String string1 = string;
-        return this.m(string1) + (bl ? 1272694208093L : 0L);
     }
 
     public final void renameClasses(
@@ -5290,10 +4985,6 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                 }
             }
         }
-    }
-
-    public String getLicenseDateCode() {
-        return LicenseCheckBase.getEncodedLicenseKey();
     }
 
     public void markDebugInfoPresence(int ba, Map map1) {

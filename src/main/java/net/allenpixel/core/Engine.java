@@ -1,5 +1,7 @@
 package net.allenpixel.core;
 
+import net.allenpixel.ProductInfo;
+
 import net.allenpixel.core.archive.ArchiveZipFile;
 import net.allenpixel.core.archive.TempFileManager;
 import net.allenpixel.core.archive.FacetFileUtils;
@@ -11,9 +13,6 @@ import net.allenpixel.core.exceptions.AssertionFailedException;
 import net.allenpixel.core.exceptions.FacetException;
 import net.allenpixel.core.exceptions.FacetProcessingException;
 import net.allenpixel.core.exceptions.FacetRuntimeException;
-import net.allenpixel.core.license.LicenseDetails;
-import net.allenpixel.core.license.LicenseExpiredException;
-import net.allenpixel.core.license.ObfuscatedLongDecoder;
 import net.allenpixel.core.log.ConsoleLogReporter;
 import net.allenpixel.core.log.ConsoleMessageReporter;
 import net.allenpixel.core.log.LoadLogWriterTask;
@@ -29,7 +28,6 @@ import net.allenpixel.core.script.parser.ast.FacetScriptASTInput;
 import net.allenpixel.core.ui.StartupDialogCallback;
 import net.allenpixel.core.ui.FacetMainWindow;
 import net.allenpixel.core.ui.component.SwingUtils;
-import net.allenpixel.core.ui.dialog.EvaluationLicenseDialog;
 import net.allenpixel.core.util.BooleanFlag;
 import net.allenpixel.core.util.NoOpCallback;
 import net.allenpixel.core.util.ObservableHolder;
@@ -64,12 +62,10 @@ import java.util.zip.ZipFile;
 import javax.swing.UIManager;
 import java.io.StringReader;
 
-public class Engine extends LicenseDetails {
+public class Engine {
     public static Font defaultFont;
     public static PrintStream savedStdout;
-    public static String validatedExpiryCode;
     
-    public static String evaluationMarker = "__evaluation_license_marker__";
     public static String defaultMidletScript = "trimExclude public *.* extends javax.microedition.midlet.MIDlet;"
             + HiddenOptionFlags.LINE_SEPARATOR
             + HiddenOptionFlags.LINE_SEPARATOR
@@ -97,7 +93,6 @@ public class Engine extends LicenseDetails {
             + HiddenOptionFlags.LINE_SEPARATOR
             + "            lineNumbers=delete;";
     public static long activeInstanceId = -1L;
-    public static final String EVALUATION_SUFFIX = "";
     public String[] bannerLines;
     public String bannerTitle;
 
@@ -167,13 +162,6 @@ public class Engine extends LicenseDetails {
                 bb = ++ba;
             }
         }
-    }
-
-    @Override
-    public String getLicenseField(Object object1, Object object) {
-        int ba = (Integer) object;
-        String string = this.getLicenseToken();
-        return "58#\\u0001\\u00031*\\u0001<\\u000erm".equals(string) ? this.getRawLicenseField(ba).trim() : null;
     }
 
     public void reportFatalError(String string, boolean bl) {
@@ -334,8 +322,7 @@ public class Engine extends LicenseDetails {
             }
 
             Integer integer = 3;
-            String string10 = this.getLicenseField(30828586125445L, integer);
-            boolean bl2 = string10.indexOf(evaluationMarker) != -1;
+
             ObservableHolder observableHolder2 = new ObservableHolder();
             ObservableHolder observableHolder3 = new ObservableHolder();
 
@@ -348,7 +335,7 @@ public class Engine extends LicenseDetails {
                 Boolean boolean5 = false;
                 ObservableHolder observableHolder7 = observableHolder;
                 Boolean boolean4 = false;
-                Boolean boolean3 = bl2;
+
                 Boolean boolean2 = false;
                 ObservableHolder observableHolder6 = observableHolder3;
                 ObservableHolder observableHolder5 = observableHolder2;
@@ -367,7 +354,6 @@ public class Engine extends LicenseDetails {
                         observableHolder5,
                         observableHolder6,
                         boolean2,
-                        boolean3,
                         boolean4,
                         observableHolder7,
                         boolean5,
@@ -457,45 +443,8 @@ public class Engine extends LicenseDetails {
     }
 
     public void initBannerText() throws FacetException, IOException {
-        if (this.bannerTitle == null || this.bannerLines == null) {
-            String string = "Facet" + EVALUATION_SUFFIX + " " + "27.0.0";
-            Integer integer = 1;
-            String string1 = this.getLicenseField(30828586125445L, integer);
-            this.bannerTitle = FacetUtils.getBracketedTimestamp() + " " + string + (string1 != null && !string1.equals("none") ? " - License #" + string1 : "");
-            Integer integer1 = 3;
-            String string2 = this.getLicenseField(30828586125445L, integer1);
-            String string3 = checkEvaluationExpiry(this.getEncodedExpiryTime(), this.getEncodedEvaluationPeriod(), this.getEncodedGracePeriod(), this);
-            string2 = string2 + " " + string3;
-            Integer integer2 = 5;
-            string3 = this.getLicenseField(30828586125445L, integer2);
-            Integer integer3 = 7;
-            String string4 = this.getLicenseField(30828586125445L, integer3);
-            if (string2 != null) {
-                int ba = string2.indexOf("(");
-                if (ba == -1) {
-                    this.bannerLines = new String[8];
-                    this.bannerLines[0] = string2;
-                    this.bannerLines[1] = string3;
-                    this.bannerLines[2] = string4;
-                    this.bannerLines[3] = "Copyright 2026 AllenPixel";
-                    this.bannerLines[4] = "All rights reserved";
-                    this.bannerLines[5] = "Facet by AllenPixel";
-                    this.bannerLines[6] = "www.allenpixel.com";
-                    this.bannerLines[7] = "";
-                } else {
-                    this.bannerLines = new String[9];
-                    this.bannerLines[0] = string2.substring(0, ba);
-                    this.bannerLines[1] = string2.substring(ba);
-                    this.bannerLines[2] = string3;
-                    this.bannerLines[3] = string4;
-                    this.bannerLines[4] = "Copyright 2026 AllenPixel";
-                    this.bannerLines[5] = "All rights reserved";
-                    this.bannerLines[6] = "Facet by AllenPixel";
-                    this.bannerLines[7] = "www.allenpixel.com";
-                    this.bannerLines[8] = "";
-                }
-            }
-        }
+        this.bannerTitle = FacetUtils.getBracketedTimestamp() + " " + ProductInfo.NAME + " " + ProductInfo.VERSION;
+        this.bannerLines = new String[]{"Copyright 2026 AllenPixel", "All rights reserved", ProductInfo.WEBSITE};
     }
 
     public static synchronized void releaseInstanceLock() {
@@ -548,7 +497,7 @@ public class Engine extends LicenseDetails {
 
     public void runProGuardStyle(final String[] array, final Properties properties, final ObservableHolder observableHolder, final boolean b) throws FacetException, IOException {
         acquireInstanceLock();
-        final boolean b2 = this.getLicenseField(30828586125445L, 3).indexOf(Engine.evaluationMarker) != -1;
+
         final ObservableHolder observableHolder2 = new ObservableHolder();
         final ObservableHolder observableHolder3 = new ObservableHolder();
         final ObservableHolder observableHolder4 = new ObservableHolder();
@@ -568,7 +517,7 @@ public class Engine extends LicenseDetails {
             writeEnvironmentInfo(printWriter, null);
             this.initBannerText();
             this.writeBanner(printWriter);
-            final ClassRepository executeScript = this.executeScript(ProGuardInputTranslator.translateCommandLine(array, properties, observableHolder6, observableHolder7, observableHolder8, booleanFlag, file.getAbsolutePath(), printWriter, b), observableHolder6.isValueNull() ? "Facet_log.txt" : ((String) observableHolder6.getValue()), observableHolder7.isValueNull() ? "Facet_TrimLog.txt" : ((String) observableHolder7.getValue()), null, null, null, null, (String) observableHolder8.getValue(), booleanFlag.getValue(), false, null, observableHolder2, observableHolder3, !b, b2, false, observableHolder, true, printWriter);
+            final ClassRepository executeScript = this.executeScript(ProGuardInputTranslator.translateCommandLine(array, properties, observableHolder6, observableHolder7, observableHolder8, booleanFlag, file.getAbsolutePath(), printWriter, b), observableHolder6.isValueNull() ? "Facet_log.txt" : ((String) observableHolder6.getValue()), observableHolder7.isValueNull() ? "Facet_TrimLog.txt" : ((String) observableHolder7.getValue()), null, null, null, null, (String) observableHolder8.getValue(), booleanFlag.getValue(), false, null, observableHolder2, observableHolder3, !b, false, observableHolder, true, printWriter);
             try (final BufferedReader bufferedReader = (BufferedReader) observableHolder3.getValue()) {
             } catch (final IOException ex) {
             }
@@ -679,7 +628,7 @@ public class Engine extends LicenseDetails {
     public Engine(File file1, String string, File file2, String string1, String string2, boolean bl, ObservableHolder observableHolder) throws FacetException, IOException {
         acquireInstanceLock();
         Integer integer = 3;
-        boolean bl1 = this.getLicenseField(30828586125445L, integer).indexOf(evaluationMarker) != -1;
+
         ObservableHolder observableHolder1 = new ObservableHolder();
         ObservableHolder observableHolder2 = new ObservableHolder();
         ClassRepository classRepository1 = null;
@@ -701,7 +650,6 @@ public class Engine extends LicenseDetails {
                     observableHolder1,
                     observableHolder2,
                     true,
-                    bl1,
                     true,
                     observableHolder,
                     false,
@@ -806,140 +754,6 @@ public class Engine extends LicenseDetails {
 
     
     
-    public static String checkEvaluationExpiry(String string, String string1, String string2, Object object) throws FacetException, IOException {
-        if (isPermanentLicense()) {
-            validatedExpiryCode = string;
-            return "unlimited";
-        }
-        try {
-            String string3 = object.getClass().getName();
-            SimpleDateFormat simpleDateFormat = new SimpleDateFormat("dd MMM yyyy");
-            TimeZone timeZone = TimeZone.getDefault();
-            simpleDateFormat.setTimeZone(timeZone);
-            long ba = ObfuscatedLongDecoder.decodeLong(string);
-            long bb = ObfuscatedLongDecoder.decodeLong(string1);
-            long bc = ObfuscatedLongDecoder.decodeLong(string2);
-            Date date = new Date(ba);
-            String string4 = simpleDateFormat.format(date);
-            long bd = System.currentTimeMillis();
-            if (bc * 4L * 4L != bb) {
-                String string5 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (01)" : "");
-                throw new LicenseExpiredException(string5);
-            }
-
-            if (bd > ba) {
-                String string6 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (02)" : "");
-                throw new LicenseExpiredException(string6);
-            }
-
-            if (bd < ba - bb) {
-                String string7 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (03)" : "");
-                throw new LicenseExpiredException(string7);
-            }
-
-            validatedExpiryCode = string;
-            long be = bd + bc;
-            ClassPathResolver classPathResolver1 = new ClassPathResolver(System.getProperty("java.class.path"));
-            Object[] objects = classPathResolver1.getEntries();
-
-            for (int i = 0; i < objects.length; i++) {
-                if (objects[i] instanceof File) {
-                    long bh = ((File) objects[i]).lastModified();
-                    if (bh > be) {
-                        String string8 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (04)" : "");
-                        throw new LicenseExpiredException(string8);
-                    }
-                } else {
-                    File file1 = new File(((ZipFile) objects[i]).getName());
-                    if (file1.exists()) {
-                        if (file1.lastModified() > be) {
-                            String string9 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (05)" : "");
-                            throw new LicenseExpiredException(string9);
-                        }
-
-                        if (file1.getName().endsWith("facet.jar")) {
-                            ArchiveZipFile archiveZipFile = null;
-                            boolean bl = false ;
-
-                            label204:
-                            {
-                                try {
-                                    bl = true;
-                                    archiveZipFile = new ArchiveZipFile(file1);
-                                    ZipEntry zipEntry1 = archiveZipFile.getEntry(string3.replace('.', '/') + ".class");
-                                    if (zipEntry1 != null) {
-                                        long time = zipEntry1.getTime();
-                                        if (time > be) {
-                                            String string10 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (06)" : "");
-                                            throw new LicenseExpiredException(string10);
-                                        }
-
-                                        if (time != -1L) {
-                                            if (bd > time + bb) {
-                                                String string11 = string4 + (HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (07)" : "");
-                                                throw new LicenseExpiredException(string11);
-                                            }
-
-                                            archiveZipFile.close();
-                                            bl = false;
-                                        } else {
-                                            archiveZipFile.close();
-                                            bl = false;
-                                        }
-                                    } else {
-                                        bl = false;
-                                    }
-                                    break label204;
-                                } catch (IOException iOException3) {
-                                    bl = false;
-                                } finally {
-                                    if (bl) {
-                                        if (archiveZipFile != null) {
-                                            try {
-                                                net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                                archiveZipFile.close();
-                                            } catch (IOException iOException) {
-                                            }
-                                        }
-                                    }
-                                }
-
-                                try {
-                                    if (archiveZipFile != null) {
-                                        try {
-                                            net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                            archiveZipFile.close();
-                                        } catch (IOException iOException1) {
-                                        }
-                                    }
-                                    continue;
-                                } catch (NumberFormatException numberFormatException) {
-                                    throw numberFormatException;
-                                }
-                            }
-
-                            try {
-                                net.allenpixel.core.util.FacetUtils.<java.io.IOException>mayThrow();
-                                archiveZipFile.close();
-                            } catch (IOException iOException2) {
-                            }
-                        }
-                    }
-                }
-            }
-
-            classPathResolver1.close();
-            return string4;
-        } catch (NumberFormatException numberFormatException1) {
-            String string12 = HiddenOptionFlags.SHOW_EXPIRY_ERROR_CODES ? " (08)" : "";
-            throw new LicenseExpiredException(string12);
-        }
-    }
-
-    private static boolean isPermanentLicense() {
-        return true;
-    }
-
     public static void writeEnvironmentInfo(PrintWriter printWriter, Properties properties1) {
         Properties properties3;
         if (properties1 != null) {
@@ -994,7 +808,7 @@ public class Engine extends LicenseDetails {
 
     public void startGui(ObservableHolder observableHolder) throws FacetException, IOException {
         Integer integer = 3;
-        boolean bl = this.getLicenseField(30828586125445L, integer).indexOf(evaluationMarker) != -1;
+
         boolean bl1 = false;
         if (HiddenOptionFlags.LAF_NAME != null) {
             try {
@@ -1023,7 +837,7 @@ public class Engine extends LicenseDetails {
         ObservableHolder observableHolder1 = new ObservableHolder();
         String string1 = getSavedClasspath();
         FacetClasspath facetClasspath = new FacetClasspath(string1);
-        ClassRepository classRepository1 = new ClassRepository(observableHolder1, facetClasspath, false, bl, FacetFileUtils.caseSensitiveFileSystem, false, this);
+        ClassRepository classRepository1 = new ClassRepository(observableHolder1, facetClasspath, false, FacetFileUtils.caseSensitiveFileSystem, false, this);
         BooleanFlag booleanFlag = new BooleanFlag(false);
         ObservableHolder observableHolder2 = new ObservableHolder();
         ObservableHolder observableHolder3 = new ObservableHolder();
@@ -1095,7 +909,7 @@ public class Engine extends LicenseDetails {
         LoadLogWriterTask loadLogWriterTask = new LoadLogWriterTask(this, consoleMessageReporter, classRepository1, noOpCallback, printWriter1);
         new Thread(loadLogWriterTask).start();
         FacetMainWindow facetMainWindow = new FacetMainWindow(
-                "Facet" + EVALUATION_SUFFIX, classRepository1, observableHolder1, facetClasspath, printWriter1, HiddenOptionFlags.USER_PREFERENCES
+                "Facet", classRepository1, observableHolder1, facetClasspath, printWriter1, HiddenOptionFlags.USER_PREFERENCES
         );
         classRepository1.addObserver(facetMainWindow);
         Dimension dimension = facetMainWindow.getSize();
@@ -1163,11 +977,11 @@ public class Engine extends LicenseDetails {
 
     public Engine(final String s, final String s2, final String s3, final String s4, final String s5, final String s6, final String s7, final String s8, final boolean b, final boolean b2, final Properties properties, final ObservableHolder observableHolder) throws FacetException, IOException {
         acquireInstanceLock();
-        final boolean b3 = this.getLicenseField(30828586125445L, 3).indexOf(Engine.evaluationMarker) != -1;
+
         final ObservableHolder observableHolder2 = new ObservableHolder();
         final ObservableHolder observableHolder3 = new ObservableHolder();
         try {
-            final ClassRepository executeScript = this.executeScript(s, s2, s3, s4, s5, s6, s7, s8, b, b2, properties, observableHolder2, observableHolder3, true, b3, false, observableHolder, false, null);
+            final ClassRepository executeScript = this.executeScript(s, s2, s3, s4, s5, s6, s7, s8, b, b2, properties, observableHolder2, observableHolder3, true, false, observableHolder, false, null);
             try {
                 final BufferedReader bufferedReader = (BufferedReader) observableHolder3.getValue();
                 if (bufferedReader != null) {
@@ -1228,7 +1042,6 @@ public class Engine extends LicenseDetails {
             ObservableHolder observableHolder,
             ObservableHolder observableHolder1,
             boolean bl2,
-            boolean bl3,
             boolean bl4,
             ObservableHolder observableHolder2,
             boolean bl5,
@@ -1236,7 +1049,7 @@ public class Engine extends LicenseDetails {
     ) throws FacetException, FacetScriptParseException, IOException {
         ObservableHolder observableHolder3 = new ObservableHolder();
         FacetClasspath facetClasspath = new FacetClasspath(System.getProperty("java.class.path"));
-        ClassRepository classRepository1 = new ClassRepository(observableHolder3, facetClasspath, bl, bl3, FacetFileUtils.caseSensitiveFileSystem, bl5, this);
+        ClassRepository classRepository1 = new ClassRepository(observableHolder3, facetClasspath, bl, FacetFileUtils.caseSensitiveFileSystem, bl5, this);
         ScriptEnvironment scriptEnvironment1 = new ScriptEnvironment(
                 classRepository1, facetClasspath, bl, string1, string2, string3, string4, string5, string6, string7, bl2, bl4, bl5
         );

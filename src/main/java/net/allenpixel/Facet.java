@@ -6,7 +6,6 @@ import net.allenpixel.core.config.SystemPropertiesFileLoader;
 import net.allenpixel.core.engine.StartupErrorMessages;
 import net.allenpixel.core.engine.FacetApiBase;
 import net.allenpixel.core.exceptions.CorruptHierarchyException;
-import net.allenpixel.core.license.LicenseExpiredException;
 import net.allenpixel.core.util.JavaRuntimeVersion;
 import net.allenpixel.core.util.ObservableHolder;
 import net.allenpixel.core.util.FacetUtils;
@@ -124,10 +123,8 @@ public class Facet extends FacetApiBase {
                 {
                     block30:
                     {
-                        block28:
                         {
                             throwable = invocationTargetException.getTargetException();
-                            if (throwable instanceof LicenseExpiredException) break block28;
                             if (!(throwable instanceof CorruptHierarchyException)) break block29;
                             PrintWriter printWriter = (PrintWriter) ((ObservableHolder) object2).getValue();
                             System.err.println(StartupErrorMessages.LINE_SEPARATOR + "Unexpected Error (D). Please report the problem to " + "AllenPixel" + StartupErrorMessages.LINE_SEPARATOR);
@@ -139,8 +136,6 @@ public class Facet extends FacetApiBase {
                             throwable2.printStackTrace(printWriter);
                             break block30;
                         }
-                        System.err.println(StartupErrorMessages.LINE_SEPARATOR + "Evaluation has expired : " + throwable.getMessage() + StartupErrorMessages.LINE_SEPARATOR);
-                        System.exit(1);
                     }
                     System.exit(1);
                 }

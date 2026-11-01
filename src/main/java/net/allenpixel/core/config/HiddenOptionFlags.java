@@ -398,7 +398,6 @@ public abstract class HiddenOptionFlags extends SystemEnvironmentConstants {
     public static final String EXCEPTION_OBFUSCATION_USE_EXCEPTION;
     public static final String EXCEPTION_OBFUSCATION_EXTRA_EXCEPTIONS;
     public static final boolean FLOW_EXCLUDES_EXCEPTION_OBFUSCATION;
-    public static final boolean SHOW_EXPIRY_ERROR_CODES;
     public static final String STACK_MAP_ALGORITHM;
     public static final boolean FORCE_FULL_STACK_MAP_FRAMES;
     public static final boolean REBUILD_ALL_STACK_MAPS;
@@ -407,7 +406,6 @@ public abstract class HiddenOptionFlags extends SystemEnvironmentConstants {
     public static final String AUTO_REFLECTION_MAX_CANDIDATES;
     public static final boolean AUTO_REFLECTION_METHOD_KEYS;
     public static final String RANDOM_SEED;
-    public static final boolean DEBUG_LICENSE_CHECK;
     public static final boolean PROGUARD_STYLE;
     public static final String DEFAULT_DIR;
     public static final boolean MARK_GENERATED_CLASS_NAMES;
@@ -622,10 +620,6 @@ public abstract class HiddenOptionFlags extends SystemEnvironmentConstants {
                         "b5029b7ef4642c377addef9a3f3ed30e4bb2259638e797fa0d2f92d74a4f99b71e9a290176964e695c8c0eeb6edc08a67c042adc3eb5a980df3db3f6e96d1dce", "false"
                 )
                 .equals("true");
-        SHOW_EXPIRY_ERROR_CODES = FacetUtils.getHashedSystemProperty(
-                        "b8288aa599af0d36d92e3c3f223af6b64ec430486783c933f4db81a72955c338dc7ed82607e30f855cd375cb4fc7ade0c00b686ca00040dcb015061bd69e7733", "false"
-                )
-                .equals("true");
         STACK_MAP_ALGORITHM = FacetUtils.getHashedSystemProperty(
                 "320b3f3135ed48d14e719bf8b4a70d3ce35ce4f5bcb1d30261658b4d87d1d427621def69871319bb9dfd93f6f188b9937e9691f03b42dffc22a0aa24c6ae7129", "0"
         );
@@ -657,10 +651,6 @@ public abstract class HiddenOptionFlags extends SystemEnvironmentConstants {
         RANDOM_SEED = FacetUtils.getHashedSystemProperty(
                 "9c6aa07bfdb5188e69d5e22c528ade723d655ecac87289a4053caad541710ffe04b85765690cda8076da09adb43dac6a3fcf4c5740399804d7ff2f98cd5890d3"
         );
-        DEBUG_LICENSE_CHECK = FacetUtils.getHashedSystemProperty(
-                        "1d7803f5379c5e85eff22c072ce7dbc7610d39293c4b7db2d5f00480aed6252caac6bcf39e98b35a6a5e3a8356ebdb66a1300690056e7979e3c71ce459dff57f", "false"
-                )
-                .equals("true");
         FacetUtils.getHashedSystemProperty(
                 "c13ccc94347760bd8f2e2cbc1478773b3fe5e494370b633433e85b71a981bd4579b53c46e68aa7ca5513c4d5a5bbf36e87926a992cae0842d82f1bfe712a35a0"
         );

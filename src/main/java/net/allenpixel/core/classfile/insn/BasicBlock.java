@@ -4,7 +4,6 @@ import net.allenpixel.core.classfile.hierarchy.ClassRepository;
 import net.allenpixel.core.classfile.hierarchy.CommonSuperTypeResolver;
 import net.allenpixel.core.config.HiddenOptionFlags;
 import net.allenpixel.core.exceptions.FacetException;
-import net.allenpixel.core.license.EncodedKeyTable;
 import net.allenpixel.core.script.ScriptEnvironment;
 import net.allenpixel.core.util.EmptyEnumeration;
 import net.allenpixel.core.util.NonNullList;
@@ -23,8 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-public class BasicBlock extends EncodedKeyTable implements Comparable {
-    public static int integrityState;
+public class BasicBlock implements Comparable {
     public List jsrCallers;
     private BasicBlock jsrReturnBlock;
     private BasicBlock subroutineEntry;
@@ -200,14 +198,7 @@ public class BasicBlock extends EncodedKeyTable implements Comparable {
                     set1,
                     bl,
                     string,
-                    (
-                            HiddenOptionFlags.skipFrameCompatibilityCheck
-                                    || HiddenOptionFlags.FRAME_CHECK_MODE == null && !HiddenOptionFlags.ENFORCE_FRAME_CHECK
-                                    || HiddenOptionFlags.FORCE_SKIP_FRAME_CHECK
-                    )
-                            && !this.checkClassDigests(((ClassRepository) commonSuperTypeResolver1.getHierarchyQuery()).getClassDigests(), scriptEnvironment1)
-                            ? -1
-                            : 1
+                    1
             )
                     && stackFrameState.getSubroutineEntryLabel() == stackFrameStates[i].getSubroutineEntryLabel()) {
                 observableHolder.setValue(this);
@@ -270,36 +261,6 @@ public class BasicBlock extends EncodedKeyTable implements Comparable {
         return -1;
     }
 
-    public boolean checkClassDigests(Set set1, ScriptEnvironment scriptEnvironment1) {
-        synchronized (this.getClass()) {
-            int bb;
-            if (integrityState == 0) {
-                if (set1.size() != 5) {
-                    integrityState = -1;
-                    scriptEnvironment1.incrementPendingMarkerCount();
-                    return false;
-                }
-
-                int ba = 0;
-
-                for (Iterator iterator = set1.iterator(); iterator.hasNext(); ba++) {
-                    if (!FacetUtils.xorStringWithKey((String) iterator.next(), "java/lang/Object").equalsIgnoreCase(this.getEncodedKey(ba))) {
-                        integrityState = -1;
-                        scriptEnvironment1.incrementPendingMarkerCount();
-                        return false;
-                    }
-                }
-
-                integrityState = 1;
-                bb = integrityState;
-            } else {
-                bb = integrityState;
-            }
-
-            return bb == 1;
-        }
-    }
-
     public boolean hasRetBlocks() {
         return this.retBlocks != null && this.retBlocks.size() > 0;
     }
@@ -320,10 +281,6 @@ public class BasicBlock extends EncodedKeyTable implements Comparable {
         if (!this.successors.contains(basicBlock1)) {
             this.successors.add(basicBlock1);
         }
-    }
-
-    public static int getIntegrityState() {
-        return integrityState;
     }
 
     public boolean isHeader() {

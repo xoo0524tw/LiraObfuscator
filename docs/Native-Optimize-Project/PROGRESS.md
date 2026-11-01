@@ -300,3 +300,12 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 候選 final.jar SHA-256 de469306183bf16459ce076463c2d54ff4eecf84041b791025aed5ac101f4873。Windows 本機受控場景涵蓋模組、Discord、事件／設定、Aura／AirPush、協議 GUI／命令及 loopback TCP 壓縮區塊／聊天；對照基線通過，無 linkage error。Tenacity 工具回歸最終 23／23 passed。
 - 本機效能未合格：第一輪配對中位數 p95 約 +14%；後續相同未混淆包的控制本身相差約 20% 與 36%，第二輪依事前穩定度閘標記 measurement-unstable。使用者確認維持 Armoury Crate 效能模式，沒有切換全域電源配置。不能把波動全歸因於混淆，也不能宣稱 +5% 已達標。
 - 詳細產品證據在 Tenacity target/obfuscation-evidence/20261030/ 與 docs/obfuscation-reenable-20261030.md。高版本 Via、其餘平台 runtime、穩定產品效能及遠端 CI 仍未通過；本事件沒有授予工具的全域 promotion，也未 push／merge／release。
+
+### 2026-11-01 Lira 1.0.0 遷移啟動與授權機制拆除
+
+- 使用者授權將參數註解分支快轉併入本機 main（`2f729d8`），並建立 `codex/lira-rebrand`。名稱、套件、相容性及 Tenacity 範圍依 `docs/Lira-Rebrand/PLAN.md`；未推送遠端。
+- 乾淨來源基線、前端與後處理工具凍結於 `.evidence/native-optimize/lira-rebrand-20261101/baseline/`。前端 SHA-256 `9dcb81b90e3491910903693896b591b3392dbcbb7e9b08e6ecef7a7555174986`；新建的原後處理工具為 `23c5c61ec9d041e2835c7cb73ad21d79cce9550d51ae4eb34c9ebba661ff2f20`。工具與來源 ZIP 的完整身分在 BASELINE-RECEIPT.json。
+- 拆除到期／時間戳檢查、假授權欄位、評估版 GUI、授權例外、edition 參數、相關繼承與 JAR 時間戳重寫。亦拆除只為工具自身固定五類別簽章服務的 digest 鏈；輸入類別 digest／重複判定及輸出 verifier 不移除。流程混淆仍使用的編碼類別名稱 helper 搬離授權套件。
+- 第一輪編譯因殘留授權判斷結果變數出現七個錯誤；修正後第二輪建置通過，但實際開啟 JAR 因舊自我 digest 走訪固定繼承深度遇到空 superclass 而失敗。原失敗 HTML、執行日誌與輸出留在各 attempt 目錄。拆除該自我簽章鏈後第三輪建置通過。前端測試 attempt2 曾將證據目錄中的 license 字樣誤判為授權 UI，已收窄為實際訊息；原輸出保留。
+- 授權拆除工具 SHA-256 `7a7531459ac8706d83d4e9f36d81c35bec8e01ba0c4ebb1b1ad0a512dfb0f82f`。`license-frontend-attempt3/report.json` 通過：候選／原基線 × none／light × JDK 8／17 共八個執行結果與 plain 相同，另驗證新註解消費、parse-only，以及重新命名 JAR／變動 ZIP 與檔案時間後可執行。`license-parameter-annotations-attempt2/report.json` 的序列／平行兩輪通過。
+- 以上僅為改名前的前端範圍證據。名稱／套件／格式遷移、完整後處理矩陣與 Tenacity 新組合尚待驗證，不授予效能或全域 promotion 資格。
