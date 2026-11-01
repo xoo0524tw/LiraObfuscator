@@ -1,6 +1,6 @@
-# Facet
+# Lira
 
-Facet 是一套 Java 位元組碼混淆器,現為 AllenPixel 的客製化混淆工具,主要用於混淆自有專案(例如 Tenacity)。
+LiraObfuscator（Lira）是 AllenPixel 的私人 Java 位元組碼混淆／保護工具，主要用於自有專案，例如 Tenacity。正式套件為 `net.allenpixel.obfuscator`，版本由 `gradle.properties` 管理。
 
 ## 功能總覽
 
@@ -18,18 +18,18 @@ Facet 是一套 Java 位元組碼混淆器,現為 AllenPixel 的客製化混淆�
 
 ## 快速開始
 
-```bash
+```powershell
 # 建置(需要 JDK 17+,編譯目標 Java 8)
-./gradlew jar          # 產出 build/libs/facet.jar
+./gradlew.bat :jar :lira-native:jar          # 產出 lira.jar 與 lira-native.jar
 
 # 圖形介面
-java -jar build/libs/facet.jar
+java -jar build/libs/lira.jar
 
 # 命令列執行腳本
-java -jar build/libs/facet.jar myscript.facet
+java -jar build/libs/lira.jar myscript.lira
 
 # 只解析腳本不執行
-java -jar build/libs/facet.jar -p myscript.facet
+java -jar build/libs/lira.jar -p myscript.lira
 ```
 
 腳本範例(完整語法見 `docs/dev-guide.md`):
@@ -53,6 +53,6 @@ saveAll     archiveCompression=all "output.jar";
 
 ## 專案狀態
 
-- 2026-09:完成全面更名(com.zelix → net.allenpixel、klassmaster → core、KlassMaster → Engine、Zkm*/ZKM* → Facet*),編譯通過,demo 煙霧測試 none/light 級通過。
-
-- 2026-10-15：Native／VM P0／P1 收尾完成（指定能力與契約）。32 fixture 雙 JDK、51 contracts／23 report cases、29 output cases、32M retention、產品五模式及 66 點新基線已交付；P2 planned，performance／protection／promotion 未通過，release-good 未建立。詳見 [收尾結果](docs/Native-Optimize-Project/CLOSEOUT-RESULTS-2026-10-15.md)。
+- Lira 1.0.0 名稱與套件遷移進行中；授權／評估版機制已拆除。新產品不提供舊入口、設定或 runtime 相容層。
+- 目前資格與未完成範圍以 [PROGRESS.md](docs/Native-Optimize-Project/PROGRESS.md) 為準；現行建置與驗證見 [驗證說明](docs/Lira-Rebrand/VERIFICATION.md)。
+- 工具位置集中於 `tool-layout.json`，可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫，保留未來合併模組的空間。舊版操作與結果保留於歷史資料，不轉授新產物資格。

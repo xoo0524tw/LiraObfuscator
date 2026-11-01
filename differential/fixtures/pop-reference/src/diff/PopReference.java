@@ -7,7 +7,7 @@ import java.util.Map;
  * Lifter.applyShape maps 0x57 (pop) to `return pop(sk, kd, 5)` (Lifter.java:251), which
  * demands an int-kind operand and returns a negative depth for anything else. The walker
  * turns that into LiftFail, so any method that discards a reference-returning call is
- * skipped. The tool still exits 0 and only logs `[facet-vm] skipped ...`.
+ * skipped. The tool still exits 0 and only logs `[lira-vm] skipped ...`.
  *
  * 0x58 (pop2) has the same defect in its two-cat-1 branch: it pops kind 5 twice, so two
  * discarded references fail while a discarded long or double succeeds.

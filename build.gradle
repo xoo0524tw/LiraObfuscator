@@ -3,8 +3,10 @@ plugins {
     id 'application'
 }
 
-group = 'net.allenpixel'
-version = ''
+allprojects {
+    group = 'net.allenpixel.obfuscator'
+    version = rootProject.version
+}
 
 java {
     sourceCompatibility = JavaVersion.VERSION_1_8
@@ -17,9 +19,9 @@ dependencies {
     
     implementation files('lib/ant-1.10.11.jar', 'lib/stubs-wtk.jar')
     
-    if (file('lib/facet-runtime.jar').exists()) implementation files('lib/facet-runtime.jar')
+    if (file('lib/lira-runtime.jar').exists()) implementation files('lib/lira-runtime.jar')
     
-    if (file('lib/facet-residue.jar').exists()) implementation files('lib/facet-residue.jar')
+    if (file('lib/lira-residue.jar').exists()) implementation files('lib/lira-residue.jar')
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -34,14 +36,20 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 application {
-    mainClass = 'net.allenpixel.Facet'
+    mainClass = 'net.allenpixel.obfuscator.Lira'
 }
 
 jar {
-    manifest { attributes 'Main-Class': 'net.allenpixel.Facet' }
+    archiveFileName = 'lira.jar'
+    manifest {
+        attributes 'Main-Class': 'net.allenpixel.obfuscator.Lira',
+                   'Implementation-Title': 'LiraObfuscator',
+                   'Implementation-Version': project.version,
+                   'Implementation-Vendor': 'AllenPixel'
+    }
     
-    if (file('lib/facet-runtime.jar').exists()) from(zipTree('lib/facet-runtime.jar')) { exclude 'META-INF/**' }
-    if (file('lib/facet-residue.jar').exists()) from(zipTree('lib/facet-residue.jar')) { exclude 'META-INF/**' }
+    if (file('lib/lira-runtime.jar').exists()) from(zipTree('lib/lira-runtime.jar')) { exclude 'META-INF/**' }
+    if (file('lib/lira-residue.jar').exists()) from(zipTree('lib/lira-residue.jar')) { exclude 'META-INF/**' }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
 
@@ -56,4 +64,33 @@ tasks.register('runJar', JavaExec) {
 tasks.named('run', JavaExec) {
     dependsOn tasks.named('jar')
     classpath = files(tasks.named('jar').get().archiveFile) + configurations.runtimeClasspath
+}
+
+tasks.register('freezeFrontendTool') {
+    dependsOn jar
+    doLast {
+        def root = rootProject.file('.evidence/native-optimize').toPath()
+        java.nio.file.Files.createDirectories(root)
+        def destination = java.nio.file.Files.createTempDirectory(root, 'lira-frontend-tool-')
+        def frozen = destination.resolve('lira.jar')
+        java.nio.file.Files.copy(tasks.named('jar').get().archiveFile.get().asFile.toPath(), frozen)
+        ext.frozenToolJar = frozen.toFile()
+    }
+}
+
+['FrontendContracts': 'check-frontend-contracts.py', 'ParameterAnnotations': 'lira-parameter-annotations-check.py'].each { name, script ->
+    tasks.register('verify' + name, Exec) {
+        dependsOn 'freezeFrontendTool'
+        workingDir rootProject.projectDir
+        doFirst {
+            if (!project.hasProperty('p2Java8'))
+                throw new GradleException('Frontend verification requires -Pp2Java8=<Java 8 executable>')
+            def java8Home = rootProject.file(project.property('p2Java8')).parentFile.parentFile
+            def destination = rootProject.file('.evidence/native-optimize/lira-' + name.toLowerCase() + '-' + java.time.Instant.now().toEpochMilli())
+            commandLine 'python', 'scripts/' + script, '--tool-jar', tasks.named('freezeFrontendTool').get().frozenToolJar.absolutePath,
+                    '--compiler-home', System.getProperty('java.home'), '--java8-home', java8Home.absolutePath,
+                    '--out', destination.absolutePath
+        }
+    }
+    tasks.named('check') { dependsOn 'verify' + name }
 }

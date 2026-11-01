@@ -15,11 +15,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--matrix", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--java8", type=Path, default=os.environ.get("FACET_TEST_JAVA8"))
+    ap.add_argument("--java8", type=Path, default=os.environ.get("LIRA_TEST_JAVA8"))
     a = ap.parse_args(); matrix = a.matrix.resolve(); out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     inputs = out / "inputs"; inputs.mkdir()
-    shutil.copy2(matrix / "inputs/facet-native.jar", inputs / "tool.jar")
+    shutil.copy2(matrix / "inputs/lira-native.jar", inputs / "tool.jar")
     shutil.copytree(ROOT / "differential/contracts", inputs / "contracts")
     for name in ("check-report-contracts.py", "classfile_inspect.py", "differential-check.py"):
         shutil.copy2(Path(__file__).with_name(name), inputs / name)
@@ -41,7 +41,7 @@ def main():
                "--work", str(run / "work"), "--report", str(receipt), "--vm-seed", "20261014"] + flags
         code, text, timeout = d.run(cmd, ROOT, 300); d.write_output(run / "convert.log", text)
         assert not timeout, name
-        report = json.loads(receipt.read_text(encoding="utf-8")); assert report["schema"] == "facet-conversion/2"
+        report = json.loads(receipt.read_text(encoding="utf-8")); assert report["schema"] == "lira-conversion/2"
         if reason or infrastructure:
             assert code != 0 and d.sha256(output) == original, name
             if infrastructure:
@@ -79,7 +79,7 @@ def main():
             else: assert value == baseline, "discovery runtime mismatch"
 
     def policy(name, method, minimum="java-vm", backends=None, profile="legacy-validation", digest=original):
-        obj = dict(schema="facet-policy/1", inputSha256=digest, profile=profile,
+        obj = dict(schema="lira-policy/1", inputSha256=digest, profile=profile,
                    regions=[dict(id="required", methods=[method], minimum=minimum,
                                  allowedBackends=backends or ["java-vm", "native-vm"])])
         path = inputs / (name + ".json"); path.write_text(json.dumps(obj), encoding="utf-8"); return path
@@ -127,10 +127,10 @@ def main():
     receipts = list(work.glob("run-*/capability-report.json")); stages = list(work.glob("run-*/vm-stage.jar"))
     assert len(receipts) == len(stages) == 1
     receipt, stage = receipts[0], stages[0]; data = json.loads(receipt.read_text(encoding="utf-8"))
-    assert data["schema"] == "facet-conversion/2" and data["autoRuntimeMethods"] and data["nativeSemanticsBridges"]
+    assert data["schema"] == "lira-conversion/2" and data["autoRuntimeMethods"] and data["nativeSemanticsBridges"]
     assert not d.verify_receipt(output, receipt, "java-vm", selections)
     assert not d.verify_receipt(output, receipt, "legacy-native", [selections[0]], native_input=stage)
-    assert any(r["originIdentity"].startswith("net/allenpixel/vmrt/VM#run#") and r["reasonCode"] == "SIGNATURE_POLYMORPHIC"
+    assert any(r["originIdentity"].startswith("net/allenpixel/obfuscator/vmrt/VM#run#") and r["reasonCode"] == "SIGNATURE_POLYMORPHIC"
                for r in data["autoRuntimeMethods"] if r["status"] == "rejected")
     for index, runtime in enumerate(runtimes):
         baseline = None
@@ -153,10 +153,10 @@ def main():
     false_receipt("false-helper-hash", lambda r: r["nativeSemanticsBridges"][0].update(codeSha256="0" * 64))
     false_receipt("false-input-hash", lambda r: r.update(nativePassInputSha256="0" * 64))
     false_receipt("false-class-binding", lambda r: r["autoRuntimeMethods"][0].update(inputClassSha256="0" * 64))
-    false_receipt("false-origin", lambda r: r["autoRuntimeMethods"][0].update(originIdentity="net/allenpixel/vmrt/Unknown#m#()V"))
+    false_receipt("false-origin", lambda r: r["autoRuntimeMethods"][0].update(originIdentity="net/allenpixel/obfuscator/vmrt/Unknown#m#()V"))
     rejected = next(i for i, r in enumerate(data["autoRuntimeMethods"]) if r["status"] == "rejected" and r["reasonCode"] == "SIGNATURE_POLYMORPHIC")
     false_receipt("false-auto-conversion", lambda r: r["autoRuntimeMethods"][rejected].update(status="converted", converted=True))
-    result = dict(schema="facet-report-contract-check/1", cases=results, runtimePaths=runtimes,
+    result = dict(schema="lira-report-contract-check/1", cases=results, runtimePaths=runtimes,
                   toolSha256=d.sha256(d.TOOL_JAR), artifacts={p.relative_to(out).as_posix():d.sha256(p)
                   for p in out.rglob("*") if p.is_file() and not any(x in p.parts for x in ("zig-cache", ".zig-cache"))})
     (out / "report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

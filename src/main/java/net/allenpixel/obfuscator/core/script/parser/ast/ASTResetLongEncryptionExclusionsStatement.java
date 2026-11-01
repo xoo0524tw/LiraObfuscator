@@ -1,0 +1,38 @@
+package net.allenpixel.obfuscator.core.script.parser.ast;
+
+import net.allenpixel.obfuscator.core.exceptions.LiraException;
+import net.allenpixel.obfuscator.core.script.ScriptEnvironment;
+import net.allenpixel.obfuscator.core.script.parser.LiraScriptSimpleNode;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+
+public class ASTResetLongEncryptionExclusionsStatement extends SummarizingStatementNode {
+    @Override
+    public String getStatementName() {
+        return "resetLongEncryptionExclusions";
+    }
+
+    @Override
+    public void execute(Object object1, Object object) throws LiraException, IOException {
+        ScriptEnvironment scriptEnvironment1 = (ScriptEnvironment) object;
+        int messageCount = scriptEnvironment1.getMessageCount();
+        Integer integer1 = scriptEnvironment1.getErrorCount();
+        Integer integer = scriptEnvironment1.getWarningCount();
+        this.executeStatement(scriptEnvironment1, messageCount, integer, integer1);
+    }
+
+    @Override
+    public void executeStatement(Object object, Object object1, Object object2, Object object3) throws LiraException, IOException {
+        ScriptEnvironment scriptEnvironment1 = (ScriptEnvironment) object;
+        PrintWriter printWriter = scriptEnvironment1.getLogWriter();
+        String string = LiraScriptSimpleNode.getTimestampPrefix() + " Resetting long encryption exclusions...";
+        printWriter.println(string);
+        System.out.println(string);
+        scriptEnvironment1.resetLongEncryptionExclusions();
+    }
+
+    public ASTResetLongEncryptionExclusionsStatement() {
+        super(72);
+    }
+}

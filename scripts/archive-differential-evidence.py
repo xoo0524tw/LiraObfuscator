@@ -16,6 +16,7 @@ archive is append-only: an existing MANIFEST.json is a refusal, not an overwrite
 from __future__ import annotations
 
 import argparse
+from tool_paths import tool_jar as resolve_tool_jar
 import hashlib
 import json
 import os
@@ -98,7 +99,7 @@ def scan_secrets(files: list[Path]) -> list[str]:
 def provenance(runs: list[str]) -> dict:
     """Toolchain facts read out of the runs themselves, not out of the ambient env.
 
-    JAVA_HOME and FACET_CC describe whoever happens to invoke the archiver, which is
+    JAVA_HOME and LIRA_CC describe whoever happens to invoke the archiver, which is
     often a different shell from the one that produced the evidence, so they are
     recorded as null more often than not. Each report.json already carries the JDK
     banner and the sha256 of the tool jar that was actually exercised, which is the
@@ -160,7 +161,7 @@ def main() -> int:
     if (dest / "MANIFEST.json").exists():
         raise SystemExit("refusing to overwrite an existing snapshot: %s" % dest)
 
-    tool_jar = ROOT / "facet-native" / "build" / "libs" / "facet-native.jar"
+    tool_jar = resolve_tool_jar("backend")
     total = sum(f.stat().st_size for f in files)
     print("runs       : %s" % ", ".join(runs))
     print("files      : %d (%.1f KB)" % (len(files), total / 1024))
@@ -220,12 +221,12 @@ def main() -> int:
         "platform": platform.platform(),
         "python": platform.python_version(),
         "javaHome": os.environ.get("JAVA_HOME"),
-        "facetCc": os.environ.get("FACET_CC"),
+        "liraCc": os.environ.get("LIRA_CC"),
         "errors": errors,
         "note": ("Text evidence only, copied not moved. Jars, DLLs and object files are "
                  "reproducible from the recorded head plus the tool jar hash and are "
                  "deliberately excluded: a full three-mode matrix is ~1.5 GB, of which "
-                 "the part that supports a claim is under 0.5 MB. javaHome and facetCc "
+                 "the part that supports a claim is under 0.5 MB. javaHome and liraCc "
                  "describe the archiving shell and may be null; javaVersions and "
                  "runProvenance are read from the reports and are authoritative."),
     }

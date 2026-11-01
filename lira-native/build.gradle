@@ -1,0 +1,322 @@
+plugins {
+    id 'java'
+    id 'application'
+}
+
+// lira-native: JNIC-style native post-processor for Lira output jars.
+// The tool itself runs on a modern JDK; the injected loader is compiled for Java 8.
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+// The tool consumes the release-8 runtime classes (Isa/ks etc.) from compileLoader's
+// output: compiled for Java 8, linked into both the tool and the injected resources.
+def loaderOut = layout.buildDirectory.dir('loader-classes')
+def provenanceOut = layout.buildDirectory.dir('generated-provenance')
+tasks.register('writeBuildProvenance') {
+    outputs.dir(provenanceOut)
+    outputs.upToDateWhen { false }
+    doLast {
+        def sha = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+        def gitText = { List<String> arguments ->
+            def process = new ProcessBuilder(['git'] + arguments).directory(rootProject.projectDir).start()
+            def result = process.inputStream.getText('UTF-8')
+            if (process.waitFor() != 0) throw new GradleException('Cannot record Git provenance')
+            result
+        }
+        def files = fileTree('src/main').files.findAll { it.isFile() }.sort { it.path }
+        files += [file('build.gradle'), rootProject.file('settings.gradle'),
+                  rootProject.file('build.gradle'), rootProject.file('gradle.properties')]
+        def data = [schema:'lira-tool-build/1', sourceHead:gitText(['rev-parse','HEAD']).trim(),
+                    dirtyStatus:gitText(['status','--porcelain=v1','-uall']),
+                    sourceFiles:files.collectEntries { [(rootProject.relativePath(it)):sha(it)] },
+                    compilerJava:System.getProperty('java.version'),
+                    dependencies:configurations.runtimeClasspath.files.findAll { it.isFile() }.collectEntries { [(it.name):sha(it)] }]
+        def destination = provenanceOut.get().file('nativetool/build-provenance.json').asFile
+        destination.parentFile.mkdirs()
+        destination.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))+'\n','UTF-8')
+    }
+}
+
+repositories { mavenCentral() }
+dependencies {
+    implementation files(loaderOut)
+    implementation 'org.ow2.asm:asm-tree:9.8'
+    implementation 'org.ow2.asm:asm-analysis:9.8'
+}
+tasks.named('compileJava') { dependsOn 'compileLoader' }
+tasks.register('compileLoader', JavaCompile) {
+    source = fileTree(dir: 'src/main/loaderjava')
+    classpath = files()
+    destinationDirectory = loaderOut
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('processResources') {
+    dependsOn 'compileLoader'
+    dependsOn 'writeBuildProvenance'
+    from(provenanceOut)
+    from(loaderOut) { include 'net/allenpixel/obfuscator/nativeloader/**'; into 'nativetool/loader-classes' }
+    from(loaderOut) { include 'net/allenpixel/obfuscator/vmrt/**'; into 'vmrt/loader-classes' }
+}
+
+jar {
+    archiveFileName = 'lira-native.jar'
+    manifest {
+        attributes 'Main-Class': 'net.allenpixel.obfuscator.nativetool.Main',
+                   'Implementation-Title': 'LiraObfuscator Native/VM',
+                   'Implementation-Version': project.version,
+                   'Implementation-Vendor': 'AllenPixel'
+    }
+    from(loaderOut)   // release-8 runtime classes at the jar root for the tool's own use
+    from { configurations.runtimeClasspath.findAll { it.name.endsWith('.jar') }.collect { zipTree(it) } }
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class'
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
+application {
+    mainClass = 'net.allenpixel.obfuscator.nativetool.Main'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('verifyRuntimeSelection', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.nativetool.RuntimeSelectionCheck'
+}
+tasks.named('check') { dependsOn 'verifyRuntimeSelection' }
+tasks.register('verifyContracts', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.nativetool.ContractCheck'
+}
+tasks.named('check') { dependsOn 'verifyContracts' }
+tasks.register('verifyFrameArena', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmrt.FrameArenaCheck'
+}
+tasks.named('check') { dependsOn 'verifyFrameArena' }
+
+tasks.register('verifyNativeReferenceTable', Exec) {
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    commandLine 'python', 'scripts/check-native-reference-table.py'
+}
+tasks.named('check') { dependsOn 'verifyNativeReferenceTable' }
+tasks.register('verifyRuntimeInjection', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmtool.RuntimeInjectionCheck'
+}
+tasks.named('check') { dependsOn 'verifyRuntimeInjection' }
+tasks.register('verifyCodeRemapper', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmtool.CodeRemapperCheck'
+}
+tasks.named('check') { dependsOn 'verifyCodeRemapper' }
+tasks.register('verifyStubEmitter', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmtool.StubEmitterCheck'
+}
+tasks.named('check') { dependsOn 'verifyStubEmitter' }
+tasks.register('verifyBridgePlan', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmtool.BridgePlanCheck'
+}
+tasks.named('check') { dependsOn 'verifyBridgePlan' }
+
+tasks.register('verifyVmBytecode', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmtool.BytecodeCheck'
+}
+tasks.named('check') { dependsOn 'verifyVmBytecode' }
+tasks.register('verifyTypedAdapter', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmtool.TypedAdapterCheck'
+}
+tasks.named('check') { dependsOn 'verifyTypedAdapter' }
+tasks.register('verifyProgramState', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmrt.ProgramStateCheck'
+}
+tasks.named('check') { dependsOn 'verifyProgramState' }
+
+tasks.register('verifyRuntimeLifecycle', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.vmrt.RuntimeLifecycleCheck'
+    jvmArgs '-Xverify:all'
+}
+tasks.named('check') { dependsOn 'verifyRuntimeLifecycle' }
+
+tasks.register('verifyModeOptions', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.nativetool.ModeOptionCheck'
+}
+tasks.named('check') { dependsOn 'verifyModeOptions' }
+
+def runtimeCheckOut = layout.buildDirectory.dir('runtime-checks-java8')
+tasks.register('compileRuntimeChecksJava8', JavaCompile) {
+    dependsOn 'compileLoader'
+    source = files('src/test/java/net/allenpixel/obfuscator/vmrt/ProgramStateCheck.java',
+            'src/test/java/net/allenpixel/obfuscator/vmrt/RuntimeLifecycleCheck.java',
+            'src/test/java/net/allenpixel/obfuscator/vmrt/FrameArenaCheck.java')
+    classpath = files(loaderOut)
+    destinationDirectory = runtimeCheckOut
+    options.release = 8
+    options.encoding = 'UTF-8'
+}
+['ProgramState', 'RuntimeLifecycle', 'FrameArena'].each { checkName ->
+    tasks.register('verify' + checkName + 'Java8', Exec) {
+        dependsOn 'compileRuntimeChecksJava8'
+        doFirst {
+            if (!project.hasProperty('p2Java8'))
+                throw new GradleException('P2 runtime verification requires -Pp2Java8=<Java 8 executable>')
+            commandLine rootProject.file(project.property('p2Java8')).absolutePath, '-Xverify:all',
+                    '-cp', files(runtimeCheckOut, loaderOut).asPath,
+                    'net.allenpixel.obfuscator.vmrt.' + checkName + 'Check'
+        }
+    }
+    tasks.named('check') { dependsOn 'verify' + checkName + 'Java8' }
+}
+
+tasks.register('verifyP2BenchmarkTools', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python', 'scripts/test-p2-benchmark-tools.py'
+}
+tasks.named('check') { dependsOn 'verifyP2BenchmarkTools' }
+tasks.register('freezeDifferentialTool') {
+    dependsOn jar
+    doLast {
+        def evidenceRoot = rootProject.file('.evidence/native-optimize').toPath()
+        java.nio.file.Files.createDirectories(evidenceRoot)
+        def destination = java.nio.file.Files.createTempDirectory(evidenceRoot, 'check-tool-')
+        def frozen = destination.resolve('lira-native.jar')
+        java.nio.file.Files.copy(tasks.named('jar').get().archiveFile.get().asFile.toPath(), frozen)
+        def sha = java.security.MessageDigest.getInstance('SHA-256').digest(frozen.toFile().bytes).encodeHex().toString()
+        java.nio.file.Files.writeString(destination.resolve('TOOL-SHA256.txt'), sha+'  lira-native.jar\n')
+        ext.frozenToolJar = frozen.toFile()
+        logger.lifecycle('Differential tool frozen: '+frozen+' (SHA-256 '+sha+')')
+    }
+}
+
+tasks.register('verifyDifferential', Exec) {
+    dependsOn 'freezeDifferentialTool'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def destination = rootProject.file('.evidence/native-optimize/check-'+java.time.Instant.now().toEpochMilli())
+        ext.evidenceDirectory = destination
+        commandLine 'python', 'scripts/differential-check.py', '--fixtures',
+                'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation,protected-access,constructor-access,class-identity,optional-dependency,bridge-identity,bridge-interface,bridge-super,protected-external,hidden-receiver,wide-receiver,optional-caller',
+                '--modes', 'vm,native', '--tool-jar', tasks.named('freezeDifferentialTool').get().frozenToolJar.absolutePath,
+                '--out', destination.absolutePath
+    }
+}
+tasks.register('verifyHarness', Exec) {
+    dependsOn jar
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    commandLine 'python', 'scripts/test-differential-harness.py'
+}
+tasks.named('check') { dependsOn 'verifyDifferential', 'verifyHarness' }
+tasks.register('verifyOutputTransaction', Exec) {
+    dependsOn 'verifyDifferential'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def source = tasks.named('verifyDifferential').get().evidenceDirectory
+        def destination = rootProject.file('.evidence/native-optimize/output-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-output-transaction.py', '--matrix', source.absolutePath,
+                '--out', destination.absolutePath, '--quick'
+    }
+}
+tasks.named('check') { dependsOn 'verifyOutputTransaction' }
+
+tasks.register('verifyReportContracts', Exec) {
+    dependsOn 'verifyDifferential'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def source = tasks.named('verifyDifferential').get().evidenceDirectory
+        def destination = rootProject.file('.evidence/native-optimize/report-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-report-contracts.py', '--matrix', source.absolutePath,
+                '--out', destination.absolutePath
+    }
+}
+tasks.named('check') { dependsOn 'verifyReportContracts' }
+
+tasks.register('verifyNameCapacity', Exec) {
+    dependsOn jar
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def destination = rootProject.file('.evidence/native-optimize/name-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-name-capacity.py', '--out', destination.absolutePath
+    }
+}
+tasks.named('check') { dependsOn 'verifyNameCapacity' }
+
+tasks.register('verifyNativeLoaderContext', Exec) {
+    dependsOn 'verifyDifferential'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def source = tasks.named('verifyDifferential').get().evidenceDirectory
+        def destination = rootProject.file('.evidence/native-optimize/loader-context-check-'+java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-native-loader-context.py', '--matrix', source.absolutePath,
+                '--out', destination.absolutePath
+    }
+}
+tasks.named('check') { dependsOn 'verifyNativeLoaderContext' }
+
+tasks.register('verifyP2Evidence', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python', 'scripts/test-p2-evidence.py'
+}
+tasks.named('check') { dependsOn 'verifyP2Evidence' }
+
+['fresh', 'arena'].each { frame ->
+    def taskName = 'verifyP2' + frame.capitalize()
+    tasks.register(taskName, Exec) {
+        dependsOn 'freezeDifferentialTool'
+        workingDir rootProject.projectDir
+        environment 'JAVA_HOME', System.getProperty('java.home')
+        doFirst {
+            def destination = rootProject.file('.evidence/native-optimize/p2-check-' + frame + '-' + java.time.Instant.now().toEpochMilli())
+            commandLine 'python', 'scripts/differential-check.py', '--fixtures',
+                    'typed-protected-receiver,typed-fields,typed-interface-caller,hidden-receiver,optional-caller,arena-callback-reentry',
+                    '--modes', 'vm,native,vm-native', '--tool-jar', tasks.named('freezeDifferentialTool').get().frozenToolJar.absolutePath,
+                    '--vm-frame-mode', frame, '--vm-invoke-mode', 'typed-auto', '--vm-field-mode', 'typed-auto',
+                    '--jvm-arg=-Xverify:all', '--out', destination.absolutePath
+        }
+    }
+    tasks.named('check') { dependsOn taskName }
+}
+
+tasks.register('qualifyP2', Exec) {
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        if (!project.hasProperty('p2ToolJar') || !project.hasProperty('p2Java8'))
+            throw new GradleException('qualifyP2 requires -Pp2ToolJar=<frozen jar> and -Pp2Java8=<java executable>')
+        def destination = project.findProperty('p2Out') ?: '.evidence/native-optimize/p2-qualification-' + java.time.Instant.now().toEpochMilli()
+        commandLine 'python', 'scripts/qualify-p2.py', '--tool-jar', rootProject.file(project.property('p2ToolJar')).absolutePath,
+                '--java8', rootProject.file(project.property('p2Java8')).absolutePath,
+                '--tier', project.findProperty('p2Tier') ?: 'full', '--out', rootProject.file(destination).absolutePath
+    }
+}

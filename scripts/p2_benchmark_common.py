@@ -111,7 +111,7 @@ def source_snapshot(directory):
     for name, args in [('head', ['rev-parse', 'HEAD']), ('status', ['status', '--porcelain=v1']),
                        ('diff', ['diff', 'HEAD', '--binary']),
                        ('paths', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--',
-                                  'benchmark', 'scripts', 'facet-native/src', 'facet-native/build.gradle'])]:
+                                  'benchmark', 'scripts', 'lira-native/src', 'lira-native/build.gradle'])]:
         records.append(command(['git', *args], directory, name))
     paths = (directory / 'paths.stdout').read_bytes().decode('utf-8').split('\0')
     files = []
@@ -137,8 +137,8 @@ def provenance(tool):
 
 
 def normalize_conversion(report, artifact, selection, modes, p1=False):
-    if report.get('schema') != 'facet-conversion/2' or report.get('status') != 'validated-candidate':
-        raise ValueError('Conversion is not a validated facet-conversion/2 candidate')
+    if report.get('schema') != 'lira-conversion/2' or report.get('status') != 'validated-candidate':
+        raise ValueError('Conversion is not a validated lira-conversion/2 candidate')
     if report.get('artifactSha256') != artifact['sha256'] or report.get('policyStatus') != 'passed':
         raise ValueError('Artifact hash or bound policy verification failed')
     rows = report.get('methods', [])

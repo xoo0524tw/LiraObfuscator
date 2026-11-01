@@ -14,10 +14,10 @@ class EvidenceCheck(unittest.TestCase):
                     adapterName="t$0", adapterDesc="(Lp/Frame;)V", adapterBodyHash="a" * 64,
                     receiverType="p/C", receiverBasis="declaring-aware", dstKind=5, dstReg=0,
                     inputs=[dict(register=0, primitive=False, kind=9)])
-        return dict(vmRuntimeAbi=1, vmRuntimeGenerator="facet-vm/2", vmRuntimeFeatures=5,
+        return dict(vmRuntimeAbi=1, vmRuntimeGenerator="lira-vm/2", vmRuntimeFeatures=5,
                     vmSiteLayout=1, vmFrameLayout=1, vmArenaClearPolicy=1,
                     vmFrameMode="fresh", vmInvokeMode="legacy-resolved-handles", vmFieldMode="typed-auto",
-                    vmRuntimeOrigins={"p/Frame": "net/allenpixel/vmrt/Frame"},
+                    vmRuntimeOrigins={"p/Frame": "net/allenpixel/obfuscator/vmrt/Frame"},
                     vmSites=[site], vmRequestedSiteCount=1, vmTypedSiteCount=1,
                     vmLegacySiteCount=0, vmRefusedSiteCount=0, vmInvokeSiteCount=0, vmFieldSiteCount=1,
                     vmTypedInvokeSiteCount=0, vmTypedFieldSiteCount=1)

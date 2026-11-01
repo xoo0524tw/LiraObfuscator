@@ -27,7 +27,7 @@ jar {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA'
 }
-// Only benchmark inputs. Frozen Facet tools must never be rebuilt by this task.
+// Only benchmark inputs. Frozen Lira tools must never be rebuilt by this task.
 tasks.register('p2BenchmarkArtifacts') {
     dependsOn tasks.named('jar'), tasks.named('payloadJar')
 }

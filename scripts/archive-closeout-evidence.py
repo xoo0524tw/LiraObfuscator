@@ -69,7 +69,7 @@ def main():
         if p.stat().st_size >= 8*1024*1024: skipped.append(row["path"]); continue
         for number, line in enumerate(p.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
             if not SECRET.search(line): continue
-            # A complete Facet member declaration followed by a renamed Java identifier is
+            # A complete Lira member declaration followed by a renamed Java identifier is
             # mapping metadata, not an assigned credential. Keep every classification visible.
             if p.name == "mapping.txt" and MAPPING_FIELD.fullmatch(line):
                 mapping_fields.append(dict(path=row["path"], line=number, sha256=row["sha256"],

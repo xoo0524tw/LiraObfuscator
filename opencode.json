@@ -21,7 +21,7 @@
       ".gradle/**",
       ".tools/**",
       ".evidence/**",
-      "facet-native/testapp/**",
+      "lira-native/testapp/**",
       "__pycache__/**"
     ]
   }

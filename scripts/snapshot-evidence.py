@@ -152,7 +152,7 @@ def record_toolchain(repo: Path, dest: Path, dry_run: bool) -> dict:
         "python": sys.version.split()[0],
     }
 
-    java_home = os.environ.get("FACET_JAVA_HOME")
+    java_home = os.environ.get("LIRA_JAVA_HOME")
     jdk_roots = []
     jdks_dir = Path.home() / ".jdks"
     if jdks_dir.is_dir():
@@ -169,7 +169,7 @@ def record_toolchain(repo: Path, dest: Path, dry_run: bool) -> dict:
                     "unknown",
                 )
                 jdk_roots.append({"path": str(child), "java_version": version})
-    info["facets_java_home_env"] = java_home
+    info["liras_java_home_env"] = java_home
     info["jdks"] = jdk_roots
 
     hashes = []

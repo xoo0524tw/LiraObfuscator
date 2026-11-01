@@ -11,7 +11,7 @@ $arithmetic = $metadata.verificationCases -eq 4096
 $verificationMain = if($immediate){'bench.ImmediateVerify'}elseif($arithmetic){'bench.NativeArithmeticVerify'}else{'bench.Verify'}
 $probeMain = if($immediate){'bench.ImmediateAllocationProbe'}else{'bench.AllocationProbe'}
 $sourceNames = if($immediate){@('ImmediateVerify.java','ImmediateAllocationProbe.java')}elseif($arithmetic){@('NativeArithmeticVerify.java','AllocationProbe.java')}else{@('Verify.java','AllocationProbe.java')}
-$sources = $sourceNames | ForEach-Object { Join-Path $FacetRoot "benchmark\src\main\java\bench\$_" }
+$sources = $sourceNames | ForEach-Object { Join-Path $LiraRoot "benchmark\src\main\java\bench\$_" }
 & "$env:JAVA_HOME\bin\javac.exe" --release 8 -proc:none -cp $classpath -d $classes @sources
 if ($LASTEXITCODE -ne 0) { throw 'Supplementary verifier compilation failed' }
 $verified = @(); $probes = @()

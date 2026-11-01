@@ -19,27 +19,27 @@ def digest(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--interp-c', type=Path, default=ROOT / 'facet-native/src/main/resources/nativetool/jnic_interp.c',
+    parser.add_argument('--interp-c', type=Path, default=ROOT / 'lira-native/src/main/resources/nativetool/jnic_interp.c',
                         help='override only for a preserved regression negative control')
     args = parser.parse_args()
     evidence = ROOT / '.evidence/native-optimize'
     evidence.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='native-reference-check-', dir=evidence))
     sources = [(args.interp_c.resolve(), 'jnic_interp.c'),
-               (ROOT / 'facet-native/src/main/resources/nativetool/jnic_interp.h', 'jnic_interp.h'),
-               (ROOT / 'facet-native/src/test/c/NativeReferenceTableCheck.c', 'NativeReferenceTableCheck.c'),
-               (ROOT / 'facet-native/src/test/c/NativeReferenceMetadata.c', 'NativeReferenceMetadata.c'),
+               (ROOT / 'lira-native/src/main/resources/nativetool/jnic_interp.h', 'jnic_interp.h'),
+               (ROOT / 'lira-native/src/test/c/NativeReferenceTableCheck.c', 'NativeReferenceTableCheck.c'),
+               (ROOT / 'lira-native/src/test/c/NativeReferenceMetadata.c', 'NativeReferenceMetadata.c'),
                (Path(__file__).resolve(), Path(__file__).name)]
     for source, name in sources:
         shutil.copy2(source, work / name)
     frozen_sources = {source.relative_to(ROOT).as_posix(): digest(work / name) for source, name in sources}
-    cc = os.environ.get('FACET_CC')
+    cc = os.environ.get('LIRA_CC')
     java_home = os.environ.get('JAVA_HOME')
     if not cc or not java_home:
-        raise RuntimeError('Set FACET_CC and JAVA_HOME before the native reference-table check')
+        raise RuntimeError('Set LIRA_CC and JAVA_HOME before the native reference-table check')
     windows = sys.platform == 'win32'
     mac = sys.platform == 'darwin'
-    md = ('#ifndef FACET_JNI_MD_H\n#define FACET_JNI_MD_H\n'
+    md = ('#ifndef LIRA_JNI_MD_H\n#define LIRA_JNI_MD_H\n'
           + ('#define JNIEXPORT __declspec(dllexport)\n#define JNIIMPORT __declspec(dllimport)\n'
              if windows else '#define JNIEXPORT __attribute__((visibility("default")))\n#define JNIIMPORT JNIEXPORT\n')
           + '#define JNICALL\ntypedef int jint;\ntypedef long long jlong;\ntypedef signed char jbyte;\n#endif\n')

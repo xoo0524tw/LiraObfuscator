@@ -109,8 +109,8 @@ def main():
     if args.tier == "full" and (len(seeds) < 10 or args.fixtures):
         parser.error("full qualification requires at least 10 seeds and the entire corpus")
     modes = tuple(args.backends.split(","))
-    if not os.environ.get("JAVA_HOME") or ("native" in modes and not os.environ.get("FACET_CC")):
-        parser.error("JAVA_HOME and (for Native qualification) FACET_CC are required")
+    if not os.environ.get("JAVA_HOME") or ("native" in modes and not os.environ.get("LIRA_CC")):
+        parser.error("JAVA_HOME and (for Native qualification) LIRA_CC are required")
     tool = args.tool_jar.resolve()
     java8 = args.java8.resolve()
     if not tool.is_file() or not java8.is_file():
@@ -131,7 +131,7 @@ def main():
     out.mkdir(parents=True, exist_ok=False)
     inputs = out / "inputs"
     inputs.mkdir()
-    frozen_tool = inputs / "facet-native.jar"
+    frozen_tool = inputs / "lira-native.jar"
     shutil.copy2(tool, frozen_tool)
     tool_sha = e.digest(frozen_tool)
     if e.digest(tool) != tool_sha:

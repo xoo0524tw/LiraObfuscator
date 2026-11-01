@@ -63,9 +63,9 @@ def methods(data):
 def verify_receipt(jar_path, report_path, backend, identities, native_input=None):
     report = json.loads(report_path.read_text(encoding="utf-8"))
     problems = []
-    if report.get("schema") not in ("facet-conversion/1", "facet-conversion/2") or report.get("status") != "validated-candidate":
+    if report.get("schema") not in ("lira-conversion/1", "lira-conversion/2") or report.get("status") != "validated-candidate":
         return ["missing validated conversion receipt"]
-    if report.get("schema") == "facet-conversion/2" and backend == "legacy-native":
+    if report.get("schema") == "lira-conversion/2" and backend == "legacy-native":
         if native_input is None:
             problems.append("native pass input is required for a v2 receipt")
         if not all(key in report for key in ("nativePassInputSha256", "nativePassInputClasses", "autoRuntimeMethods")):
@@ -104,7 +104,7 @@ def verify_receipt(jar_path, report_path, backend, identities, native_input=None
                     for renamed in sorted(origins, key=len, reverse=True):
                         original_desc = original_desc.replace(renamed, origins[renamed])
                     expected_origin = str(original_owner) + "#" + name + "#" + original_desc
-                    if ((kind == "injected-runtime" and not origin.startswith("net/allenpixel/vmrt/"))
+                    if ((kind == "injected-runtime" and not origin.startswith("net/allenpixel/obfuscator/vmrt/"))
                             or (kind == "generated-program-pool" and not origin.startswith("<generated-program-pool>#"))
                             or kind not in ("injected-runtime", "generated-program-pool") or origin != expected_origin):
                         problems.append("auto runtime origin missing: " + row["resolved"])
