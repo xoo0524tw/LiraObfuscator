@@ -12,7 +12,7 @@
 
 # 新 PowerShell 工作階段啟用 Java、Zig、專案內 Gradle cache／temp
 . ./scripts/environment.ps1
-Invoke-LiraGradle :jar :lira-native:check
+Invoke-LiraGradle :jar :check '-Pp2Java8=C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe'
 
 # 快速驗證五種變體與 Java 8／17；Smoke 結果不得用作正式效能證據
 ./scripts/run-benchmarks.ps1 -Profile Smoke
