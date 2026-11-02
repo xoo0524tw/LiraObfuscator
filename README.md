@@ -60,5 +60,5 @@ saveAll     archiveCompression=all "output.jar";
 - 目前資格與未完成範圍以 [PROGRESS.md](docs/Native-Optimize-Project/PROGRESS.md) 為準；現行建置與驗證見 [驗證說明](docs/Lira-Rebrand/VERIFICATION.md)。
 - Lira 1.0.0 的來源、工具 hash、改名及授權機制拆除驗證見 [本輪結果](docs/Lira-Rebrand/RESULTS.md)。
 - 前端與 VM／Native 已併入根模組，`tool-layout.json` 的兩個角色都指向單一 `lira.jar`，仍可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫。工具資格以新凍結 hash 與驗證紀錄為準。
-- 模組合併的限定功能、雙 JDK／三模式矩陣及 Tenacity 整合結果見 [合併結果](docs/Lira-Module-Merge/RESULTS.md)；IDE 消費端補驗尚待人工允許。
+- 模組合併的限定功能、雙 JDK／三模式矩陣及 Tenacity 整合結果見 [合併結果](docs/Lira-Module-Merge/RESULTS.md)；IDE package 與新產物的 Windows 受控場景已補驗通過，明包場景兩次失敗及重跑結果一併保留。
 - API／Ant 的主機 JVM 同樣需要 JDK 17。腳本檔名若與子命令相同，可用 `java -jar lira.jar frontend protect` 明確選擇前端。

@@ -375,3 +375,11 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 證據根目錄 `.evidence/native-optimize/lira-module-merge-20261102/`，核心收據為 `MODULE-MERGE-FUNCTION-RECEIPT.json`，產品為 `TENACITY-SMOKE-ATTEMPT2-RECEIPT.json` 及 `tenacity-qualified-before-ide/CANDIDATE-RECEIPT.json`。本輪可認定核心模組合併在限定範圍 function-verified；效能、防護與全域 promotion 不轉授。
 - 使用者另要求補跑 IDE Maven 面板；首輪因 runner 未找到 Zig，在編譯器預檢拒絕。已建立指定既有編譯器及日誌的 IDE 執行設定，IDE MCP 的 `Confirm Command Execution` 需人工按 `Allow`，此時仍 pending。IDE 驗收未完成，不以命令列結果替代。未推送、合併主分支或部署。
 - IDE 續記：視窗授權重試後成功，但 IDE MCP 的執行確認仍需人工操作；`execute_run_configuration` 在 300 秒後逾時，未取得第二輪啟動或完成結果，指定日誌尚未建立。原畫面與錯誤另存證據，IDE gate 保持未完成，其餘已驗證結果不改標。
+
+### 2026-11-02 模組合併 IDE 補驗完成，保留明包場景不穩定紀錄
+
+- 使用者回覆已按 `Allow` 後，觀察到既有 `tenacity [package]` 執行設定實際啟動；Tenacity 來源為乾淨的 `56925258`，JDK 17／IDE bundled Maven，保留 `-Dstyle.color=always`，明確指定既有 Zig。真正外層程序 exit 0，末段 `ProjectSucceeded`／`SessionEnded`／`BUILD SUCCESS`，耗時 4 分 55 秒。642 tests、0 failures／errors、1 skipped；靜態閘通過，23,430 class 全輸出、11,786 分析宣告排除、10 VM／2 Native converted。不是以內嵌 Maven 成功替代外層結果。
+- 工具仍為 SHA-256 `72d670a6…f29f1af`，未重建。IDE 新保護包為 `4bf5a0e8f4cdc8f59770d9bc92bb1aab91d6d59402e6f73018282a8afc0eeb52`，與 mapping／報告／中間產物另凍結在 `tenacity-ide-qualified/`；命令列候選與原整包回滾備份不覆寫。package 後工具回歸 24／24 passed；第三輪新目錄的明包與保護包各 23 項 Windows Java 8 受控場景通過，穩定輸出及觀察器 class 相同，無 linkage error／crash，loopback join 1／chunks 2／chat 1。
+- IDE 後第一輪明包未完成，曾切換視窗且日誌有遊戲暫停；焦點影響未證實。第二輪無桌面操作，仍於 loopback login timeout 失敗，先前有 public-key 錯誤。兩份 failed 報告及日誌均保留，不由第三輪成功改標。IDE 明包的 28,773 個 entry 與先前成功明包逐項相同；小型 codec 探針未重現問題。根因未知，記為既有場景不穩定限制，未修改產品或觀察器。
+- 主要證據為同根目錄的 `IDE-MAVEN-LAUNCH-OBSERVATION.json`、`IDE-MAVEN-OUTER-EXIT.json`、`ide-package-attempt2.log`、`IDE-VERIFICATION-RECEIPT.json`、`IDE-SCENE-ATTEMPT3-RECEIPT.json` 及 `tenacity-ide-qualified/CANDIDATE-RECEIPT.json`。完成畫面的 Run 樹仍有紅色驚嘆號，原因未知；依實際 exit／完整日誌／報告確認 package 成功，不宣稱圖示已變綠。
+- IDE 補驗已在上述範圍完成；先前 pending／逾時與失敗紀錄保留為歷史事件。核心模組合併維持限定 function-verified；效能、防護、其他平台 runtime、高版本 Via、遠端 CI 與全域 promotion 不轉授。兩專案維持獨立 `codex/lira-module-merge`，未推送、合併 main／master 或部署；本輪收尾見 `CLOSEOUT-IDE-RECEIPT.json`。

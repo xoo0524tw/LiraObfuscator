@@ -74,3 +74,17 @@ Tenacity 另開同名 `codex/lira-module-merge`，實作提交 `edfaea64`、說�
 ## 回滾
 
 來源依相依順序 revert 本輪提交，消費端配回已保存的雙工具設定與 hash 鎖；操作回滾使用舊完整產品包及配對 mapping。驗證過的舊整包不等於全域 release-good。歷史 tag、收據與 run 保留，沒有推送、合併主分支或部署。
+
+## IDE 補驗完成（2026-11-02，接續人工 Allow）
+
+使用者按下 `Allow` 後，先前已建立的 `tenacity [package]` 實際開始執行，沒有重新啟動另一輪 package。啟動時 Tenacity 為乾淨的 `56925258`；觀察到的命令使用 IDEA bundled Maven、JDK 17、`-Didea.version=2026.2.3`、`-Dstyle.color=always` 與既有 Zig 明確路徑。IDE 設定僅存於本機，沒有啟用免確認模式。
+
+- 實際外層 Maven 程序 exit **0**；日誌末段為 `ProjectSucceeded`、`SessionEnded` 及 `BUILD SUCCESS`，耗時 4 分 55 秒。642 tests、0 failures／errors、1 skipped；靜態閘 `static-passed`，23,430 class、11,786 分析宣告排除、10 VM／2 Native converted。不能只用內嵌 Maven 的成功訊息判定外層完成。
+- IDE 新整包 SHA-256 為 `4bf5a0e8f4cdc8f59770d9bc92bb1aab91d6d59402e6f73018282a8afc0eeb52`。新整包、明包、中間產物、mapping 及報告先以逐檔 hash 凍結於 `tenacity-ide-qualified/objects/`，清單為 `FROZEN-INPUTS.json`；原命令列候選與回滾包保留。
+- package 後工具回歸 **24／24 passed**。第三輪新目錄的明包與保護包各 **23 項受控場景 passed**，兩者穩定輸出與觀察器 class 內容相同，無 linkage error 或 crash report；loopback 原始計數各為 join 1／chunks 2／chat 1，壓縮 handler 查核通過。場景觀察器與產品來源均未修改。
+- IDE 後第一輪明包在 `config-save-load` 後未完成，日誌有遊戲暫停訊息；該輪曾切換至 IDE，焦點干擾只是推測。第二輪未操作桌面，明包仍於 loopback login timeout 失敗，先前有 `Public key reconstitute failed`。兩輪 failed 報告、日誌與收據原樣保留；第三輪成功不改標前兩輪。
+- IDE 明包與先前通過的命令列明包，**28,773 個 ZIP entry 內容完全相同**；獨立 codec 探針在分開／合併封包兩種輸入皆通過。這支持將上述失敗列為既有場景不穩定現象，但根因尚未確立，不能宣稱已修復。探針只作診斷，不取代原場景。
+
+證據根目錄仍為 `.evidence/native-optimize/lira-module-merge-20261102/`。`IDE-MAVEN-LAUNCH-OBSERVATION.json`、`IDE-MAVEN-OUTER-EXIT.json` 與 `ide-package-attempt2.log` 綁定真正 IDE 執行；`IDE-VERIFICATION-RECEIPT.json`、`IDE-SCENE-ATTEMPT3-RECEIPT.json` 與 `tenacity-ide-qualified/CANDIDATE-RECEIPT.json` 綁定新產物及場景。失敗紀錄為 `IDE-SCENE-ATTEMPT1-RECEIPT.json`、`IDE-SCENE-ATTEMPT2-RECEIPT.json`；輸入比較為 `IDE-PLAIN-ENTRY-COMPARISON.json`。完成畫面 `ide-package-completed.png` 的 Run 樹仍顯示紅色驚嘆號，原因未確立；本輪 package 成功依據是實際外層 exit 0、完整 Maven 日誌及產物報告，不宣稱圖示已變綠。
+
+本次補齊 IDE package 與其新產物的限定 Windows Java 8 功能驗收，並記錄測試不穩定限制；效能、防護、其他平台 runtime、遠端 CI 與全域 promotion 均未新增資格。先前人工待處理／MCP 逾時及 `CLOSEOUT-RECEIPT.json` 是當時事件，保留不改寫；最終續記見 `CLOSEOUT-IDE-RECEIPT.json`。
