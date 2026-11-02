@@ -383,3 +383,11 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - IDE 後第一輪明包未完成，曾切換視窗且日誌有遊戲暫停；焦點影響未證實。第二輪無桌面操作，仍於 loopback login timeout 失敗，先前有 public-key 錯誤。兩份 failed 報告及日誌均保留，不由第三輪成功改標。IDE 明包的 28,773 個 entry 與先前成功明包逐項相同；小型 codec 探針未重現問題。根因未知，記為既有場景不穩定限制，未修改產品或觀察器。
 - 主要證據為同根目錄的 `IDE-MAVEN-LAUNCH-OBSERVATION.json`、`IDE-MAVEN-OUTER-EXIT.json`、`ide-package-attempt2.log`、`IDE-VERIFICATION-RECEIPT.json`、`IDE-SCENE-ATTEMPT3-RECEIPT.json` 及 `tenacity-ide-qualified/CANDIDATE-RECEIPT.json`。完成畫面的 Run 樹仍有紅色驚嘆號，原因未知；依實際 exit／完整日誌／報告確認 package 成功，不宣稱圖示已變綠。
 - IDE 補驗已在上述範圍完成；先前 pending／逾時與失敗紀錄保留為歷史事件。核心模組合併維持限定 function-verified；效能、防護、其他平台 runtime、高版本 Via、遠端 CI 與全域 promotion 不轉授。兩專案維持獨立 `codex/lira-module-merge`，未推送、合併 main／master 或部署；本輪收尾見 `CLOSEOUT-IDE-RECEIPT.json`。
+
+### 2026-11-02 補齊改名後 Zig 快取安裝，預設 IDE package 通過
+
+- 使用者回報直接 package 仍於 `verify-native-compiler` 找不到編譯器。以相同 auto 預檢重現：舊 Zig 位於 `.facet/tools/zig-0.15.2/`，改名後預檢與後端改找 `.lira/tools/`，但新目錄未安裝。上一輪明確指定編譯器的 IDE 通過結果未涵蓋預設探索，不能當作此情境已修復。
+- 已將現有完整 Zig 0.15.2 分發安裝至 `%USERPROFILE%/.lira/tools/zig-0.15.2/`；18,105 files／348,607,584 bytes 逐檔 hash 相同，舊安裝保留。執行檔 SHA-256 `d408dd38…0bc018`；沒有改全域環境、POM、工具／產品來源、IDE 編譯器參數或版本閘。相同 auto 命令已通過。
+- 直接雙擊 IDE Maven Lifecycle package，啟動命令無 `-Dnative.compiler`，保留 `-Dstyle.color=always`；後端實際 `--cc auto`。外層 exit 0、Maven 4 分 7 秒、綠色圖示與 BUILD SUCCESS；642 tests、0 failures／errors、1 skipped，12 converted、23,430 class、11,786 分析宣告排除，靜態閘通過。
+- 新包 `75f84b8e5feaedbcdcbff291537be0728663c4a12e13b692f2ad75bc811ad661` 與報告另凍結；本次未重跑該包遊戲／效能場景，不轉授先前 artifact 資格。證據根為 `.evidence/native-optimize/lira-compiler-discovery-20261102/`，含 `ZIG-CACHE-INSTALL-RECEIPT.json`、原始失敗、auto 預檢、IDE launch／backend／exit、成功畫面與 `DEFAULT-IDE-PACKAGE-RECEIPT.json`。
+- 凍結第一輪額外要求根工作 JAR 等於消費端凍結工具而失敗，保留原事件。根工作 JAR `07feef69…5b2406c` 僅 provenance 與凍結版不同、source hash 相同，本次不重建／覆寫並另備份；Tenacity 實際工具維持 `72d670a6…f29f1af`。第二輪按正確身分凍結，詳見 RESULTS。兩專案仍在獨立合併分支，未 push、合主分支或部署。

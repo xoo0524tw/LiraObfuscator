@@ -88,3 +88,15 @@ Tenacity 另開同名 `codex/lira-module-merge`，實作提交 `edfaea64`、說�
 證據根目錄仍為 `.evidence/native-optimize/lira-module-merge-20261102/`。`IDE-MAVEN-LAUNCH-OBSERVATION.json`、`IDE-MAVEN-OUTER-EXIT.json` 與 `ide-package-attempt2.log` 綁定真正 IDE 執行；`IDE-VERIFICATION-RECEIPT.json`、`IDE-SCENE-ATTEMPT3-RECEIPT.json` 與 `tenacity-ide-qualified/CANDIDATE-RECEIPT.json` 綁定新產物及場景。失敗紀錄為 `IDE-SCENE-ATTEMPT1-RECEIPT.json`、`IDE-SCENE-ATTEMPT2-RECEIPT.json`；輸入比較為 `IDE-PLAIN-ENTRY-COMPARISON.json`。完成畫面 `ide-package-completed.png` 的 Run 樹仍顯示紅色驚嘆號，原因未確立；本輪 package 成功依據是實際外層 exit 0、完整 Maven 日誌及產物報告，不宣稱圖示已變綠。
 
 本次補齊 IDE package 與其新產物的限定 Windows Java 8 功能驗收，並記錄測試不穩定限制；效能、防護、其他平台 runtime、遠端 CI 與全域 promotion 均未新增資格。先前人工待處理／MCP 逾時及 `CLOSEOUT-RECEIPT.json` 是當時事件，保留不改寫；最終續記見 `CLOSEOUT-IDE-RECEIPT.json`。
+
+## 預設 package 的編譯器快取修復（2026-11-02）
+
+使用者隨後直接從 IDE 執行 package，仍在 `verify-native-compiler` 失敗。相同的 `verify.py compiler --path auto` 可單獨重現。根因是改名後只搜尋 `%USERPROFILE%/.lira/tools/`，既有 Zig 0.15.2 卻仍安裝於 `.facet/tools/`，新快取不存在。前述 IDE 補驗使用明確 `-Dnative.compiler`，未驗證直接 package 的自動探索；這是本機編譯器安裝遷移的漏項。
+
+已從現有完整 Zig 分發複製到 `.lira/tools/zig-0.15.2/`；18,105 個檔案、348,607,584 bytes 逐檔 hash 核對，舊安裝保留。新快取 `zig.exe` 為 `d408dd38eed3e5204af841bcebf70502a4dbbb8399a3a3262be55059370bc018`，版本 0.15.2。未修改 POM、全域環境、工具或產品來源，未加入舊目錄回查或放寬版本閘。原來失敗的 auto 預檢已通過。
+
+再次直接雙擊 IDE Maven Lifecycle package，觀察到真正啟動命令為預設 `package -f pom.xml`，保留色彩參數，沒有編譯器覆寫；後端命令為 `--cc auto`。外層程序 exit 0，Maven 耗時 4 分 7 秒，畫面為 `BUILD SUCCESS` 與綠色完成圖示。642 tests、0 failures／errors、1 skipped；12 個方法 converted，23,430 class、11,786 分析宣告排除，靜態閘通過。
+
+本輪新包 `75f84b8e5feaedbcdcbff291537be0728663c4a12e13b692f2ad75bc811ad661` 另行凍結於 `.evidence/native-optimize/lira-compiler-discovery-20261102/default-package-product-attempt2/`。同證據根目錄保存原失敗 `repro.log`、完整安裝收據、auto 預檢、IDE 外層啟動／結束碼、後端 auto 命令、成功畫面及 `DEFAULT-IDE-PACKAGE-RECEIPT.json`。本次限定修復預設建置；新包未重跑遊戲／效能場景，不將前一候選的場景資格轉授。
+
+收尾第一次凍結另因要求根工作 JAR 也必須等於原凍結工具而失敗。已觀察到根工作 JAR 為 `07feef69…5b2406c`、乾淨來源 `6379df5`，與原凍結工具僅 `nativetool/build-provenance.json` 不同，1,641 份 source hash 相同；本次修復沒有重建或覆寫它。Tenacity 實際工具及原凍結工具仍是 `72d670a6…f29f1af`。工作 JAR 另備份，`FREEZE-ATTEMPT1-FAILURE.json` 與 `WORKING-TOOL-OBSERVATION.json` 保留此事件；第二輪按實際消費端工具身分完成凍結，不改標原失敗。
