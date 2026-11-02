@@ -61,3 +61,7 @@ Tenacity 自乾淨 master `97445d6` 另開 `codex/lira-rebrand`，整合提交�
 主要證據在 `.evidence/native-optimize/lira-rebrand-20261101/`，工具／來源收據為 `formal-tool-7576568/TOOLS-RECEIPT.json`，必要檢查為 `CHECK-COVERAGE-RECEIPT.json`，跨 JDK 為 `CROSS-JDK-RECEIPT.json`，產品為 `tenacity-qualified-candidate/CANDIDATE-RECEIPT.json`。來源、工具與原整包備份均有 SHA-256 綁定；初次編譯、簽章鏈、空目錄封裝、sandbox compiler、歷史 profile 及素材前置條件的失敗留存。工具收據的 dirtyStatus 為 shell 空輸出序列化的 null；內嵌 provenance 與實際來源審查核對的是空字串及乾淨工具來源，未改寫收據。
 
 新版產物未量測配對效能，未執行高版本外部 Via 伺服器、Linux／macOS runtime、外部 WTK SDK 或遠端 CI。三平台編譯不能代替三平台執行；舊效能、歷史防護或 promotion 資格不轉移。歷史事件、tag、收據與失敗不改寫，舊相容資料不進新發行物。建置與重跑方式見 [驗證說明](VERIFICATION.md)。
+
+## 2026-11-02 後續主分支交付
+
+使用者在本輪驗證完成後授權合併。LiraObfuscator 的本機 main 已快轉納入上述 `df632f7`，Tenacity 的本機 master 已快轉納入 `b7cff217`，皆無衝突。此節及狀態紀錄另在改名分支提交後快轉納入 main；工具與候選包不重建，既有驗證及其限制不變。合併後核對收據為同一證據目錄的 `MAIN-MERGE-20261102-RECEIPT.json`；原先「未合回主分支」的敘述保留為當時驗證快照，未推送或發布。
