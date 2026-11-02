@@ -365,3 +365,13 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 根模組產出單一 JDK 17 `lira.jar`，註解與 runtime 分別 release 8。CLI 新增 `protect`、`frontend` 與統一 help；明確後端入口與 API 共用 `ProtectionProcessor`，保留原 VM → Native 順序、政策及原子發布。後端處理序列化，以隔離既有 verifier 的程序共用依賴狀態。benchmark 保持獨立。
 - 新增封裝與 packaged CLI／API 驗收，遷移既有必要 checks、工具路徑、命令與快照來源；`-PliraToolJar` 可指定已凍結工具，不讓 check 重建 JAR。聚焦測試通過：75 contracts、192 runtime 注入命名、mode options、Java 8 註解實際編譯／執行、三入口同 seed 的 entry 內容一致及失敗不覆寫。這些是 dirty tree 探索工具結果，尚不授予最終工具資格。
 - 封裝檢查首輪把含 manifest 的 `META-INF/` 誤判為空目錄；修正為檢查目錄內是否實際有檔案，未放寬空目錄要求。首輪失敗與後續成功日誌均保留。此時完整 check、50 fixture 三模式／跨 JDK、最終 GUI／API／Ant 與消費端驗收仍 pending；全域 promotion、效能及防護限制不變。
+
+### 2026-11-02 模組合併完成核心限定功能驗證，IDE 消費端確認待人工允許
+
+- 根模組單一工具實作為 `cf68dcc`，乾淨工具來源 `5ae5681`；凍結 JAR SHA-256 `72d670a685cb00fe396150207a49cf6adce6560bac6e12f4fe79b4facf29f1af`。1,641 個 provenance source hash 核對，14 個 runtime 與 6 個註解 class 與原凍結工具逐位元組相同。詳見 [模組合併結果](../Lira-Module-Merge/RESULTS.md)。
+- 完整根 `check` exit 0、30 個必要 verify task 全部執行。fresh／legacy／legacy 與 arena／typed-auto／typed-auto 各 50 fixture × 三模式、150 格，均為 120 execution match、14 expected reject、16 not-selected、0 failed；兩份證據契約 passed。fresh 的 170 份 plain／已執行模式 normalized output 與上一輪現行名稱凍結 run 完全相同。
+- 兩份 Java 8 原始 replay 各 166 match、14 expected-reject-no-runtime-artifact、16 not-selected-no-runtime-artifact、4 error-observation oracle-mismatch，原 exit 1 保留；兩份獨立 Java 8 四模式 oracle exit 0、完成契約成立。GUI／About、API／Ant／mapping 工具、Java 8 註解實際編譯與舊 Native merge 身分拒絕通過。原始與凍結工具 hash 全程相同。
+- Tenacity 同名獨立分支 `edfaea64`／`aabe834d` 切換至單一工具，工具回歸 24／24、外層 Maven exit 0、642 tests（1 skipped）、23,430 class 全輸出、11,786 分析宣告排除、10 VM／2 Native converted、三平台 x64 編譯通過。候選整包 `1aa57a74…`、明包及舊整包 `b229584c…` 的 Windows Java 8 受控場景與回滾 passed；沒有 linkage error／crash。提前 smoke 缺少 final.jar 的失敗與額外 TCP 計數相等彙總失敗均保留；後者另依原場景正值契約查核，不改寫原報告。
+- 證據根目錄 `.evidence/native-optimize/lira-module-merge-20261102/`，核心收據為 `MODULE-MERGE-FUNCTION-RECEIPT.json`，產品為 `TENACITY-SMOKE-ATTEMPT2-RECEIPT.json` 及 `tenacity-qualified-before-ide/CANDIDATE-RECEIPT.json`。本輪可認定核心模組合併在限定範圍 function-verified；效能、防護與全域 promotion 不轉授。
+- 使用者另要求補跑 IDE Maven 面板；首輪因 runner 未找到 Zig，在編譯器預檢拒絕。已建立指定既有編譯器及日誌的 IDE 執行設定，IDE MCP 的 `Confirm Command Execution` 需人工按 `Allow`，此時仍 pending。IDE 驗收未完成，不以命令列結果替代。未推送、合併主分支或部署。
+- IDE 續記：視窗授權重試後成功，但 IDE MCP 的執行確認仍需人工操作；`execute_run_configuration` 在 300 秒後逾時，未取得第二輪啟動或完成結果，指定日誌尚未建立。原畫面與錯誤另存證據，IDE gate 保持未完成，其餘已驗證結果不改標。
