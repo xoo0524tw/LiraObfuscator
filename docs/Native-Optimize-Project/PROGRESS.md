@@ -351,3 +351,4 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 使用者於上述限定驗證交付後明確要求合併到主分支。LiraObfuscator 已以 `--ff-only` 將本機 main 從 `2f729d8` 快轉至已驗證的改名分支 `df632f7`；Tenacity 已將本機 master 從 `97445d6` 快轉至整合提交 `b7cff217`，兩者皆無衝突。
 - 本次僅交付既有提交並追加此紀錄；production source、工具與已驗證候選包未更動或重建，不重跑會改寫工具 provenance 的建置。分支／工作區與產物 hash 的合併後核對另存 `.evidence/native-optimize/lira-rebrand-20261101/MAIN-MERGE-20261102-RECEIPT.json`；原驗證收據及失敗事件不改寫。
 - 此交付紀錄在改名分支提交後一併快轉至 main。保留改名分支；未執行 push 或發布，前述效能、平台執行、防護及 promotion 限制維持。
+- 合併後核對另發現工作目錄 `build/libs/lira.jar` 是另一個 build：SHA-256 `3168cc88920fe65cda34fb5be5ef0ebe13ec9367c7817c3ab11dd145221ef20e`，與正式凍結前端有 44 個 entry 內容不同，非單純 ZIP 時間戳差異。此輪沒有合併前該檔的 hash，不能判定其產生原因或語意等價；保留不覆寫，也不轉授原驗證資格。正式凍結前端、後處理、Tenacity 工具與候選整包仍符合原 hash；來源合併不受此 ignored build 產物差異影響。首次將工作 JAR 當作凍結版的核對因此失敗，修正後收據明確區分兩者。

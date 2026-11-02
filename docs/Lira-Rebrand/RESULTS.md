@@ -65,3 +65,5 @@ Tenacity 自乾淨 master `97445d6` 另開 `codex/lira-rebrand`，整合提交�
 ## 2026-11-02 後續主分支交付
 
 使用者在本輪驗證完成後授權合併。LiraObfuscator 的本機 main 已快轉納入上述 `df632f7`，Tenacity 的本機 master 已快轉納入 `b7cff217`，皆無衝突。此節及狀態紀錄另在改名分支提交後快轉納入 main；工具與候選包不重建，既有驗證及其限制不變。合併後核對收據為同一證據目錄的 `MAIN-MERGE-20261102-RECEIPT.json`；原先「未合回主分支」的敘述保留為當時驗證快照，未推送或發布。
+
+合併後觀察到工作目錄 `build/libs/lira.jar` 的 SHA-256 為 `3168cc88920fe65cda34fb5be5ef0ebe13ec9367c7817c3ab11dd145221ef20e`，與本輪正式凍結前端的 44 個 entry 內容不同，來源及語意差異未確認，保留不覆寫。此檔不沿用前述驗證資格；已驗證前端仍是證據目錄 `formal-tool-7576568/lira.jar` 的 `7cdcf851…`。正式凍結工具、Tenacity 的工具鎖及整包均維持原 hash，來源合併與該 ignored 工作產物分開記錄。
