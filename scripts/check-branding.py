@@ -31,7 +31,7 @@ def main():
     artifacts = []
     for role, path, main_class in (
             ("frontend", args.frontend, "net.allenpixel.obfuscator.Lira"),
-            ("backend", args.backend, "net.allenpixel.obfuscator.nativetool.Main")):
+            ("backend", args.backend, "net.allenpixel.obfuscator.Lira")):
         own_classes = 0
         with zipfile.ZipFile(path) as jar:
             identity = manifest(jar)

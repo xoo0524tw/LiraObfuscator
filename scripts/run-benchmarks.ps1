@@ -68,7 +68,8 @@ $metadata = [ordered]@{
     forks=$(if($Profile -eq 'Full'){$Forks}else{1}); warmupIterations=$(if($Profile -eq 'Full'){$WarmupIterations}else{1}); measurementIterations=$(if($Profile -eq 'Full'){$MeasurementIterations}else{1}); iterationTime=$(if($Profile -eq 'Full'){$IterationTime}else{'100ms'});
     jvmArguments=@('-Xms256m','-Xmx256m','-XX:+UseSerialGC','-Dfile.encoding=UTF-8'); threads=1; startupForks=$StartupForks
 }
-$sourcePaths = @(& rg --files (Join-Path $LiraRoot 'benchmark') (Join-Path $LiraRoot 'scripts') (Join-Path $LiraRoot 'lira-native\src') -g '*.java' -g '*.ps1' -g '*.gradle' -g '*.txt' -g '*.c' -g '*.h')
+$sourcePaths = @(& rg --files (Join-Path $LiraRoot 'benchmark') (Join-Path $LiraRoot 'scripts') (Join-Path $LiraRoot 'src') -g '*.java' -g '*.ps1' -g '*.gradle' -g '*.txt' -g '*.c' -g '*.h')
+$sourcePaths += @('build.gradle', 'settings.gradle', 'gradle.properties', 'tool-layout.json') | ForEach-Object { Join-Path $LiraRoot $_ }
 $metadata.sourceFiles = @($sourcePaths | ForEach-Object { [ordered]@{path=[IO.Path]::GetRelativePath($LiraRoot,$_); sha256=(Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash} })
 $metadata | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $ResultDirectory 'environment.json') -Encoding utf8
 $startup = @()
