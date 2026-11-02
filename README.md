@@ -19,8 +19,8 @@ LiraObfuscator（Lira）是 AllenPixel 的私人 Java 位元組碼混淆／保�
 ## 快速開始
 
 ```powershell
-# 建置(需要 JDK 17+,編譯目標 Java 8)
-./gradlew.bat :jar :lira-native:jar          # 產出 lira.jar 與 lira-native.jar
+# 建置與工具執行需要 JDK 17；注入 runtime 與註解保持 Java 8 相容。
+./gradlew.bat :jar                         # 單一工具 build/libs/lira.jar
 
 # 圖形介面
 java -jar build/libs/lira.jar
@@ -30,6 +30,9 @@ java -jar build/libs/lira.jar myscript.lira
 
 # 只解析腳本不執行
 java -jar build/libs/lira.jar -p myscript.lira
+
+# VM／Native 後處理（--select 選 Native，--vm-select 選 VM，可組合）。
+java -jar build/libs/lira.jar protect --in input.jar --out protected.jar --vm-select vm.txt
 ```
 
 腳本範例(完整語法見 `docs/dev-guide.md`):
@@ -56,4 +59,5 @@ saveAll     archiveCompression=all "output.jar";
 - Lira 1.0.0 名稱與套件遷移、授權／評估版機制拆除已完成本輪功能驗證。新產品不提供舊入口、設定或 runtime 相容層。
 - 目前資格與未完成範圍以 [PROGRESS.md](docs/Native-Optimize-Project/PROGRESS.md) 為準；現行建置與驗證見 [驗證說明](docs/Lira-Rebrand/VERIFICATION.md)。
 - Lira 1.0.0 的來源、工具 hash、改名及授權機制拆除驗證見 [本輪結果](docs/Lira-Rebrand/RESULTS.md)。
-- 工具位置集中於 `tool-layout.json`，可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫，保留未來合併模組的空間。舊版操作與結果保留於歷史資料，不轉授新產物資格。
+- 前端與 VM／Native 已併入根模組，`tool-layout.json` 的兩個角色都指向單一 `lira.jar`，仍可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫。工具資格以新凍結 hash 與驗證紀錄為準。
+- API／Ant 的主機 JVM 同樣需要 JDK 17。腳本檔名若與子命令相同，可用 `java -jar lira.jar frontend protect` 明確選擇前端。

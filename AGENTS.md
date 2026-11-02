@@ -8,8 +8,8 @@ Java 混淆／保護工具（Lira）。本檔只放**常駐規則與入口**；�
 
 ## 專案結構
 
-- `lira-native/`：VM 後端（`net.allenpixel.obfuscator.vmtool`）與 Native 後端（`net.allenpixel.obfuscator.nativetool`）。
-- `src/main/java/`：前端與 GUI，編譯目標 Java 8；`lira-native/src/main/java/` 為 JDK 17 後處理工具；`lira-native/src/main/loaderjava/` 為 Java 8 注入 runtime。不要把 Java 17 的 API 帶進前端或 runtime。
+- `src/main/java/`：前端、GUI、VM（`vmtool`）與 Native（`nativetool`）工具，編譯目標 Java 17；單一產物為 `build/libs/lira.jar`。
+- `src/main/loaderjava/` 為 Java 8 注入 runtime；`src/main/java/.../annotation/` 亦獨立以 release 8 編譯。這兩組來源僅使用 Java 8 API。
 - `scripts/`：差分 harness 與證據工具。`differential/`：fixture 定義與素材。`.evidence/`：git-ignored 證據區。
 - 重構計劃文檔在 `docs/Native-Optimize-Project/`（P0～P10 階段）。
 
@@ -18,12 +18,12 @@ Java 混淆／保護工具（Lira）。本檔只放**常駐規則與入口**；�
 1. `docs/Native-Optimize-Project/PROGRESS.md` — **唯一狀態權威**：目前階段、已驗證範圍、判讀限制、下一步。歷史缺陷看 `P0-P1-REVIEW-ARCHIVE.md`。
 2. `docs/Native-Optimize-Project/01-Git-and-Delivery.md` — 分支、提交與回滾規範。
 3. `docs/Native-Optimize-Project/07-Verification-and-Benchmarks.md` — 驗收方法與分母定義。
-4. 改名、套件、工具位置或設定介面變更前讀 `docs/Lira-Rebrand/PLAN.md`；現行建置與驗證命令見 `docs/Lira-Rebrand/VERIFICATION.md`。舊階段文件中的命令屬歷史版本。
+4. 改名、套件、工具位置或設定介面變更前讀 `docs/Lira-Rebrand/PLAN.md`；模組合併見 `docs/Lira-Module-Merge/PLAN.md`，現行建置與驗證命令見 `docs/Lira-Rebrand/VERIFICATION.md`。舊階段文件中的命令屬歷史版本。
 
 ## 硬性規則
 
-- **分支**：任何實作或驗證框架改造都在獨立分支；本次名稱遷移使用 `codex/lira-rebrand`。**禁止在 `main` 實作**。每個修正都要可回滾、可驗證。
-- **工具位置**：Python 使用 `scripts/tool_paths.py`，PowerShell 使用 `Resolve-LiraTool`；預設位置集中於 `tool-layout.json`，可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫。未來合併模組時只調整這個入口。
+- **分支**：任何實作或驗證框架改造都在獨立分支；模組合併使用 `codex/lira-module-merge`。**禁止在 `main` 實作**。每個修正都要可回滾、可驗證。
+- **工具位置**：Python 使用 `scripts/tool_paths.py`，PowerShell 使用 `Resolve-LiraTool`；預設位置集中於 `tool-layout.json`，可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫。後端命令使用集中 helper 的明確類別入口。
 - **提交**：不用 `git add -A`／`git add .`；以具體路徑分組提交，提交前檢查 `git diff --cached --check` 與 staged diff。一個 commit 對應一個可辨識的行為／介面／驗證改變。
 - **事件紀錄只追加**：`PROGRESS.md` 等事件紀錄不覆寫、不刪除失敗事件；歷史 tag 與封存收據（`*RECEIPT*.json`、`*INDEX*.json`、`MANIFEST.json`、`SHA256SUMS`）不改寫。
 - **證據不得超出宣稱**：宣稱必須有對應 run 與分母；skip ≠ 通過、expected reject 是能力邊界而非成功執行；轉換拒絕必須帶明確 capability code。`function-verified` ≠ `promotion-ready`。
@@ -34,8 +34,8 @@ Java 混淆／保護工具（Lira）。本檔只放**常駐規則與入口**；�
 
 ```powershell
 . ./scripts/environment.ps1
-Invoke-LiraGradle :jar :lira-native:jar --no-daemon --rerun-tasks
-Invoke-LiraGradle :check :lira-native:check --no-daemon '-Pp2Java8=C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe'
+Invoke-LiraGradle :jar --no-daemon --rerun-tasks
+Invoke-LiraGradle :check --no-daemon '-Pp2Java8=C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe'
 
 # 矩陣中的工具須先凍結；以下路徑換成實際凍結副本。
 python scripts/differential-check.py --tool-jar '<frozen-tool.jar>' --modes vm,native,vm-native --out '<new-run-directory>'

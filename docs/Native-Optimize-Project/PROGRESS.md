@@ -358,3 +358,10 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 使用者要求規劃將 `lira-native` 併入主程式碼，並確認工具統一使用 JDK 17；輸出與注入 runtime 維持 Java 8 相容。供使用者引用的註解亦規劃以 release 8 獨立編譯。
 - 規劃基線為 `39cf1935f510733e98afbf416180c0d125a37216`，文件位於 [模組合併計畫](../Lira-Module-Merge/PLAN.md)，分支為 `codex/lira-module-merge-plan`。目標為根模組單一 `lira.jar`，保留 benchmark 模組及內部套件分工；來源搬移、入口、工具腳本、正式資格與產品整合分階段驗收。
 - 本次僅新增計畫與紀錄；實作狀態 planned。未搬動產品來源、未修改建置／CLI、未重建工具或執行新矩陣，既有資格與限制不變。GUI 設定及完整前端至後端單次 pipeline 列為後續整合，不宣稱已交付。
+
+### 2026-11-02 模組合併實作與聚焦驗證
+
+- 使用者確認另開實作分支後動手，已建立 `codex/lira-module-merge`。規劃獨立保存於 `dabb4db`；舊雙工具、目前工作工具與來源 ZIP 備份於 `.evidence/native-optimize/lira-module-merge-20261102/baseline/`，收據保存搬移前 hash。64 個工具／runtime／測試與 12 個 sample 檔案搬移前後一致；sample 腳本另更新根路徑，舊 ignored 產物保留。
+- 根模組產出單一 JDK 17 `lira.jar`，註解與 runtime 分別 release 8。CLI 新增 `protect`、`frontend` 與統一 help；明確後端入口與 API 共用 `ProtectionProcessor`，保留原 VM → Native 順序、政策及原子發布。後端處理序列化，以隔離既有 verifier 的程序共用依賴狀態。benchmark 保持獨立。
+- 新增封裝與 packaged CLI／API 驗收，遷移既有必要 checks、工具路徑、命令與快照來源；`-PliraToolJar` 可指定已凍結工具，不讓 check 重建 JAR。聚焦測試通過：75 contracts、192 runtime 注入命名、mode options、Java 8 註解實際編譯／執行、三入口同 seed 的 entry 內容一致及失敗不覆寫。這些是 dirty tree 探索工具結果，尚不授予最終工具資格。
+- 封裝檢查首輪把含 manifest 的 `META-INF/` 誤判為空目錄；修正為檢查目錄內是否實際有檔案，未放寬空目錄要求。首輪失敗與後續成功日誌均保留。此時完整 check、50 fixture 三模式／跨 JDK、最終 GUI／API／Ant 與消費端驗收仍 pending；全域 promotion、效能及防護限制不變。

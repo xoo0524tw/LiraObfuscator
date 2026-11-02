@@ -2,7 +2,7 @@
 
 ## 環境
 
-- JDK 17+(實測 17.0.12 可正常執行;Gradle daemon 亦跑在同一 JDK)。編譯目標為 Java 8(`options.release = 8`)。
+- JDK 17 用於工具建置、GUI、CLI 與 API／Ant 主機；工具編譯目標為 Java 17。注入 runtime 與註解另以 release 8 編譯，Java 8 輸出另由真實 Java 8 JVM 驗證。
 - Gradle wrapper 8.14.5,不需另外安裝 Gradle。
 - 選用檔案 `lib/lira-runtime.jar`、`lib/lira-residue.jar` 目前不存在,存在時會被併入 fat jar;編譯不依賴它們。
 
@@ -108,7 +108,7 @@ java -cp lira-native/build/libs/lira-native.jar net.allenpixel.obfuscator.native
   會排空未釋放的鎖)。白名單條目匹配不到任何方法時建置直接失敗(內部類用 `$` 二元名)。
 - **lira-native 原理**(JNIC):方法體序列化 + CP 重映射 → keystream 加密 → zig/cl.exe 編譯共用 C
   直譯器為 DLL → KBNL blob 打包 → clinit 重建 + NativeLoader 注入;改名後註冊,故必須在 Lira 之後跑。
-- **測試**:`lira-native/testapp/`(24 條輸出比對);三種管線全過——純 vm、註解模式、
+- **測試素材**:`differential/testapp/`；歷史 24 條輸出與三種管線的結果保留，現行合併工具資格另以新矩陣判定。原先涵蓋純 vm、註解模式、
   Lira→vm→native 三層。微基準輸出在 stderr(`PERF vm=...ns plain=...ns`)。
 
 ## 更名/品牌修改注意事項
