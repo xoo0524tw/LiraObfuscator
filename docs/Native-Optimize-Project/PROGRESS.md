@@ -352,3 +352,9 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 本次僅交付既有提交並追加此紀錄；production source、工具與已驗證候選包未更動或重建，不重跑會改寫工具 provenance 的建置。分支／工作區與產物 hash 的合併後核對另存 `.evidence/native-optimize/lira-rebrand-20261101/MAIN-MERGE-20261102-RECEIPT.json`；原驗證收據及失敗事件不改寫。
 - 此交付紀錄在改名分支提交後一併快轉至 main。保留改名分支；未執行 push 或發布，前述效能、平台執行、防護及 promotion 限制維持。
 - 合併後核對另發現工作目錄 `build/libs/lira.jar` 是另一個 build：SHA-256 `3168cc88920fe65cda34fb5be5ef0ebe13ec9367c7817c3ab11dd145221ef20e`，與正式凍結前端有 44 個 entry 內容不同，非單純 ZIP 時間戳差異。此輪沒有合併前該檔的 hash，不能判定其產生原因或語意等價；保留不覆寫，也不轉授原驗證資格。正式凍結前端、後處理、Tenacity 工具與候選整包仍符合原 hash；來源合併不受此 ignored build 產物差異影響。首次將工作 JAR 當作凍結版的核對因此失敗，修正後收據明確區分兩者。
+
+### 2026-11-02 lira-native 併入根模組規劃
+
+- 使用者要求規劃將 `lira-native` 併入主程式碼，並確認工具統一使用 JDK 17；輸出與注入 runtime 維持 Java 8 相容。供使用者引用的註解亦規劃以 release 8 獨立編譯。
+- 規劃基線為 `39cf1935f510733e98afbf416180c0d125a37216`，文件位於 [模組合併計畫](../Lira-Module-Merge/PLAN.md)，分支為 `codex/lira-module-merge-plan`。目標為根模組單一 `lira.jar`，保留 benchmark 模組及內部套件分工；來源搬移、入口、工具腳本、正式資格與產品整合分階段驗收。
+- 本次僅新增計畫與紀錄；實作狀態 planned。未搬動產品來源、未修改建置／CLI、未重建工具或執行新矩陣，既有資格與限制不變。GUI 設定及完整前端至後端單次 pipeline 列為後續整合，不宣稱已交付。
