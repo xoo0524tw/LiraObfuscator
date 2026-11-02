@@ -62,7 +62,7 @@ public class Main {
                     "args": args, "vmSelect": ["probe/Main#value#()I"], "completion": contract}]}), encoding="utf-8")
                 out = root / name
                 with patch.object(d, "MANIFEST", manifest), patch.object(d, "FIXTURE_ROOT", root / "fixtures"), \
-                     patch.object(d, "TOOL_JAR", d.ROOT / "lira-native/build/libs/lira-native.jar"), \
+                     patch.object(d, "TOOL_JAR", d.tool_jar("backend")), \
                      patch.object(sys, "argv", ["check", "--modes", "vm", "--out", str(out)]):
                     self.assertEqual(d.main(), 0 if success else 1)
                 result = json.loads((out / "report.json").read_text())["fixtures"][0]
@@ -73,7 +73,7 @@ public class Main {
         spec = importlib.util.spec_from_file_location("replay", Path(__file__).with_name("replay-differential.py"))
         replay = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(replay)
-        d.TOOL_JAR = d.ROOT / "lira-native/build/libs/lira-native.jar"
+        d.TOOL_JAR = d.tool_jar("backend")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source"
@@ -166,7 +166,7 @@ public class Main {
                 ("crash", -11, output, False),
                 ("timeout", None, output, True)]:
             with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
-                d.TOOL_JAR = d.ROOT / "lira-native/build/libs/lira-native.jar"
+                d.TOOL_JAR = d.tool_jar("backend")
                 out = Path(tmp) / "run"
                 with patch.object(sys, "argv", ["check", "--fixtures", "bridge-identity", "--modes", "vm", "--out", str(out)]), \
                      patch.object(d, "run_jar", return_value=(code, text, timeout)), patch.object(d, "convert") as convert:
@@ -246,7 +246,7 @@ public class Main {
         if not os.environ.get("JAVA_HOME"):
             self.fail("JAVA_HOME required; infrastructure tests must actually execute")
         for fault in ["ClassNotFoundException", "Compiler not found", "Missing resource", "Invalid argument", "internal error"]:
-            d.TOOL_JAR = d.ROOT / "lira-native/build/libs/lira-native.jar"
+            d.TOOL_JAR = d.tool_jar("backend")
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "run"
                 with patch.object(sys, "argv", ["check", "--fixtures", "method-handle-call", "--modes", "vm", "--out", str(out)]), \

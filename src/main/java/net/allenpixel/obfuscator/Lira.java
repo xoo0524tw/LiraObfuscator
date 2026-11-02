@@ -21,6 +21,27 @@ import java.lang.reflect.InvocationTargetException;
 
 public class Lira extends LiraApiBase {
     public static void main(String[] stringArray) {
+        if (stringArray.length == 1 && "--help".equals(stringArray[0])) {
+            System.out.println("Lira " + Lira.class.getPackage().getImplementationVersion());
+            System.out.println("Usage: java -jar lira.jar [frontend] [options] [script.lira]");
+            System.out.println("       java -jar lira.jar protect --in input.jar --out output.jar [options]");
+            System.out.println("Frontend help: -?; VM/Native help: protect --help");
+            return;
+        }
+        if (stringArray.length > 0 && "protect".equals(stringArray[0])) {
+            try {
+                net.allenpixel.obfuscator.nativetool.Main.main(
+                        java.util.Arrays.copyOfRange(stringArray, 1, stringArray.length));
+            } catch (Exception failure) {
+                failure.printStackTrace(System.err);
+                System.exit(1);
+            }
+            return;
+        }
+        // "frontend" explicitly selects scripts whose filename is a command token.
+        if (stringArray.length > 0 && "frontend".equals(stringArray[0])) {
+            stringArray = java.util.Arrays.copyOfRange(stringArray, 1, stringArray.length);
+        }
         try {
             boolean bl;
             Object object;
@@ -65,7 +86,7 @@ public class Lira extends LiraApiBase {
                 }
                 bl = HiddenOptionFlags.TEST_JVM_VERSION;
             }
-            if (bl && JavaRuntimeVersion.getRuntimeClassMajorVersion() < 52) {
+            if (bl && JavaRuntimeVersion.getRuntimeClassMajorVersion() < 61) {
                 System.err.println(StartupErrorMessages.LINE_SEPARATOR + StartupErrorMessages.JVM_VERSION_ERROR + StartupErrorMessages.LINE_SEPARATOR);
                 System.exit(1);
             }

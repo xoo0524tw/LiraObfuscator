@@ -19,16 +19,16 @@ def digest(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--interp-c', type=Path, default=ROOT / 'lira-native/src/main/resources/nativetool/jnic_interp.c',
+    parser.add_argument('--interp-c', type=Path, default=ROOT / 'src/main/resources/nativetool/jnic_interp.c',
                         help='override only for a preserved regression negative control')
     args = parser.parse_args()
     evidence = ROOT / '.evidence/native-optimize'
     evidence.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='native-reference-check-', dir=evidence))
     sources = [(args.interp_c.resolve(), 'jnic_interp.c'),
-               (ROOT / 'lira-native/src/main/resources/nativetool/jnic_interp.h', 'jnic_interp.h'),
-               (ROOT / 'lira-native/src/test/c/NativeReferenceTableCheck.c', 'NativeReferenceTableCheck.c'),
-               (ROOT / 'lira-native/src/test/c/NativeReferenceMetadata.c', 'NativeReferenceMetadata.c'),
+               (ROOT / 'src/main/resources/nativetool/jnic_interp.h', 'jnic_interp.h'),
+               (ROOT / 'src/test/c/NativeReferenceTableCheck.c', 'NativeReferenceTableCheck.c'),
+               (ROOT / 'src/test/c/NativeReferenceMetadata.c', 'NativeReferenceMetadata.c'),
                (Path(__file__).resolve(), Path(__file__).name)]
     for source, name in sources:
         shutil.copy2(source, work / name)

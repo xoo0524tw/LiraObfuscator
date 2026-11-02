@@ -56,3 +56,10 @@ Lira_*.txt
 Lira_*.ser
 Lira_LoadLog.txt
 Lira_WarningLog.txt
+
+# Unified module sample outputs (source/selection/expected files stay tracked).
+differential/testapp/classes/
+differential/testapp/*.jar
+differential/testapp/*-work*/
+differential/testapp/*.log
+differential/testapp/actual*.txt

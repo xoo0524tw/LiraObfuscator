@@ -2,7 +2,7 @@ param([switch]$SkipBuild, [string]$BuildTag = (Get-Date -Format 'yyyyMMdd-HHmmss
     [string]$SelectionFile, [string[]]$Modes = @('plain','native','vm','vm-nofold','vm-native'))
 . (Join-Path $PSScriptRoot 'environment.ps1')
 if (-not (Test-Path -LiteralPath $env:LIRA_CC)) { throw 'Run scripts/setup-env.ps1 first.' }
-if (-not $SkipBuild) { Invoke-LiraGradle --offline --no-daemon :lira-native:jar :benchmark:jar :benchmark:payloadJar }
+if (-not $SkipBuild) { Invoke-LiraGradle --offline --no-daemon :jar :benchmark:jar :benchmark:payloadJar }
 $output = Join-Path $LiraRoot 'benchmark\build\variants'
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $java = Join-Path $env:JAVA_HOME 'bin\java.exe'
@@ -18,7 +18,7 @@ foreach ($mode in $Modes) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     if ($mode -eq 'plain') { Copy-Item -LiteralPath $payload -Destination $jar -Force }
     else {
-        $arguments = @('-jar', $tool, '--in', $payload, '--out', $jar, '--work', (Join-Path $output "$mode-work-$BuildTag"))
+        $arguments = @(Get-LiraBackendArguments -ToolJar $tool) + @('--in', $payload, '--out', $jar, '--work', (Join-Path $output "$mode-work-$BuildTag"))
         if ($mode -eq 'native') { $arguments += @('--select', $selection) }
         else {
             $arguments += @('--vm-select', $selection, '--vm-seed', '20261012')

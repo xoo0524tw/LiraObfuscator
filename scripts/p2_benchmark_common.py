@@ -111,12 +111,13 @@ def source_snapshot(directory):
     for name, args in [('head', ['rev-parse', 'HEAD']), ('status', ['status', '--porcelain=v1']),
                        ('diff', ['diff', 'HEAD', '--binary']),
                        ('paths', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--',
-                                  'benchmark', 'scripts', 'lira-native/src', 'lira-native/build.gradle'])]:
+                                  'benchmark', 'scripts', 'src', 'build.gradle', 'settings.gradle',
+                                  'gradle.properties', 'tool-layout.json'])]:
         records.append(command(['git', *args], directory, name))
     paths = (directory / 'paths.stdout').read_bytes().decode('utf-8').split('\0')
     files = []
     for name in sorted(set(paths)):
-        if not name or Path(name).suffix not in {'.java', '.py', '.ps1', '.gradle', '.txt'}:
+        if not name or Path(name).suffix not in {'.java', '.py', '.ps1', '.gradle', '.txt', '.c', '.h', '.properties', '.json'}:
             continue
         p = ROOT / name
         if not p.is_file():

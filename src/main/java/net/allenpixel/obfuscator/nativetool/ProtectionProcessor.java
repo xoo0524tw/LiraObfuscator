@@ -13,22 +13,11 @@ import java.security.*;
 import java.util.*;
 import java.util.jar.*;
 import java.io.*;
-/** Exact-selection compiler. VM pass runs first, then the native pass on its output. */
-public final class Main {
- public static void main(String[] args) throws Exception {
-  Map<String,String> opts=new LinkedHashMap<>();
-  Set<String> valid=new HashSet<>(Arrays.asList("in","out","select","mapping","targets","cc","work","merge",
-          "vm-select","vm-mapping","vm-annotation","vm-suggest","vm-seed","vm-no-shuffle","vm-no-fold","vm-nativeize-runtime",
-          "vm-frame-mode","vm-invoke-mode","vm-field-mode","policy","report","profile","classpath"));
-  for(int i=0;i<args.length;i++) {
-   if(args[i].equals("--help")){String version=Main.class.getPackage().getImplementationVersion();System.out.println("Lira "+(version==null?"development":version)+" Native/VM");System.out.println("--in jar --out jar [--select methods [--mapping log]] [--targets ...] [--cc zig|path] [--work dir] [--merge artifacts]"
-           + " [--vm-select methods [--vm-mapping log]] [--vm-annotation fqcn] [--vm-suggest] [--vm-no-shuffle] [--vm-no-fold] [--vm-nativeize-runtime]"
-           + " [--vm-frame-mode fresh|arena] [--vm-invoke-mode legacy|typed-auto|typed-required] [--vm-field-mode legacy|typed-auto|typed-required]"
-           + " [--classpath dependencies] [--policy bound-policy.json] [--profile protection-contract.json] [--report new-report.json]");return;}
-   if(args[i].equals("--vm-no-shuffle")||args[i].equals("--vm-nativeize-runtime")||args[i].equals("--vm-no-fold")||args[i].equals("--vm-suggest")){if(opts.put(args[i].substring(2),"1")!=null)throw new IllegalArgumentException("Duplicate argument: "+args[i]);continue;}
-   if(!args[i].startsWith("--")||!valid.contains(args[i].substring(2))||i+1==args.length)throw new IllegalArgumentException("Invalid argument: "+args[i]);
-   String key=args[i].substring(2);if(opts.put(key,args[++i])!=null)throw new IllegalArgumentException("Duplicate argument: "+key);
-  }
+/** Shared exact-selection pipeline. Calls serialize the verifier's process-wide dependency state. */
+public final class ProtectionProcessor {
+ private ProtectionProcessor() {}
+ public static synchronized ProtectionResult process(ProtectionRequest request) throws Exception {
+  Map<String,String> opts=Objects.requireNonNull(request, "request").options();
   if(opts.containsKey("vm-suggest")&&(opts.containsKey("vm-select")||opts.containsKey("vm-mapping")))
    throw new IllegalArgumentException("--vm-suggest only takes --vm-annotation; --vm-select/--vm-mapping are protect-mode flags and were ignored silently before — remove them or drop --vm-suggest");
   if(!opts.containsKey("in"))throw new IllegalArgumentException("Missing --in");
@@ -38,7 +27,7 @@ public final class Main {
    VmRewriter.Result r=new VmRewriter(Collections.emptySet(),opts.get("vm-annotation"),true,0L).run(in.toString(),in.resolveSibling("suggest-unused.jar").toString());
    for(String c:r.candidates)System.out.println("[lira-vm] candidate "+c);
    System.out.println("[lira-vm] "+r.candidates.size()+" candidates");
-   return;
+   return new ProtectionResult(null, null, null, r.candidates);
   }
   boolean vmMode=opts.containsKey("vm-select")||opts.containsKey("vm-annotation");
   if(!vmMode&&!opts.containsKey("select"))throw new IllegalArgumentException("Missing --select or --vm-*");
@@ -105,7 +94,7 @@ public final class Main {
    validateJar(candidate);
    capability.verify(candidate,vmResult,null);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-   return;
+   return new ProtectionResult(output, reportPath, work, List.of());
   }
   Selection selection=Selection.read(Paths.get(opts.get("select")),opts.containsKey("mapping")?Paths.get(opts.get("mapping")):null);
   capability.request(selection,"legacy-native");
@@ -151,6 +140,7 @@ public final class Main {
    capability.verify(candidate,vmResult,rw);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
    System.out.println("[lira-native] converted "+rw.stats().methodsConverted+" methods -> "+output);
+   return new ProtectionResult(output, reportPath, work, List.of());
   } catch(Exception failure) {
    try {capability.failure(failure);}catch(Exception reportFailure){failure.addSuppressed(reportFailure);}
    throw failure;
@@ -176,13 +166,13 @@ public final class Main {
   }
  }
  private static Map<String,byte[]> loaderClasses()throws Exception {
-  Map<String,byte[]> out=new LinkedHashMap<>();File self=new File(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+  Map<String,byte[]> out=new LinkedHashMap<>();File self=new File(ProtectionProcessor.class.getProtectionDomain().getCodeSource().getLocation().toURI());
   try(JarFile jar=new JarFile(self)){Enumeration<JarEntry> en=jar.entries();String prefix="nativetool/loader-classes/";
    while(en.hasMoreElements()){JarEntry e=en.nextElement();if(e.getName().startsWith(prefix)&&e.getName().endsWith(".class"))try(InputStream in=jar.getInputStream(e)){out.put(e.getName().substring(prefix.length()),in.readAllBytes());}}
   }
   if(!out.containsKey("net/allenpixel/obfuscator/nativeloader/NativeLoader.class")||!out.containsKey("net/allenpixel/obfuscator/nativeloader/NativeLoader$Keystream.class"))throw new IllegalStateException("Incomplete loader resources");return out;
  }
- private static byte[] resource(String n)throws IOException{try(InputStream in=Main.class.getResourceAsStream("/nativetool/"+n)){if(in==null)throw new IOException("Missing resource: "+n);return in.readAllBytes();}}
+ private static byte[] resource(String n)throws IOException{try(InputStream in=ProtectionProcessor.class.getResourceAsStream("/nativetool/"+n)){if(in==null)throw new IOException("Missing resource: "+n);return in.readAllBytes();}}
  private static byte[] concat(byte[] a,byte[] b){byte[] c=Arrays.copyOf(a,a.length+b.length);System.arraycopy(b,0,c,a.length,b.length);return c;}
  private static String hex(byte[] data){StringBuilder b=new StringBuilder();for(byte x:data)b.append(String.format("%02x",x&255));return b.toString();}
 }

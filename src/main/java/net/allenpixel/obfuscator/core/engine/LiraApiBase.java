@@ -244,7 +244,7 @@ public abstract class LiraApiBase extends StartupErrorMessages {
             boolean bl2
     ) throws Exception {
         SystemPropertiesFileLoader.loadSystemProperties();
-        if (HiddenOptionFlags.TEST_JVM_VERSION && JavaRuntimeVersion.getRuntimeClassMajorVersion() < 52) {
+        if (HiddenOptionFlags.TEST_JVM_VERSION && JavaRuntimeVersion.getRuntimeClassMajorVersion() < 61) {
             System.err.println(StartupErrorMessages.LINE_SEPARATOR + StartupErrorMessages.JVM_VERSION_ERROR + StartupErrorMessages.LINE_SEPARATOR);
             System.exit(1);
         }

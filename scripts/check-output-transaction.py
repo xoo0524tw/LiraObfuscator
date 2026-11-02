@@ -1,6 +1,6 @@
 """Exercise real CLI failure/commit paths against disposable outputs; preserve every log."""
 import argparse
-from tool_paths import tool_jar
+from tool_paths import tool_jar, backend_command
 import hashlib
 import json
 import os
@@ -40,7 +40,7 @@ def main():
         if existing:
             shutil.copy2(src, output)
         before = digest(output)
-        cmd = [java, "-jar", str(tool), "--in", str(src), "--out", str(output), "--work", str(case / "work")]
+        cmd = backend_command(java, tool, "--in", src, "--out", output, "--work", case / "work")
         for flag, identities in [("--vm-select", vm), ("--select", native)]:
             if identities:
                 selection = case / (flag[2:] + ".txt")
@@ -90,7 +90,7 @@ def main():
             elif kind == "locked-output": shutil.copy2(source, output)
             before, input_before = digest(output), digest(source)
             selection = case / "select.txt"; selection.write_text(good[0]+"\n")
-            cmd = [java,"-jar",str(tool),"--in",str(source),"--out",str(output),"--work",str(work),"--vm-select",str(selection)]
+            cmd = backend_command(java, tool, "--in", source, "--out", output, "--work", work, "--vm-select", selection)
             handle = None
             if kind == "locked-output":
                 import ctypes
