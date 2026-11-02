@@ -345,3 +345,9 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - fresh／arena 各六 fixture 的 JDK 17 三模式均為 16 match、2 not-selected；各自的 Java 8 重播均為 22 match（含六 plain）、2 not-selected，exit 0。必要 check 的 28 項合併證據維持前述收據，不把原始失敗 aggregate 改成成功。完整身分及來源／產物 hash 在 `CROSS-JDK-RECEIPT.json`、`CHECK-COVERAGE-RECEIPT.json` 與 `LIRA-REBRAND-RESULTS.json`。
 - Tenacity 整合提交 `b7cff217`，獨立分支與 master 分離，工作區乾淨。完整 Maven package：642 tests、0 failures／errors、1 skipped；23,430 個原始 class 全輸出，11,786 分析宣告排除；10 VM／2 Native converted，三平台 x64 原生編譯成功；工具測試 24／24。新整包 `b229584c65ca96e5d5df28c159b0117ad2f895bf4c6008085db248225e3d6b85` 與明包在 Windows Java 8 通過受控產品場景；原整包 `9caee1b3646e078839a402e4e674122b4d1df73e752459c335968afca6047df5` 與配對 mapping／觀察器的回滾也通過，無 linkage error 或新 crash report。
 - 結果與限制集中在 [Lira 改名結果](../Lira-Rebrand/RESULTS.md)。本輪完成名稱／套件／格式與工具自身授權機制拆除的限定功能驗證；新版配對效能、防護強度、高版本外部 Via、Linux／macOS runtime、遠端 CI 與全域 promotion 未驗證。既有 P2 其他未完成範圍不因此完成。原分支已併入的本機 main 仍是 `2f729d8`；改名留在 `codex/lira-rebrand`，未再合回 main、未推送或發行。
+
+### 2026-11-02 使用者授權併入本機主分支
+
+- 使用者於上述限定驗證交付後明確要求合併到主分支。LiraObfuscator 已以 `--ff-only` 將本機 main 從 `2f729d8` 快轉至已驗證的改名分支 `df632f7`；Tenacity 已將本機 master 從 `97445d6` 快轉至整合提交 `b7cff217`，兩者皆無衝突。
+- 本次僅交付既有提交並追加此紀錄；production source、工具與已驗證候選包未更動或重建，不重跑會改寫工具 provenance 的建置。分支／工作區與產物 hash 的合併後核對另存 `.evidence/native-optimize/lira-rebrand-20261101/MAIN-MERGE-20261102-RECEIPT.json`；原驗證收據及失敗事件不改寫。
+- 此交付紀錄在改名分支提交後一併快轉至 main。保留改名分支；未執行 push 或發布，前述效能、平台執行、防護及 promotion 限制維持。
