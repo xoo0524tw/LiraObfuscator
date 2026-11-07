@@ -4,6 +4,7 @@ Inputs must already exist. --tool-jar and --baseline-tool-jar must be frozen und
 .evidence/native-optimize. Output is a new run directory. No Gradle is invoked.
 """
 import argparse
+from tool_paths import backend_command
 from pathlib import Path
 import sys
 import zipfile
@@ -86,7 +87,9 @@ def main():
                 tool = frozen['p1Tool' if mode == BASELINE else 'tool']
                 record['toolSha256'] = tool['sha256']
                 report_path = folder / 'conversion.json'
-                argv = [args.java, '-jar', tool['path'], '--in', frozen['payload']['path'], '--out', artifact_path,
+                launcher = ([args.java, '-jar', tool['path']] if mode == BASELINE
+                            else backend_command(args.java, tool['path']))
+                argv = launcher + ['--in', frozen['payload']['path'], '--out', artifact_path,
                         '--vm-select', frozen['selection']['path'], '--vm-seed', str(seed), '--policy', frozen['policy']['path'],
                         '--report', report_path, '--work', folder / 'work']
                 if mode != BASELINE:

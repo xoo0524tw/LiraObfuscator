@@ -17,5 +17,5 @@ if (-not (Test-Path -LiteralPath $env:LIRA_CC)) {
 & $env:LIRA_CC version
 if ($LASTEXITCODE -ne 0) { throw 'Zig verification failed' }
 & (Join-Path $env:JAVA_HOME 'bin\java.exe') -version
-if (-not $SkipBuild) { Invoke-LiraGradle --no-daemon :lira-native:jar :benchmark:jar :benchmark:payloadJar }
+if (-not $SkipBuild) { Invoke-LiraGradle --no-daemon :jar :benchmark:jar :benchmark:payloadJar }
 Write-Output 'Ready. Activate in another PowerShell session with: . ./scripts/environment.ps1'

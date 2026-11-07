@@ -42,7 +42,7 @@ public class LiraStackTraceTranslate extends JvmVersionMessages {
     }
 
     public static void launchTranslator() {
-        if (HiddenOptionFlags.TEST_JVM_VERSION && JavaRuntimeVersion.getRuntimeClassMajorVersion() < 52) {
+        if (HiddenOptionFlags.TEST_JVM_VERSION && JavaRuntimeVersion.getRuntimeClassMajorVersion() < 61) {
             System.err.println(JvmVersionMessages.LINE_SEPARATOR + JvmVersionMessages.JVM_VERSION_ERROR + JvmVersionMessages.LINE_SEPARATOR);
             System.exit(1);
         }

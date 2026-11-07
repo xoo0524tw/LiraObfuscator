@@ -352,3 +352,42 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 本次僅交付既有提交並追加此紀錄；production source、工具與已驗證候選包未更動或重建，不重跑會改寫工具 provenance 的建置。分支／工作區與產物 hash 的合併後核對另存 `.evidence/native-optimize/lira-rebrand-20261101/MAIN-MERGE-20261102-RECEIPT.json`；原驗證收據及失敗事件不改寫。
 - 此交付紀錄在改名分支提交後一併快轉至 main。保留改名分支；未執行 push 或發布，前述效能、平台執行、防護及 promotion 限制維持。
 - 合併後核對另發現工作目錄 `build/libs/lira.jar` 是另一個 build：SHA-256 `3168cc88920fe65cda34fb5be5ef0ebe13ec9367c7817c3ab11dd145221ef20e`，與正式凍結前端有 44 個 entry 內容不同，非單純 ZIP 時間戳差異。此輪沒有合併前該檔的 hash，不能判定其產生原因或語意等價；保留不覆寫，也不轉授原驗證資格。正式凍結前端、後處理、Tenacity 工具與候選整包仍符合原 hash；來源合併不受此 ignored build 產物差異影響。首次將工作 JAR 當作凍結版的核對因此失敗，修正後收據明確區分兩者。
+
+### 2026-11-02 lira-native 併入根模組規劃
+
+- 使用者要求規劃將 `lira-native` 併入主程式碼，並確認工具統一使用 JDK 17；輸出與注入 runtime 維持 Java 8 相容。供使用者引用的註解亦規劃以 release 8 獨立編譯。
+- 規劃基線為 `39cf1935f510733e98afbf416180c0d125a37216`，文件位於 [模組合併計畫](../Lira-Module-Merge/PLAN.md)，分支為 `codex/lira-module-merge-plan`。目標為根模組單一 `lira.jar`，保留 benchmark 模組及內部套件分工；來源搬移、入口、工具腳本、正式資格與產品整合分階段驗收。
+- 本次僅新增計畫與紀錄；實作狀態 planned。未搬動產品來源、未修改建置／CLI、未重建工具或執行新矩陣，既有資格與限制不變。GUI 設定及完整前端至後端單次 pipeline 列為後續整合，不宣稱已交付。
+
+### 2026-11-02 模組合併實作與聚焦驗證
+
+- 使用者確認另開實作分支後動手，已建立 `codex/lira-module-merge`。規劃獨立保存於 `dabb4db`；舊雙工具、目前工作工具與來源 ZIP 備份於 `.evidence/native-optimize/lira-module-merge-20261102/baseline/`，收據保存搬移前 hash。64 個工具／runtime／測試與 12 個 sample 檔案搬移前後一致；sample 腳本另更新根路徑，舊 ignored 產物保留。
+- 根模組產出單一 JDK 17 `lira.jar`，註解與 runtime 分別 release 8。CLI 新增 `protect`、`frontend` 與統一 help；明確後端入口與 API 共用 `ProtectionProcessor`，保留原 VM → Native 順序、政策及原子發布。後端處理序列化，以隔離既有 verifier 的程序共用依賴狀態。benchmark 保持獨立。
+- 新增封裝與 packaged CLI／API 驗收，遷移既有必要 checks、工具路徑、命令與快照來源；`-PliraToolJar` 可指定已凍結工具，不讓 check 重建 JAR。聚焦測試通過：75 contracts、192 runtime 注入命名、mode options、Java 8 註解實際編譯／執行、三入口同 seed 的 entry 內容一致及失敗不覆寫。這些是 dirty tree 探索工具結果，尚不授予最終工具資格。
+- 封裝檢查首輪把含 manifest 的 `META-INF/` 誤判為空目錄；修正為檢查目錄內是否實際有檔案，未放寬空目錄要求。首輪失敗與後續成功日誌均保留。此時完整 check、50 fixture 三模式／跨 JDK、最終 GUI／API／Ant 與消費端驗收仍 pending；全域 promotion、效能及防護限制不變。
+
+### 2026-11-02 模組合併完成核心限定功能驗證，IDE 消費端確認待人工允許
+
+- 根模組單一工具實作為 `cf68dcc`，乾淨工具來源 `5ae5681`；凍結 JAR SHA-256 `72d670a685cb00fe396150207a49cf6adce6560bac6e12f4fe79b4facf29f1af`。1,641 個 provenance source hash 核對，14 個 runtime 與 6 個註解 class 與原凍結工具逐位元組相同。詳見 [模組合併結果](../Lira-Module-Merge/RESULTS.md)。
+- 完整根 `check` exit 0、30 個必要 verify task 全部執行。fresh／legacy／legacy 與 arena／typed-auto／typed-auto 各 50 fixture × 三模式、150 格，均為 120 execution match、14 expected reject、16 not-selected、0 failed；兩份證據契約 passed。fresh 的 170 份 plain／已執行模式 normalized output 與上一輪現行名稱凍結 run 完全相同。
+- 兩份 Java 8 原始 replay 各 166 match、14 expected-reject-no-runtime-artifact、16 not-selected-no-runtime-artifact、4 error-observation oracle-mismatch，原 exit 1 保留；兩份獨立 Java 8 四模式 oracle exit 0、完成契約成立。GUI／About、API／Ant／mapping 工具、Java 8 註解實際編譯與舊 Native merge 身分拒絕通過。原始與凍結工具 hash 全程相同。
+- Tenacity 同名獨立分支 `edfaea64`／`aabe834d` 切換至單一工具，工具回歸 24／24、外層 Maven exit 0、642 tests（1 skipped）、23,430 class 全輸出、11,786 分析宣告排除、10 VM／2 Native converted、三平台 x64 編譯通過。候選整包 `1aa57a74…`、明包及舊整包 `b229584c…` 的 Windows Java 8 受控場景與回滾 passed；沒有 linkage error／crash。提前 smoke 缺少 final.jar 的失敗與額外 TCP 計數相等彙總失敗均保留；後者另依原場景正值契約查核，不改寫原報告。
+- 證據根目錄 `.evidence/native-optimize/lira-module-merge-20261102/`，核心收據為 `MODULE-MERGE-FUNCTION-RECEIPT.json`，產品為 `TENACITY-SMOKE-ATTEMPT2-RECEIPT.json` 及 `tenacity-qualified-before-ide/CANDIDATE-RECEIPT.json`。本輪可認定核心模組合併在限定範圍 function-verified；效能、防護與全域 promotion 不轉授。
+- 使用者另要求補跑 IDE Maven 面板；首輪因 runner 未找到 Zig，在編譯器預檢拒絕。已建立指定既有編譯器及日誌的 IDE 執行設定，IDE MCP 的 `Confirm Command Execution` 需人工按 `Allow`，此時仍 pending。IDE 驗收未完成，不以命令列結果替代。未推送、合併主分支或部署。
+- IDE 續記：視窗授權重試後成功，但 IDE MCP 的執行確認仍需人工操作；`execute_run_configuration` 在 300 秒後逾時，未取得第二輪啟動或完成結果，指定日誌尚未建立。原畫面與錯誤另存證據，IDE gate 保持未完成，其餘已驗證結果不改標。
+
+### 2026-11-02 模組合併 IDE 補驗完成，保留明包場景不穩定紀錄
+
+- 使用者回覆已按 `Allow` 後，觀察到既有 `tenacity [package]` 執行設定實際啟動；Tenacity 來源為乾淨的 `56925258`，JDK 17／IDE bundled Maven，保留 `-Dstyle.color=always`，明確指定既有 Zig。真正外層程序 exit 0，末段 `ProjectSucceeded`／`SessionEnded`／`BUILD SUCCESS`，耗時 4 分 55 秒。642 tests、0 failures／errors、1 skipped；靜態閘通過，23,430 class 全輸出、11,786 分析宣告排除、10 VM／2 Native converted。不是以內嵌 Maven 成功替代外層結果。
+- 工具仍為 SHA-256 `72d670a6…f29f1af`，未重建。IDE 新保護包為 `4bf5a0e8f4cdc8f59770d9bc92bb1aab91d6d59402e6f73018282a8afc0eeb52`，與 mapping／報告／中間產物另凍結在 `tenacity-ide-qualified/`；命令列候選與原整包回滾備份不覆寫。package 後工具回歸 24／24 passed；第三輪新目錄的明包與保護包各 23 項 Windows Java 8 受控場景通過，穩定輸出及觀察器 class 相同，無 linkage error／crash，loopback join 1／chunks 2／chat 1。
+- IDE 後第一輪明包未完成，曾切換視窗且日誌有遊戲暫停；焦點影響未證實。第二輪無桌面操作，仍於 loopback login timeout 失敗，先前有 public-key 錯誤。兩份 failed 報告及日誌均保留，不由第三輪成功改標。IDE 明包的 28,773 個 entry 與先前成功明包逐項相同；小型 codec 探針未重現問題。根因未知，記為既有場景不穩定限制，未修改產品或觀察器。
+- 主要證據為同根目錄的 `IDE-MAVEN-LAUNCH-OBSERVATION.json`、`IDE-MAVEN-OUTER-EXIT.json`、`ide-package-attempt2.log`、`IDE-VERIFICATION-RECEIPT.json`、`IDE-SCENE-ATTEMPT3-RECEIPT.json` 及 `tenacity-ide-qualified/CANDIDATE-RECEIPT.json`。完成畫面的 Run 樹仍有紅色驚嘆號，原因未知；依實際 exit／完整日誌／報告確認 package 成功，不宣稱圖示已變綠。
+- IDE 補驗已在上述範圍完成；先前 pending／逾時與失敗紀錄保留為歷史事件。核心模組合併維持限定 function-verified；效能、防護、其他平台 runtime、高版本 Via、遠端 CI 與全域 promotion 不轉授。兩專案維持獨立 `codex/lira-module-merge`，未推送、合併 main／master 或部署；本輪收尾見 `CLOSEOUT-IDE-RECEIPT.json`。
+
+### 2026-11-02 補齊改名後 Zig 快取安裝，預設 IDE package 通過
+
+- 使用者回報直接 package 仍於 `verify-native-compiler` 找不到編譯器。以相同 auto 預檢重現：舊 Zig 位於 `.facet/tools/zig-0.15.2/`，改名後預檢與後端改找 `.lira/tools/`，但新目錄未安裝。上一輪明確指定編譯器的 IDE 通過結果未涵蓋預設探索，不能當作此情境已修復。
+- 已將現有完整 Zig 0.15.2 分發安裝至 `%USERPROFILE%/.lira/tools/zig-0.15.2/`；18,105 files／348,607,584 bytes 逐檔 hash 相同，舊安裝保留。執行檔 SHA-256 `d408dd38…0bc018`；沒有改全域環境、POM、工具／產品來源、IDE 編譯器參數或版本閘。相同 auto 命令已通過。
+- 直接雙擊 IDE Maven Lifecycle package，啟動命令無 `-Dnative.compiler`，保留 `-Dstyle.color=always`；後端實際 `--cc auto`。外層 exit 0、Maven 4 分 7 秒、綠色圖示與 BUILD SUCCESS；642 tests、0 failures／errors、1 skipped，12 converted、23,430 class、11,786 分析宣告排除，靜態閘通過。
+- 新包 `75f84b8e5feaedbcdcbff291537be0728663c4a12e13b692f2ad75bc811ad661` 與報告另凍結；本次未重跑該包遊戲／效能場景，不轉授先前 artifact 資格。證據根為 `.evidence/native-optimize/lira-compiler-discovery-20261102/`，含 `ZIG-CACHE-INSTALL-RECEIPT.json`、原始失敗、auto 預檢、IDE launch／backend／exit、成功畫面與 `DEFAULT-IDE-PACKAGE-RECEIPT.json`。
+- 凍結第一輪額外要求根工作 JAR 等於消費端凍結工具而失敗，保留原事件。根工作 JAR `07feef69…5b2406c` 僅 provenance 與凍結版不同、source hash 相同，本次不重建／覆寫並另備份；Tenacity 實際工具維持 `72d670a6…f29f1af`。第二輪按正確身分凍結，詳見 RESULTS。兩專案仍在獨立合併分支，未 push、合主分支或部署。

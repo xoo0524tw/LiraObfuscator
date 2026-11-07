@@ -1,0 +1,6 @@
+open        "differential/testapp/test.jar";
+obfuscate   obfuscateFlow=light
+            encryptStringLiterals=normal
+            lineNumbers=delete
+            changeLogFileOut="differential/testapp/obf-change.log";
+saveAll     archiveCompression=all "differential/testapp/test-obf.jar";

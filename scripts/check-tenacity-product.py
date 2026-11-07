@@ -1,5 +1,6 @@
 """Freeze and convert the matching Tenacity input; no writes to its original checkout."""
 import argparse
+from tool_paths import backend_command
 import hashlib
 import json
 import os
@@ -67,7 +68,7 @@ def main():
             if (name=="vm" and use_vm) or (name=="native" and use_native): regions.append(dict(id=name,methods=ids,minimum=minimum,allowedBackends=[backend]))
         policy = dict(schema="lira-policy/1",inputSha256=digest(inputs/"lira.jar"),profile="legacy-validation",regions=regions)
         (run/"policy.json").write_text(json.dumps(policy,indent=2)+"\n")
-        cmd=[java,"-jar",str(inputs/"tool.jar"),"--in",str(inputs/"lira.jar"),"--out",str(output),"--work",str(run/"work"),
+        cmd=backend_command(java, inputs/"tool.jar") + ["--in",str(inputs/"lira.jar"),"--out",str(output),"--work",str(run/"work"),
              "--classpath",str(inputs/"deps/*"),"--policy",str(run/"policy.json"),"--report",str(run/"capability.json")]
         if use_vm: cmd += ["--vm-select",str(probe if mode.startswith("start-") else inputs/"vm-select.txt"),"--vm-mapping",str(inputs/"mapping.txt"),"--vm-seed","20261014"]
         if use_vm:

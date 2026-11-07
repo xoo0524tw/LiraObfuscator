@@ -24,7 +24,7 @@ import time
 import zipfile
 from pathlib import Path
 from classfile_inspect import verify_receipt
-from tool_paths import tool_jar
+from tool_paths import tool_jar, backend_command
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE_ROOT = ROOT / "differential" / "fixtures"
@@ -272,7 +272,7 @@ def write_selection(path, identities):
 def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_marker=None, classpath=None):
     """Returns (ok, error, toolOutput). ok is True, False, or the string "timeout"."""
     cc = os.environ.get("LIRA_CC")
-    cmd = [str(java_exe()), "-jar", str(TOOL_JAR), "--in", str(plain_jar),
+    cmd = backend_command(java_exe(), TOOL_JAR) + ["--in", str(plain_jar),
            "--out", str(out_jar), "--work", str(work)]
     if classpath is not None:
         cmd += ["--classpath", str(classpath)]
@@ -498,7 +498,7 @@ def main():
     only = {f.strip() for f in args.fixtures.split(",") if f.strip()}
 
     if not TOOL_JAR.exists():
-        die("missing " + str(TOOL_JAR) + "; run gradle :lira-native:jar first")
+        die("missing " + str(TOOL_JAR) + "; run gradle :jar first")
     if "native" in modes or "vm-native" in modes:
         if not os.environ.get("LIRA_CC"):
             print("warning: LIRA_CC unset, native conversion will use --cc auto", file=sys.stderr)

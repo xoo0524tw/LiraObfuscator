@@ -4,6 +4,12 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+BACKEND_MAIN = "net.allenpixel.obfuscator.nativetool.Main"
+
+
+def backend_command(java, tool, *arguments):
+    """Use the same class entry point in both split and unified Lira artifacts."""
+    return [str(java), "-cp", str(tool), BACKEND_MAIN, *map(str, arguments)]
 
 
 def tool_jar(kind, override=None):
