@@ -2,7 +2,7 @@
 
 ## 環境
 
-- JDK 17+(實測 17.0.12 可正常執行;Gradle daemon 亦跑在同一 JDK)。編譯目標為 Java 8(`options.release = 8`)。
+- JDK 17 用於工具建置、GUI、CLI 與 API／Ant 主機；工具編譯目標為 Java 17。注入 runtime 與註解另以 release 8 編譯，Java 8 輸出另由真實 Java 8 JVM 驗證。
 - Gradle wrapper 8.14.5,不需另外安裝 Gradle。
 - 選用檔案 `lib/lira-runtime.jar`、`lib/lira-residue.jar` 目前不存在,存在時會被併入 fat jar;編譯不依賴它們。
 
@@ -68,26 +68,23 @@ Windows 的可重跑環境與正式效能測試見 [benchmark/README.md](../benc
 新 PowerShell 工作階段用 `. ./scripts/environment.ps1` 啟用環境；`Invoke-LiraGradle` 使用 Gradle 8.14.5。
 `./scripts/run-benchmarks.ps1 -Profile Full` 會測量五種模式，保留原始結果與配置量。
 
-`lira-native` 是 Gradle 子專案,吃 Lira 的輸出 jar,提供兩條強保護後處理:**native 化**(JNIC 式)
-與**虛擬化**(VMP 式暫存器機)。單一入口 `net.allenpixel.obfuscator.nativetool.Main`,可在同一次呼叫依序跑
-vm → native 兩個 pass:
+VM／Native 已併入根模組，使用同一個 `lira.jar` 處理 Lira 前端輸出的 JAR。`protect` 子命令
+可在同一次呼叫依序執行 VM → Native；明確類別入口仍為 `net.allenpixel.obfuscator.nativetool.Main`。
 
-```bash
-./gradlew :lira-native:jar    # 產出 lira-native/build/libs/lira-native.jar
+```powershell
+. ./scripts/environment.ps1
+Invoke-LiraGradle :jar
 
 # 純虛擬化(白名單;改名過的 jar 用 --vm-mapping 餵 Lira change log 解析原名)
-java -cp lira-native/build/libs/lira-native.jar net.allenpixel.obfuscator.nativetool.Main \
-     --in in.jar --out out.jar \
-     --vm-select methods.txt [--vm-mapping change.log] [--vm-annotation net.allenpixel.obfuscator.annotation.Virtualize]
+java -jar build/libs/lira.jar protect --in in.jar --out out.jar --vm-select methods.txt
 
-# 三層組合:Lira 混淆 → vm(3 法)→ native(3 法),一次完成
-java -cp lira-native/build/libs/lira-native.jar net.allenpixel.obfuscator.nativetool.Main \
-     --in obf.jar --out out.jar \
-     --vm-select vm.txt --vm-mapping change.log \
-     --select nat.txt --mapping change.log --targets windows-x64 --cc <zig.exe 路徑>
+# 對已混淆 JAR 依序執行 VM 與 Native；選取檔沿用原始方法名。
+java -jar build/libs/lira.jar protect --in obf.jar --out out.jar --vm-select vm.txt --vm-mapping change.log --select nat.txt --mapping change.log --targets windows-x64 --cc '<zig.exe 路徑>'
 
 # 建議清單(不輸出 jar):--vm-suggest [--vm-annotation ...]
 ```
+
+選取使用註解時可改用 `--vm-annotation net.allenpixel.obfuscator.annotation.Virtualize`。本節後段含早期 v1 設計說明；現行能力拒絕、選取分母與已驗證範圍以 [PROGRESS.md](Native-Optimize-Project/PROGRESS.md) 及每次 capability 報告為準。
 
 - **選取**:`--vm-select` 檔案格式 `Class#name#desc`(原名,經 mapping 解析);`--vm-annotation`
   掃 `@net.allenpixel.obfuscator.annotation.Virtualize`(類級=全方法)與方法級 `@DoNotVirtualize` 否決;
@@ -108,7 +105,7 @@ java -cp lira-native/build/libs/lira-native.jar net.allenpixel.obfuscator.native
   會排空未釋放的鎖)。白名單條目匹配不到任何方法時建置直接失敗(內部類用 `$` 二元名)。
 - **lira-native 原理**(JNIC):方法體序列化 + CP 重映射 → keystream 加密 → zig/cl.exe 編譯共用 C
   直譯器為 DLL → KBNL blob 打包 → clinit 重建 + NativeLoader 注入;改名後註冊,故必須在 Lira 之後跑。
-- **測試**:`lira-native/testapp/`(24 條輸出比對);三種管線全過——純 vm、註解模式、
+- **測試素材**:`differential/testapp/`；歷史 24 條輸出與三種管線的結果保留，現行合併工具資格另以新矩陣判定。原先涵蓋純 vm、註解模式、
   Lira→vm→native 三層。微基準輸出在 stderr(`PERF vm=...ns plain=...ns`)。
 
 ## 更名/品牌修改注意事項

@@ -1,5 +1,6 @@
 """Exercise discovery refusal, policy/selection codes, native source binding and false receipts."""
 import argparse
+from tool_paths import backend_command
 import importlib.util
 import json
 import os
@@ -37,7 +38,7 @@ def main():
     def case(name, flags, reason=None, phase=None, infrastructure=False):
         run = out / name; run.mkdir(); output = run / "output.jar"; shutil.copy2(plain, output)
         receipt = run / "capability.json"
-        cmd = [java, "-jar", str(d.TOOL_JAR), "--in", str(plain), "--out", str(output),
+        cmd = backend_command(java, d.TOOL_JAR) + ["--in", str(plain), "--out", str(output),
                "--work", str(run / "work"), "--report", str(receipt), "--vm-seed", "20261014"] + flags
         code, text, timeout = d.run(cmd, ROOT, 300); d.write_output(run / "convert.log", text)
         assert not timeout, name

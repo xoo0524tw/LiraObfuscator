@@ -3,7 +3,7 @@ package net.allenpixel.obfuscator.core.engine;
 public abstract class StartupErrorMessages {
     public static final String LINE_SEPARATOR = System.getProperty("line.separator", "\n");
     public static final String PATH_SEPARATOR = System.getProperty("path.separator");
-    public static final String JVM_VERSION_ERROR = "ERROR: Lira " + net.allenpixel.obfuscator.ProductInfo.VERSION + " can process earlier bytecode but it requires a Java 8 (JDK 1.8) or better JVM to run. Your JVM is version '"
+    public static final String JVM_VERSION_ERROR = "ERROR: Lira " + net.allenpixel.obfuscator.ProductInfo.VERSION + " can process earlier bytecode but it requires a Java 17 or better JVM to run. Your JVM is version '"
             + System.getProperty("java.vm.version")
             + "'.";
     public static final String MESSAGE_DIGEST_MISSING_ERROR = "ERROR: Lira " + net.allenpixel.obfuscator.ProductInfo.VERSION + " requires java.security.MessageDigest to be in its runtime classpath. : \""

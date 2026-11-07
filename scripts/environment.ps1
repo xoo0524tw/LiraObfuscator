@@ -43,4 +43,9 @@ function Resolve-LiraTool {
     return [IO.Path]::GetFullPath((Join-Path $LiraRoot $layout.$Kind))
 }
 
+function Get-LiraBackendArguments {
+    param([Parameter(Mandatory = $true)][string]$ToolJar)
+    @('-cp', $ToolJar, 'net.allenpixel.obfuscator.nativetool.Main')
+}
+
 Enable-LiraEnvironment
