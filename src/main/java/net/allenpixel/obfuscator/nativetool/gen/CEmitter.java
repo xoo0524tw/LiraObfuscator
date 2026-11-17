@@ -23,12 +23,14 @@ public final class CEmitter {
     private final List<ClassRec> classRecs;
     private final byte[] blob;   // encrypted "FNJC" + code stream
     private final byte[] key;
+    private final byte[] nonce;
 
-    public CEmitter(Conversion conv, List<ClassRec> classRecs, byte[] blob, byte[] key) {
+    public CEmitter(Conversion conv, List<ClassRec> classRecs, byte[] blob, byte[] key, byte[] nonce) {
         this.conv = conv;
         this.classRecs = classRecs;
         this.blob = blob;
         this.key = key;
+        this.nonce = nonce;
     }
 
     public String emit() {
@@ -124,6 +126,9 @@ public final class CEmitter {
 
         b.append("const unsigned char fnj_key[32] = {\n");
         emitBytes(b, key);
+        b.append("};\n");
+        b.append("const unsigned char fnj_nonce[12] = {\n");
+        emitBytes(b, nonce);
         b.append("};\n\n");
 
         // ---- stubs ----

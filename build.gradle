@@ -54,7 +54,6 @@ dependencies {
 
 tasks.register('writeBuildProvenance') {
     outputs.dir(provenanceOut)
-    outputs.upToDateWhen { false }
     doLast {
         def sha = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
         def gitText = { List<String> arguments ->

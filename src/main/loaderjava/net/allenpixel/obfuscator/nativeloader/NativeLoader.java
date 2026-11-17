@@ -86,18 +86,20 @@ public final class NativeLoader {
         return out.toByteArray();
     }
 
-    /** Header: magic[4]='FNJL' | mask u32 | maskedKey[32] | payloadLen u32 | payload. */
+    /** Header: magic[4]='FNJL' | mask u32 | maskedKey[32] | nonce[12] | payloadLen u32 | payload. */
     private static byte[] unpack(byte[] b) throws Exception {
-        if (b.length < 44 || b[0] != 'F' || b[1] != 'N' || b[2] != 'J' || b[3] != 'L')
+        if (b.length < 56 || b[0] != 'F' || b[1] != 'N' || b[2] != 'J' || b[3] != 'L')
             throw new IllegalStateException("bad blob");
         int mask = u32(b, 4);
         byte[] key = new byte[32];
         for (int i = 0; i < 32; i++) key[i] = (byte) (b[8 + i] ^ (mask >> ((i % 4) * 8)));
-        int len = u32(b, 40);
-        if (len < 0 || 44 + (long) len > b.length) throw new IllegalStateException("bad blob length");
+        byte[] nonce = new byte[12];
+        System.arraycopy(b, 40, nonce, 0, 12);
+        int len = u32(b, 52);
+        if (len < 0 || 56 + (long) len > b.length) throw new IllegalStateException("bad blob length");
         byte[] payload = new byte[len];
-        System.arraycopy(b, 44, payload, 0, len);
-        Keystream.crypt(payload, 0, len, key);
+        System.arraycopy(b, 56, payload, 0, len);
+        ChaCha20.crypt(payload, 0, len, key, nonce);
         Inflater inf = new Inflater(true);
         inf.setInput(payload);
         ByteArrayOutputStream out = new ByteArrayOutputStream(len * 2);
@@ -115,18 +117,69 @@ public final class NativeLoader {
         return ((b[p] & 0xFF) << 24) | ((b[p + 1] & 0xFF) << 16) | ((b[p + 2] & 0xFF) << 8) | (b[p + 3] & 0xFF);
     }
 
-    /** Bit-identical mirror of the keystream in jnic_interp.c and the tool. */
-    private static final class Keystream {
-        static void crypt(byte[] data, int off, int len, byte[] key) {
-            int h = 0x811c9dc5;
-            for (byte x : key) { h ^= (x & 0xff); h *= 0x01000193; }
-            for (int i = 0; i < len; i++) {
-                int t = h ^ (i * 0x9e3779b9);
-                t *= 0x01000193;
-                t ^= t >>> 15;
-                t *= 0x85ebca6b;
-                t ^= t >>> 13;
-                data[off + i] ^= (byte) (t >>> 24);
+    /** Bit-identical mirror of ChaCha20 in jnic_interp.c and the tool (RFC 8439). */
+    private static final class ChaCha20 {
+        private static int rotl(int x, int n) {
+            return (x << n) | (x >>> (32 - n));
+        }
+
+        private static void quarterRound(int[] s, int a, int b, int c, int d) {
+            s[a] += s[b]; s[d] = rotl(s[d] ^ s[a], 16);
+            s[c] += s[d]; s[b] = rotl(s[b] ^ s[c], 12);
+            s[a] += s[b]; s[d] = rotl(s[d] ^ s[a], 8);
+            s[c] += s[d]; s[b] = rotl(s[b] ^ s[c], 7);
+        }
+
+        private static void chacha20Block(int[] out, int[] in) {
+            System.arraycopy(in, 0, out, 0, 16);
+            for (int i = 0; i < 10; i++) {
+                quarterRound(out, 0, 4, 8, 12);
+                quarterRound(out, 1, 5, 9, 13);
+                quarterRound(out, 2, 6, 10, 14);
+                quarterRound(out, 3, 7, 11, 15);
+                quarterRound(out, 0, 5, 10, 15);
+                quarterRound(out, 1, 6, 11, 12);
+                quarterRound(out, 2, 7, 8, 13);
+                quarterRound(out, 3, 4, 9, 14);
+            }
+            for (int i = 0; i < 16; i++) out[i] += in[i];
+        }
+
+        static void crypt(byte[] data, int off, int len, byte[] key, byte[] nonce) {
+            int[] state = new int[16];
+            state[0] = 0x61707865; state[1] = 0x3320646e; state[2] = 0x79622d32; state[3] = 0x6b206574;
+
+            for (int i = 0; i < 8; i++) {
+                state[4 + i] = (key[i * 4] & 0xff) | ((key[i * 4 + 1] & 0xff) << 8) |
+                               ((key[i * 4 + 2] & 0xff) << 16) | ((key[i * 4 + 3] & 0xff) << 24);
+            }
+
+            state[12] = 0;
+            for (int i = 0; i < 3; i++) {
+                state[13 + i] = (nonce[i * 4] & 0xff) | ((nonce[i * 4 + 1] & 0xff) << 8) |
+                                ((nonce[i * 4 + 2] & 0xff) << 16) | ((nonce[i * 4 + 3] & 0xff) << 24);
+            }
+
+            int[] block = new int[16];
+            byte[] keystream = new byte[64];
+            int pos = 0;
+
+            while (pos < len) {
+                chacha20Block(block, state);
+                for (int i = 0; i < 16; i++) {
+                    keystream[i * 4] = (byte) block[i];
+                    keystream[i * 4 + 1] = (byte) (block[i] >>> 8);
+                    keystream[i * 4 + 2] = (byte) (block[i] >>> 16);
+                    keystream[i * 4 + 3] = (byte) (block[i] >>> 24);
+                }
+
+                int take = Math.min(64, len - pos);
+                for (int i = 0; i < take; i++) {
+                    data[off + pos + i] ^= keystream[i];
+                }
+
+                pos += 64;
+                state[12]++;
             }
         }
     }
