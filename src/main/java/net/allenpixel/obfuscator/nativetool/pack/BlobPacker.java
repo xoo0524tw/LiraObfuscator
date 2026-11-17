@@ -11,32 +11,35 @@ public final class BlobPacker {
 
     private BlobPacker() {}
 
-    /** Header layout: magic[4] | mask u32 | maskedKey[32] | payload (keystream-encrypted DEFLATE of the lib). */
+    /** Header layout: magic[4] | mask u32 | maskedKey[32] | nonce[12] | len u32 | payload (ChaCha20-encrypted DEFLATE of the lib). */
     public static byte[] pack(byte[] library) {
         SecureRandom rng = new SecureRandom();
         byte[] key = new byte[32];
         rng.nextBytes(key);
+        byte[] nonce = new byte[12];
+        rng.nextBytes(nonce);
         int mask = rng.nextInt();
         byte[] masked = new byte[32];
         for (int i = 0; i < 32; i++) masked[i] = (byte) (key[i] ^ (mask >> ((i % 4) * 8)));
 
         byte[] deflated = deflate(library);
-        Keystream.crypt(deflated, 0, deflated.length, key);
+        ChaCha20.crypt(deflated, 0, deflated.length, key, nonce);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream(deflated.length + 64);
         out.write(RESOURCE_MAGIC, 0, 4);
         writeU32(out, mask);
         out.write(masked, 0, 32);
+        out.write(nonce, 0, 12);
         writeU32(out, deflated.length);
         out.write(deflated, 0, deflated.length);
         return out.toByteArray();
     }
 
-    /** In-DLL bytecode blob: magic "FNJC" prepended to the code stream, keystream-encrypted with key2. */
-    public static byte[] packBytecode(byte[] stream, byte[] key) {
+    /** In-DLL bytecode blob: magic "FNJC" prepended to the code stream, ChaCha20-encrypted with derived key. */
+    public static byte[] packBytecode(byte[] stream, byte[] key, byte[] nonce) {
         byte[] data = new byte[stream.length];
         System.arraycopy(stream, 0, data, 0, stream.length);
-        Keystream.crypt(data, 0, data.length, key);
+        ChaCha20.crypt(data, 0, data.length, key, nonce);
         return data;
     }
 

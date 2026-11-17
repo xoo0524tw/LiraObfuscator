@@ -2,6 +2,7 @@ package net.allenpixel.obfuscator.nativetool;
 import net.allenpixel.obfuscator.nativetool.compile.Toolchain;
 import net.allenpixel.obfuscator.nativetool.gen.CEmitter;
 import net.allenpixel.obfuscator.nativetool.pack.BlobPacker;
+import net.allenpixel.obfuscator.nativetool.pack.BuildSeed;
 import net.allenpixel.obfuscator.nativetool.rewrite.JarRewriter;
 import net.allenpixel.obfuscator.vmtool.StubEmitter;
 import net.allenpixel.obfuscator.vmtool.VmRewriter;
@@ -113,13 +114,15 @@ public final class ProtectionProcessor {
    capability.nativeStage(rw,vmResult);
    rw.run(current.toString(),candidate.toString());
    Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
+   byte[] buildSeed=BuildSeed.generate();extras.put(BuildSeed.SEED_RESOURCE,buildSeed);
    if(!opts.containsKey("merge")) {
     compiler=Toolchain.find(opts.getOrDefault("cc","auto"));if(compiler==null)throw new IllegalStateException("No C compiler found");
     int size=4;for(byte[] b:rw.conversion().codeBlobs)size+=b.length;
     byte[] stream=new byte[size];stream[0]='F';stream[1]='N';stream[2]='J';stream[3]='C';
     int pos=4;for(byte[] b:rw.conversion().codeBlobs){System.arraycopy(b,0,stream,pos,b.length);pos+=b.length;}
-    byte[] key=new byte[32];new SecureRandom().nextBytes(key);
-    generated=new CEmitter(rw.conversion(),rw.classRecs(),BlobPacker.packBytecode(stream,key),key).emit();
+    byte[] key=BuildSeed.deriveKey(buildSeed,"lira-native-bytecode-v1");
+    byte[] nonce=new byte[12];new SecureRandom().nextBytes(nonce);
+    generated=new CEmitter(rw.conversion(),rw.classRecs(),BlobPacker.packBytecode(stream,key,nonce),key,nonce).emit();
    }
    for(String target:targets) {
     Path dir=opts.containsKey("merge")?Paths.get(opts.get("merge")).resolve(target):work.resolve(target);byte[] packed;

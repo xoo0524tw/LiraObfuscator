@@ -38,15 +38,63 @@ static _Thread_local fnj_context* g_context;
 
 static void fnj_throw_by_name(JNIEnv* env, const char* cls, const char* msg);
 
-/* keystream - MUST mirror Java Keystream.crypt bit-exactly */
-static void fnj_ks(uint8_t* d, size_t len, const uint8_t* key, size_t klen) {
-    uint32_t h = 0x811c9dc5u;
-    size_t i;
-    for (i = 0; i < klen; i++) { h ^= key[i]; h *= 0x01000193u; }
-    for (i = 0; i < len; i++) {
-        uint32_t t = h ^ ((uint32_t)i * 0x9e3779b9u);
-        t *= 0x01000193u; t ^= t >> 15; t *= 0x85ebca6bu; t ^= t >> 13;
-        d[i] ^= (uint8_t)(t >> 24);
+/* ChaCha20 - MUST mirror Java ChaCha20.crypt bit-exactly (RFC 8439) */
+static uint32_t fnj_rotl(uint32_t x, int n) {
+    return (x << n) | (x >> (32 - n));
+}
+
+static void fnj_quarter_round(uint32_t* s, int a, int b, int c, int d) {
+    s[a] += s[b]; s[d] = fnj_rotl(s[d] ^ s[a], 16);
+    s[c] += s[d]; s[b] = fnj_rotl(s[b] ^ s[c], 12);
+    s[a] += s[b]; s[d] = fnj_rotl(s[d] ^ s[a], 8);
+    s[c] += s[d]; s[b] = fnj_rotl(s[b] ^ s[c], 7);
+}
+
+static void fnj_chacha20_block(uint32_t* out, const uint32_t* in) {
+    int i;
+    for (i = 0; i < 16; i++) out[i] = in[i];
+    for (i = 0; i < 10; i++) {
+        fnj_quarter_round(out, 0, 4, 8, 12);
+        fnj_quarter_round(out, 1, 5, 9, 13);
+        fnj_quarter_round(out, 2, 6, 10, 14);
+        fnj_quarter_round(out, 3, 7, 11, 15);
+        fnj_quarter_round(out, 0, 5, 10, 15);
+        fnj_quarter_round(out, 1, 6, 11, 12);
+        fnj_quarter_round(out, 2, 7, 8, 13);
+        fnj_quarter_round(out, 3, 4, 9, 14);
+    }
+    for (i = 0; i < 16; i++) out[i] += in[i];
+}
+
+static void fnj_chacha20(uint8_t* data, size_t len, const uint8_t* key, const uint8_t* nonce) {
+    uint32_t state[16], block[16];
+    uint8_t keystream[64];
+    size_t pos = 0, i;
+    int j;
+
+    state[0] = 0x61707865; state[1] = 0x3320646e; state[2] = 0x79622d32; state[3] = 0x6b206574;
+    for (i = 0; i < 8; i++) {
+        state[4 + i] = ((uint32_t)key[i * 4]) | ((uint32_t)key[i * 4 + 1] << 8) |
+                       ((uint32_t)key[i * 4 + 2] << 16) | ((uint32_t)key[i * 4 + 3] << 24);
+    }
+    state[12] = 0;
+    for (i = 0; i < 3; i++) {
+        state[13 + i] = ((uint32_t)nonce[i * 4]) | ((uint32_t)nonce[i * 4 + 1] << 8) |
+                        ((uint32_t)nonce[i * 4 + 2] << 16) | ((uint32_t)nonce[i * 4 + 3] << 24);
+    }
+
+    while (pos < len) {
+        fnj_chacha20_block(block, state);
+        for (j = 0; j < 16; j++) {
+            keystream[j * 4] = (uint8_t)block[j];
+            keystream[j * 4 + 1] = (uint8_t)(block[j] >> 8);
+            keystream[j * 4 + 2] = (uint8_t)(block[j] >> 16);
+            keystream[j * 4 + 3] = (uint8_t)(block[j] >> 24);
+        }
+        size_t take = (len - pos < 64) ? (len - pos) : 64;
+        for (i = 0; i < take; i++) data[pos + i] ^= keystream[i];
+        pos += 64;
+        state[12]++;
     }
 }
 
@@ -55,7 +103,7 @@ jint fnj_init(JNIEnv* env) {
     unsigned char* blob = (unsigned char*)malloc((size_t)fnj_blob_len);
     if (!blob) return -1;
     memcpy(blob, fnj_blob, (size_t)fnj_blob_len);
-    fnj_ks(blob, (size_t)fnj_blob_len, fnj_key, 32);
+    fnj_chacha20(blob, (size_t)fnj_blob_len, fnj_key, fnj_nonce);
     if (fnj_blob_len < 4 || blob[0] != 'F' || blob[1] != 'N' || blob[2] != 'J' || blob[3] != 'C') {
         free(blob);
         return -2;
