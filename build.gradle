@@ -309,7 +309,7 @@ tasks.register('verifyDifferential', Exec) {
         def destination = rootProject.file('.evidence/native-optimize/check-'+java.time.Instant.now().toEpochMilli())
         ext.evidenceDirectory = destination
         commandLine 'python', 'scripts/differential-check.py', '--fixtures',
-                'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation,protected-access,constructor-access,class-identity,optional-dependency,bridge-identity,bridge-interface,bridge-super,protected-external,hidden-receiver,wide-receiver,optional-caller',
+                'super-retarget,monitor-identity,method-handle-call,reference-roots,review-recheck,member-resolution,member-linkage,shared-runtime-loaders,class-initialization,interface-caller,resolution-order,memory-model,loader-lifecycle,error-observation,protected-access,constructor-access,class-identity,optional-dependency,bridge-identity,bridge-interface,bridge-super,protected-external,hidden-receiver,wide-receiver,optional-caller,vm-value-semantics,native-value-semantics',
                 '--modes', 'vm,native', '--tool-jar', tasks.named('freezeTool').get().frozenToolJar.absolutePath,
                 '--out', destination.absolutePath
     }
@@ -322,6 +322,20 @@ tasks.register('verifyHarness', Exec) {
     commandLine 'python', 'scripts/test-differential-harness.py'
 }
 tasks.named('check') { dependsOn 'verifyDifferential', 'verifyHarness' }
+tasks.register('verifyCorrectnessGuards', Exec) {
+    dependsOn 'verifyDifferential'
+    workingDir rootProject.projectDir
+    environment 'JAVA_HOME', System.getProperty('java.home')
+    doFirst {
+        def source = tasks.named('verifyDifferential').get().evidenceDirectory
+        def destination = file('.evidence/native-optimize/guard-check-' + java.time.Instant.now().toEpochMilli())
+        commandLine 'python', 'scripts/check-correctness-guards.py',
+                '--tool-jar', tasks.named('freezeTool').get().frozenToolJar.absolutePath,
+                '--vm-input', new File(source, 'vm-value-semantics/plain.jar').absolutePath,
+                '--java8', project.property('p2Java8').toString(), '--out', destination.absolutePath
+    }
+}
+tasks.named('check') { dependsOn 'verifyCorrectnessGuards' }
 tasks.register('verifyOutputTransaction', Exec) {
     dependsOn 'verifyDifferential'
     workingDir rootProject.projectDir
