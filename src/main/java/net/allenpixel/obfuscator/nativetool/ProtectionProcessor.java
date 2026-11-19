@@ -173,7 +173,11 @@ public final class ProtectionProcessor {
   try(JarFile jar=new JarFile(self)){Enumeration<JarEntry> en=jar.entries();String prefix="nativetool/loader-classes/";
    while(en.hasMoreElements()){JarEntry e=en.nextElement();if(e.getName().startsWith(prefix)&&e.getName().endsWith(".class"))try(InputStream in=jar.getInputStream(e)){out.put(e.getName().substring(prefix.length()),in.readAllBytes());}}
   }
-  if(!out.containsKey("net/allenpixel/obfuscator/nativeloader/NativeLoader.class")||!out.containsKey("net/allenpixel/obfuscator/nativeloader/NativeLoader$Keystream.class"))throw new IllegalStateException("Incomplete loader resources");return out;
+  String loader="net/allenpixel/obfuscator/nativeloader/NativeLoader";
+  List<String> missing=List.of(loader+".class",loader+"$ChaCha20.class").stream()
+          .filter(name->!out.containsKey(name)).toList();
+  if(!missing.isEmpty())throw new IllegalStateException("Missing loader resources: "+missing);
+  return out;
  }
  private static byte[] resource(String n)throws IOException{try(InputStream in=ProtectionProcessor.class.getResourceAsStream("/nativetool/"+n)){if(in==null)throw new IOException("Missing resource: "+n);return in.readAllBytes();}}
  private static byte[] concat(byte[] a,byte[] b){byte[] c=Arrays.copyOf(a,a.length+b.length);System.arraycopy(b,0,c,a.length,b.length);return c;}
