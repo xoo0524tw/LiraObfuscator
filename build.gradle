@@ -52,26 +52,38 @@ dependencies {
     if (file('lib/lira-residue.jar').exists()) implementation files('lib/lira-residue.jar')
 }
 
+def provenanceSources = files(fileTree('src/main'), 'build.gradle', 'settings.gradle',
+        'gradle.properties', 'tool-layout.json')
+def provenanceDependencies = configurations.runtimeClasspath.filter { it.isFile() }
+def gitText = { List<String> arguments ->
+    providers.exec {
+        workingDir rootProject.projectDir
+        commandLine(['git'] + arguments)
+    }.standardOutput.asText
+}
+def provenanceHead = gitText(['rev-parse', 'HEAD']).map { it.trim() }
+def provenanceStatus = gitText(['status', '--porcelain=v1', '-uall'])
+def provenanceCompiler = toolCompiler.map { it.metadata.jvmVersion }
 tasks.register('writeBuildProvenance') {
-    outputs.dir(provenanceOut)
+    inputs.files(provenanceSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(provenanceDependencies).withPathSensitivity(PathSensitivity.NAME_ONLY)
+    inputs.property('sourceHead', provenanceHead)
+    inputs.property('dirtyStatus', provenanceStatus)
+    inputs.property('compilerJava', provenanceCompiler)
+    inputs.property('compilerVendor', toolCompiler.map { it.metadata.vendor })
+    inputs.file(toolCompiler.map { it.executablePath }).withPathSensitivity(PathSensitivity.NAME_ONLY)
+    def destination = provenanceOut.map { it.file('nativetool/build-provenance.json') }
+    outputs.file(destination)
     doLast {
         def sha = { File f -> java.security.MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
-        def gitText = { List<String> arguments ->
-            def process = new ProcessBuilder(['git'] + arguments).directory(rootProject.projectDir).start()
-            def result = process.inputStream.getText('UTF-8')
-            if (process.waitFor() != 0) throw new GradleException('Cannot record Git provenance')
-            result
-        }
-        def sources = fileTree('src/main').files.findAll { it.isFile() }.sort { it.path }
-        sources += [file('build.gradle'), file('settings.gradle'), file('gradle.properties'), file('tool-layout.json')]
-        def data = [schema:'lira-tool-build/1', sourceHead:gitText(['rev-parse','HEAD']).trim(),
-                    dirtyStatus:gitText(['status','--porcelain=v1','-uall']),
-                    sourceFiles:sources.collectEntries { [(relativePath(it)):sha(it)] },
-                    compilerJava:toolCompiler.get().metadata.jvmVersion,
-                    dependencies:configurations.runtimeClasspath.files.findAll { it.isFile() }.collectEntries { [(it.name):sha(it)] }]
-        def destination = provenanceOut.get().file('nativetool/build-provenance.json').asFile
-        destination.parentFile.mkdirs()
-        destination.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))+'\n','UTF-8')
+        def data = [schema:'lira-tool-build/1', sourceHead:provenanceHead.get(),
+                    dirtyStatus:provenanceStatus.get(),
+                    sourceFiles:provenanceSources.files.sort { it.path }.collectEntries { [(relativePath(it)):sha(it)] },
+                    compilerJava:provenanceCompiler.get(),
+                    dependencies:provenanceDependencies.files.sort { it.name }.collectEntries { [(it.name):sha(it)] }]
+        def output = destination.get().asFile
+        output.parentFile.mkdirs()
+        output.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data))+'\n','UTF-8')
     }
 }
 
