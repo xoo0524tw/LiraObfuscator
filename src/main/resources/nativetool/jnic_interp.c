@@ -258,11 +258,16 @@ static jfieldID fnj_fid(JNIEnv* env, jint slot, const fnj_fref* r, jclass owner,
 static jstring fnj_str_obj(JNIEnv* env, jint slot) {
     jstring s = atomic_load(&g_strings[slot]);
     if (s) return s;
-    s = (*env)->NewStringUTF(env, fnj_strs[slot]);
+    jstring literal = (*env)->NewStringUTF(env, fnj_strs[slot]);
+    if (!literal) return NULL;
+    jclass type = (*env)->GetObjectClass(env, literal);
+    jmethodID intern = type ? (*env)->GetMethodID(env, type, "intern", "()Ljava/lang/String;") : NULL;
+    if (type) (*env)->DeleteLocalRef(env, type);
+    jstring canonical = intern ? (*env)->CallObjectMethodA(env, literal, intern, NULL) : NULL;
+    s = (!(*env)->ExceptionCheck(env) && canonical) ? (*env)->NewGlobalRef(env, canonical) : NULL;
+    if (canonical && canonical != literal) (*env)->DeleteLocalRef(env, canonical);
+    (*env)->DeleteLocalRef(env, literal);
     if (!s) return NULL;
-    { jstring local = s;
-      s = (*env)->NewGlobalRef(env, local);
-      (*env)->DeleteLocalRef(env, local); }
     { jstring expected = NULL;
       if (!atomic_compare_exchange_strong(&g_strings[slot], &expected, s)) {
           (*env)->DeleteGlobalRef(env, s); s = expected;
@@ -326,7 +331,10 @@ static jlong fnj_f2l(jfloat v) { return fnj_d2l((jdouble)v); }
 
 static jint fnj_idiv(jint a, jint b) { if (b == -1) return (jint)(-(jlong)a); return a / b; }
 static jint fnj_irem(jint a, jint b) { if (b == -1) return 0; return a % b; }
-static jlong fnj_ldiv(jlong a, jlong b) { if (b == -1) return -a; return a / b; }
+static jlong fnj_ldiv(jlong a, jlong b) {
+    if (a == INT64_MIN && b == -1) return a;
+    return a / b;
+}
 static jlong fnj_lrem(jlong a, jlong b) { if (b == -1) return 0; return a % b; }
 
 /* pop method args (right-to-left) honoring slot widths; returns count */
@@ -604,7 +612,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                 switch (((uint32_t)r) >> 28) {
                 case 1: st[sp++].i = fnj_ints[r & 0x0FFFFFFF]; break;
                 case 3: st[sp++].f = fnj_floats[r & 0x0FFFFFFF]; break;
-                case 5: st[sp++].l = fnj_str_obj(env, r & 0x0FFFFFFF); break;
+                case 5: st[sp++].l = fnj_str_obj(env, r & 0x0FFFFFFF); FNJ_EXC_AT(); break;
                 case 6: st[sp++].l = fnj_class(env, fnj_clss[r & 0x0FFFFFFF]); FNJ_EXC_AT(); break;
                 default: goto bad_stream;
                 }
