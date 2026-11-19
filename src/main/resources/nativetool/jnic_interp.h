@@ -28,6 +28,7 @@ extern const fnj_mdef fnj_mdefs[];       extern const jint fnj_mdef_count;
 extern const jint     fnj_remaps[];      /* concatenated per-class remap arrays */
 extern const unsigned char fnj_blob[];   extern const jint fnj_blob_len;
 extern const unsigned char fnj_key[32];
+extern const unsigned char fnj_nonce[12];
 
 typedef union { jobject l; jint i; jfloat f; jlong j; jdouble d; } fnj_slot;
 typedef struct { fnj_slot v; jint threw; } fnj_result;

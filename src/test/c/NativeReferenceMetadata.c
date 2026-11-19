@@ -21,3 +21,4 @@ const jint fnj_mdef_count = 6;
 const jint fnj_remaps[] = {0};
 const unsigned char fnj_blob[] = {0}; const jint fnj_blob_len = 0;
 const unsigned char fnj_key[32] = {0};
+const unsigned char fnj_nonce[12] = {0};
