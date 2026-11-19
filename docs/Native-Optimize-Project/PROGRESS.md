@@ -391,3 +391,12 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - 直接雙擊 IDE Maven Lifecycle package，啟動命令無 `-Dnative.compiler`，保留 `-Dstyle.color=always`；後端實際 `--cc auto`。外層 exit 0、Maven 4 分 7 秒、綠色圖示與 BUILD SUCCESS；642 tests、0 failures／errors、1 skipped，12 converted、23,430 class、11,786 分析宣告排除，靜態閘通過。
 - 新包 `75f84b8e5feaedbcdcbff291537be0728663c4a12e13b692f2ad75bc811ad661` 與報告另凍結；本次未重跑該包遊戲／效能場景，不轉授先前 artifact 資格。證據根為 `.evidence/native-optimize/lira-compiler-discovery-20261102/`，含 `ZIG-CACHE-INSTALL-RECEIPT.json`、原始失敗、auto 預檢、IDE launch／backend／exit、成功畫面與 `DEFAULT-IDE-PACKAGE-RECEIPT.json`。
 - 凍結第一輪額外要求根工作 JAR 等於消費端凍結工具而失敗，保留原事件。根工作 JAR `07feef69…5b2406c` 僅 provenance 與凍結版不同、source hash 相同，本次不重建／覆寫並另備份；Tenacity 實際工具維持 `72d670a6…f29f1af`。第二輪按正確身分凍結，詳見 RESULTS。兩專案仍在獨立合併分支，未 push、合主分支或部署。
+
+### 2026-11-20 VM／Native 正確性修復的限定功能驗收
+
+- 獨立分支 `codex/vm-native-correctness-fixes` 由 `ba29739` 建立。乾淨來源 `1100ff8f9904ada3748d4b5d3bf9dbe0b9224f56` 建置的工具已凍結，SHA-256 為 `d296f5c5a969c85903d2cd338d956121b990cf18efef4f1507c3aee4a55a6d45`，JAR 內 1,644 筆來源與建置設定雜湊已核對。工作樹位於 `.tools/worktrees/vm-native-correctness-fixes/`。證據以該工作樹內的 `.evidence/native-optimize/correctness/VERIFICATION.json` 為入口。
+- 修復 Native loader 資源與 C nonce 宣告，校正 VM 布林／浮點陣列、Java VM 與 Native 字串常值身分，以及 Native 長整數除法。針對無法證明安全的 VM 建構子別名與多版本類別選取，分別回報 `VM_CONSTRUCTOR_ALIAS_UNSUPPORTED` 與 `MULTI_RELEASE_OWNER_UNSUPPORTED`。守門測試確認明選拒絕不覆寫舊輸出，註解探索可略過拒絕方法並保護其他候選。版本化 class 的內容及路徑經核對，多版本 JAR 中的普通類別可在 Java 8、17 執行。
+- 增量 provenance 已在獨立測試儲存庫驗證。輸入相同時為 `UP-TO-DATE`，只改來源內容、Git HEAD 或相同名稱依賴的內容都會重算。JAR 的 `lira-tool-build/1` 欄位契約沿用。
+- Gradle 8.14.6 根 `check` exit 0，31 個必要 verify task 全部執行。Windows x64 的 Temurin 8u504 與 17.0.20.1，分別以各自執行的明包為 oracle，採 `-Xverify:all` 跑 `fresh/legacy/legacy` 及 `arena/typed-auto/typed-auto` 的三後端矩陣。每套 52 fixture × 三模式為 156 格，其中 **124 執行相符、14 預期拒絕、18 未選取、0 失敗**，四套皆 exit 0。與 11 月 2 日對應矩陣的原 50 fixture 逐格比較，共 600 格的狀態與已執行格的選取數相同。新增兩個 fixture 用舊凍結工具重跑，保留浮點陣列拒絕與三種模式的字串比對差異。
+- 首輪 C 參照表因 sandbox 內 Zig cache 寫入 `Unexpected` 失敗，另次共用快取驗證停止於 Zig 程序等待。原日誌保留。正式重跑使用同一 Zig 0.15.2，各驗證組有獨立的本機及全域快取，驗證用編譯器轉接程式原樣傳遞編譯參數，兩個執行檔與轉接程式來源的 hash 均在收據。
+- 此批為限定 Windows x64 功能驗收。完整建構子別名及逐版本轉換仍未實作。產品、效能、防護強度、其他平台 runtime 及發佈資格未評估。需撤回此批時，依序回滾交付紀錄、`1100ff8` 測試、`8681142` provenance、`48c0c92` Native 語意、`9d746ef` 多版本拒絕、`303fd56` VM 語意。最後撤回 `c181f5f` 會恢復 `ba29739` 的 Native 建置阻斷。需要回退既有產品時，使用該產品先前驗收過的凍結產物。
