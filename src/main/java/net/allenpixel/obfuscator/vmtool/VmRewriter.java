@@ -1,5 +1,7 @@
 package net.allenpixel.obfuscator.vmtool;
 
+import net.allenpixel.obfuscator.nativetool.classfile.MultiReleaseClasses;
+
 import net.allenpixel.obfuscator.nativetool.classfile.ClassFile;
 import net.allenpixel.obfuscator.nativetool.classfile.ClassReader;
 import net.allenpixel.obfuscator.nativetool.classfile.ClassWriter;
@@ -176,12 +178,15 @@ public final class VmRewriter {
         // eagerly loads the missing type.
         Set<String> payloadClasses = new LinkedHashSet<>();
         Map<String, ClassFile> fieldClasses = new LinkedHashMap<>();
+        MultiReleaseClasses multiRelease;
         try (JarFile pf = new JarFile(inJar)) {
+            multiRelease = new MultiReleaseClasses(pf);
+            multiRelease.verifySelection(selected, "vm");
             Enumeration<JarEntry> pen = pf.entries();
             while (pen.hasMoreElements()) {
                 JarEntry pe = pen.nextElement();
                 String pn = pe.getName();
-                if (pn.endsWith(".class") && !pe.isDirectory()) {
+                if (pn.endsWith(".class") && !pe.isDirectory() && !MultiReleaseClasses.isVersionPath(pn)) {
                     String internal = pn.substring(0, pn.length() - ".class".length());
                     payloadClasses.add(internal);
                     // Read classfile metadata only: never reflect over field types or run clinit.
@@ -210,6 +215,7 @@ public final class VmRewriter {
         // indistinguishable from success for a caller that only checks the exit code.
         // Annotation-driven selection stays a skip: it is a discovery filter, not a request.
         List<CapabilityRejected> explicitRejected = new ArrayList<>();
+        Set<String> versionedRejections = new LinkedHashSet<>();
 
         try (JarFile jf = new JarFile(inJar)) {
             Enumeration<JarEntry> en = jf.entries();
@@ -219,10 +225,12 @@ public final class VmRewriter {
                 byte[] data = readAll(jf.getInputStream(je));
                 String n = je.getName();
                 if (n.startsWith("META-INF/") && (n.endsWith(".SF") || n.endsWith(".RSA") || n.endsWith(".DSA"))) continue;
-                if (n.endsWith(".class")) {
+                if (n.endsWith(".class") && (!MultiReleaseClasses.isVersionPath(n)
+                        || multiRelease.isActiveEntry(n))) {
                     ClassFile cf = ClassReader.parse(data);
+                    boolean versioned = multiRelease.hasVersion(cf.className()) || multiRelease.isActiveEntry(n);
                     if (suggestOnly) {
-                        suggest(cf, result.candidates);
+                        if (!versioned) suggest(cf, result.candidates);
                     } else {
                         List<VmMethod> vms = new ArrayList<>();
                         List<ClassFile.Member> castHelpers = new ArrayList<>();
@@ -240,6 +248,15 @@ public final class VmRewriter {
                                 System.err.println("  select " + identity + " byList=" + byList + " byAnno=" + byAnno
                                         + " mVeto=" + mVeto + " classAnno=" + classAnno);
                             if (!byList && !byAnno) continue;
+                            if (versioned) {
+                                if (versionedRejections.add(identity)) {
+                                    CapabilityRejected rejected = MultiReleaseClasses.rejection("vm", identity);
+                                    result.skipped.add(identity + ": " + rejected.getMessage());
+                                    rejectionObserver.accept(rejected);
+                                    if (byList) explicitRejected.add(rejected);
+                                }
+                                continue;
+                            }
                             try { BytecodeGuard.verify(cf, m, "vm"); }
                             catch (CapabilityRejected e) {
                                 result.skipped.add(identity + ": " + e.getMessage()); rejectionObserver.accept(e);
@@ -254,6 +271,9 @@ public final class VmRewriter {
                                 if (byList) explicitRejected.add(rejection);
                                 continue;
                             }
+                            byte[] originalCode = m.code.code;
+                            m.code.code = originalCode.clone();
+                            int originalHelperCount = castHelpers.size();
                             try {
                                 List<Map<String,Object>> bridges = lowerCheckedCasts(cf,m,castHelpers);
                                 VmMethod vm = Lifter.lift(cf, m, new Random(rnd.nextLong()));
@@ -263,12 +283,16 @@ public final class VmRewriter {
                                 vms.add(vm);
                                 all.add(vm);
                             } catch (Lifter.LiftFail e) {
+                                m.code.code = originalCode;
+                                castHelpers.subList(originalHelperCount, castHelpers.size()).clear();
                                 result.skipped.add(identity + ": " + e.getMessage());
                                 CapabilityRejected rejection = new CapabilityRejected("vm", identity,
                                         e.capabilityCode != null ? e.capabilityCode : CapabilityRejected.codeFor(e.getMessage()), e.getMessage());
                                 rejectionObserver.accept(rejection);
                                 // Required site coverage is binding for annotation selection too.
-                                if (byList || e.capabilityCode != null) explicitRejected.add(rejection);
+                                if (byList || (e.capabilityCode != null
+                                        && !Lifter.CONSTRUCTOR_ALIAS_UNSUPPORTED.equals(e.capabilityCode)))
+                                    explicitRejected.add(rejection);
                             } catch (RuntimeException e) {
                                 throw new IllegalStateException("VM internal error on " + identity, e);
                             }
