@@ -12,7 +12,7 @@ Invoke-LiraGradle :check --offline --no-daemon '-Pp2Java8=C:/Users/USER/.jdks/te
 
 `tool-layout.json` 的 frontend／backend 均指向 `build/libs/lira.jar`。Python 從 `tool_paths.tool_jar` 解析，後端命令使用 `backend_command`；PowerShell 使用 `Resolve-LiraTool` 及 `Get-LiraBackendArguments`。`LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 可覆寫位置。後端明確類別入口為 `java -cp lira.jar net.allenpixel.obfuscator.nativetool.Main ...`；互動入口為 `java -jar lira.jar protect ...`。
 
-正式矩陣需先從乾淨提交建置並凍結單一 JAR、記錄 SHA-256；後續使用 `--tool-jar`。`writeBuildProvenance` 每次都會執行，不能重建 JAR 後繼續沿用原工具 hash。完整 check 可用 `-PliraToolJar=<frozen-tool.jar>`，共享 `freezeTool` 不再依賴 jar／provenance；開始與結束仍須核對原始及凍結 JAR 的 hash。前後端角色在本輪正式資格中必須使用同一 hash。
+正式矩陣須從乾淨提交建置並凍結單一 JAR，記錄 SHA-256，後續以 `--tool-jar` 指向該副本。`writeBuildProvenance` 依來源、Git 身分、JDK 與執行時依賴的變動更新紀錄。重建產物須重新核對工具 hash。完整 check 可用 `-PliraToolJar=<frozen-tool.jar>`，此時 `freezeTool` 會直接複製指定副本。驗證前後都須核對原始及凍結 JAR 的 hash，前後端角色須使用同一 hash。
 
 `scripts/check-frontend-contracts.py` 驗證 parse-only、產品版本、註解消費、JAR 改名與時間戳變更，以及 none／light 在 JDK 8／17 的 plain oracle。`scripts/lira-parameter-annotations-check.py` 額外驗證序列／平行的參數註解與反射值。它們會拒絕覆寫已存在的輸出目錄。
 
