@@ -8,6 +8,7 @@ import net.allenpixel.obfuscator.nativetool.serialize.Conversion;
 import net.allenpixel.obfuscator.nativetool.serialize.Serializer;
 import net.allenpixel.obfuscator.nativetool.CapabilityRejected;
 import net.allenpixel.obfuscator.nativetool.classfile.BytecodeGuard;
+import net.allenpixel.obfuscator.nativetool.classfile.MultiReleaseClasses;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
@@ -92,6 +93,8 @@ public final class JarRewriter {
         inputSha256 = net.allenpixel.obfuscator.nativetool.contract.ConversionReport.hash(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(inJar)));
         Map<String, byte[]> out = new LinkedHashMap<>();
         try (JarFile jf = new JarFile(inJar)) {
+            MultiReleaseClasses multiRelease = new MultiReleaseClasses(jf);
+            multiRelease.verifySelection(selected, "native");
             Enumeration<JarEntry> en = jf.entries();
             while (en.hasMoreElements()) {
                 JarEntry je = en.nextElement();
@@ -99,11 +102,12 @@ public final class JarRewriter {
                 byte[] data = readAll(jf.getInputStream(je));
                 String n = je.getName();
                 if (n.startsWith("META-INF/") && (n.endsWith(".SF") || n.endsWith(".RSA") || n.endsWith(".DSA"))) continue;
-                if (n.endsWith(".class") && !n.startsWith(LOADER_PKG + "/")) {
+                if (n.endsWith(".class") && !n.startsWith(LOADER_PKG + "/")
+                        && !MultiReleaseClasses.isVersionPath(n)) {
                     ClassFile cf = ClassReader.parse(data);
                     inputClassHashes.put(cf.className(),net.allenpixel.obfuscator.nativetool.contract.ConversionReport.hash(data));
                     stats.classesScanned++;
-                    CEmitter.ClassRec rec = process(cf);
+                    CEmitter.ClassRec rec = multiRelease.hasVersion(cf.className()) ? null : process(cf);
                     if (rec != null) {
                         stats.classesConverted++;
                         data = net.allenpixel.obfuscator.nativetool.classfile.ClassWriter.write(cf);
