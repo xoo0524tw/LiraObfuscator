@@ -23,6 +23,7 @@ import java.util.Set;
  * reference register. GOTO is 0xA7, ifnull/ifnonnull are 0xC6/0xC7.
  */
 public final class Lifter {
+    static final String CONSTRUCTOR_ALIAS_UNSUPPORTED = "VM_CONSTRUCTOR_ALIAS_UNSUPPORTED";
 
     public static final class LiftFail extends RuntimeException {
         public final String capabilityCode;
@@ -399,10 +400,14 @@ public final class Lifter {
             case 0x38: return pop(sk, kd, 7);
             case 0x39: return pop(sk, kd, 8);
             case 0x3A: return pop(sk, kd, K_A);
-            case 0x4F: case 0x51: case 0x52: case 0x54: case 0x55: case 0x56:
+            case 0x4F: case 0x54: case 0x55: case 0x56:
                 kd = pop(sk, kd, 5); kd = pop(sk, kd, 5); return pop(sk, kd, K_A);
             case 0x50:
                 kd = pop(sk, kd, 6); kd = pop(sk, kd, 5); return pop(sk, kd, K_A);
+            case 0x51:
+                kd = pop(sk, kd, 7); kd = pop(sk, kd, 5); return pop(sk, kd, K_A);
+            case 0x52:
+                kd = pop(sk, kd, 8); kd = pop(sk, kd, 5); return pop(sk, kd, K_A);
             case 0x53:
                 kd = pop(sk, kd, K_A); kd = pop(sk, kd, 5); return pop(sk, kd, K_A);
             case 0x57: return popCat1(sk, kd);
@@ -599,8 +604,10 @@ public final class Lifter {
     static final boolean DEBUG = Boolean.getBoolean("fvm.debug");
 
     private final Map<Integer, Integer> blockVpc = new HashMap<>();
+    private final Map<Integer, String> uninitializedRegisters = new HashMap<>();
 
     private void processBlock(int idx) {
+        uninitializedRegisters.clear();
         if (DEBUG) System.err.println("BLOCK idx=" + idx + " pc=" + bc.insns.get(idx).pc
                 + " entryDepth=" + shapeDepth[idx] + " kinds=" + Arrays.toString(shapeKinds[idx]));
         // the block's entry word — first emitting insn may come later, but nothing is
@@ -627,6 +634,7 @@ public final class Lifter {
             vpcTable[idx] = outWords.size();
             boolean terminate = applyReg(in);
             if (terminate) return;
+            checkUninitializedStack();
             idx++;
             if (idx >= bc.insns.size()) return;
             if (handlerStartsCached.contains(idx))
@@ -918,6 +926,7 @@ public final class Lifter {
             case 0xBB: {
                 int dst = T(depth, K_A);
                 emit(Isa.NEW, dst, out.addClass(classRef(in.a)));
+                uninitializedRegisters.put(dst, classRef(in.a));
                 pushNew(K_A);
                 return false;
             }
@@ -1045,6 +1054,8 @@ public final class Lifter {
 
     private void emitMove(int kind, int dst, int src) {
         if (dst == src) return;
+        if (kind == K_A && uninitializedRegisters.containsKey(src))
+            throw unsupportedConstructorAlias("uninitialized reference copied to another register");
         int op;
         switch (kind) {
             case 6: op = Isa.LMOV; break;
@@ -1054,6 +1065,27 @@ public final class Lifter {
             default: op = Isa.IMOV;
         }
         emit(op, dst, src);
+    }
+
+    private LiftFail unsupportedConstructorAlias(String reason) {
+        return new LiftFail(CONSTRUCTOR_ALIAS_UNSUPPORTED, reason + " at bytecode pc " + curPc);
+    }
+
+    private void checkUninitializedStack() {
+        if (uninitializedRegisters.isEmpty()) return;
+        // A register deeper than any one of its aliases could be overwritten by a push.
+        var entries = uninitializedRegisters.keySet().iterator();
+        while (entries.hasNext()) {
+            int register = entries.next();
+            boolean live = false;
+            for (int i = 0; i < depth; i++) {
+                if (skinds[i] != K_A || sregs[i] != register) continue;
+                if (register > T(i, K_A))
+                    throw unsupportedConstructorAlias("stack rearrangement exposes an uninitialized register to reuse");
+                live = true;
+            }
+            if (!live) entries.remove();
+        }
     }
 
     private boolean retReg(int op, int kind) {
@@ -1453,6 +1485,8 @@ public final class Lifter {
         // the register model nets out the same way as the shape pass.
         boolean hasRecv = in.op != 0xB8;
         int recv = hasRecv ? takeTop(K_A) : -1;
+        if (kind == Isa.CALL_NEW && !refClass(in.a).equals(uninitializedRegisters.remove(recv)))
+            throw unsupportedConstructorAlias("constructor receiver has no matching allocation in this block");
         // The constructor MethodHandle takes only the parameters: it builds and returns
         // its own instance, and the handler writes that back into the receiver register
         // (the Unsafe-allocated shell's slot), so the receiver is not an MH argument.
@@ -1573,6 +1607,10 @@ public final class Lifter {
      *  Safe to run on both paths of a branch: the fallthrough keeps using its own regs.
      *  Parallel-move cycles (swap-shaped edges) are broken with one scratch slot. */
     private void emitJoinMoves(int target) {
+        for (int i = 0; i < depth; i++) {
+            if (skinds[i] == K_A && uninitializedRegisters.containsKey(sregs[i]))
+                throw unsupportedConstructorAlias("uninitialized reference crosses a basic block boundary");
+        }
         int targetDepth = shapeDepth[target];
         if (targetDepth > depth) throw new LiftFail("edge depth underflow at pc " + curPc);
         int[] mdst = new int[targetDepth], msrc = new int[targetDepth], mk = new int[targetDepth];

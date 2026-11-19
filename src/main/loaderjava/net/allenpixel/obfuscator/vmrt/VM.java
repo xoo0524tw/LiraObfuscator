@@ -107,7 +107,10 @@ public final class VM {
                         vpc += 3;
                         if (i < 0) { r[d] = null; break; }
                         Object c = cp[i];
-                        if (c instanceof char[]) { c = decrypt(new String((char[]) c), p.key(codeId), i); cp[i] = c; }
+                        if (c instanceof char[]) {
+                            c = decrypt(new String((char[]) c), p.key(codeId), i).intern();
+                            cp[i] = c;
+                        }
                         else if (c instanceof String[]) { c = classForPool(ctx, ((String[]) c)[0]); cp[i] = c; }
                         r[d] = c;
                         break;
@@ -324,7 +327,7 @@ public final class VM {
                     case Isa.APUT_B: {
                         Object arr = r[code[vpc + 1]];
                         int idx = (int) w[code[vpc + 2]], v = (int) w[code[vpc + 3]];
-                        if (arr instanceof boolean[]) ((boolean[]) arr)[idx] = v != 0;
+                        if (arr instanceof boolean[]) ((boolean[]) arr)[idx] = (v & 1) != 0;
                         else ((byte[]) arr)[idx] = (byte) v;
                         vpc += 4;
                         break;
