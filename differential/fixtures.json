@@ -1484,6 +1484,32 @@
       "jvmArgs": ["-Xverify:all"],
       "timeoutSeconds": 120,
       "completion": {"expectedExitCode": 0, "requiredLines": ["typed-narrow-returns=ok"]}
+    },
+    {
+      "id": "vm-value-semantics",
+      "main": "diff.VmValueSemantics",
+      "generatorMain": "Generate",
+      "title": "VM single-block constructors and boolean/float/double array stores",
+      "vmSelect": [
+        "diff/VmValueSemantics#construct#(JD)J",
+        "diff/VmValueSemantics#booleanStore#(I)Z",
+        "diff/VmValueSemantics#floatStore#([FF)F",
+        "diff/VmValueSemantics#doubleStore#([DD)D"
+      ],
+      "completion": {"expectedExitCode": 0, "requiredLines": [
+        "construct=27", "aliases=4,9,42", "boolean-store=false,true,false,true",
+        "float-store=-0.0,-0.0", "double-store=3.25,3.25"
+      ]}
+    },
+    {
+      "id": "native-value-semantics",
+      "main": "diff.NativeValueSemantics",
+      "title": "Native string constant identity on concurrent first use and long division",
+      "vmSelect": ["diff/NativeValueSemantics#literal#()Ljava/lang/String;", "diff/NativeValueSemantics#marker#()I"],
+      "nativeSelect": ["diff/NativeValueSemantics#literal#()Ljava/lang/String;", "diff/NativeValueSemantics#divide#(JJ)J"],
+      "completion": {"expectedExitCode": 0, "requiredLines": [
+        "literal=true", "divide=-9223372036854775808,-3", "divide-zero", "marker=42"
+      ]}
     }
   ]
 }
