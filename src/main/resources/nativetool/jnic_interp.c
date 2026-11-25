@@ -21,7 +21,11 @@ static jclass g_reflectArray;  /* java/lang/reflect/Array */
 static jmethodID g_multiNew;
 static jclass g_classClass;    /* java/lang/Class, for getComponentType */
 static jmethodID g_getComponentType;
-static jint g_inited;
+static _Atomic(jint) g_inited;
+static atomic_flag g_init_lock = ATOMIC_FLAG_INIT;
+typedef struct fnj_retired_weak { jclass weak; struct fnj_retired_weak* next; } fnj_retired_weak;
+static fnj_retired_weak* g_retired_weaks;
+static atomic_flag g_retired_lock = ATOMIC_FLAG_INIT;
 
 /* Each native invocation owns strong local class roots until its local frame is popped.
    Stack-linked contexts preserve callback/reentrant roots and never retain Java loaders
@@ -99,13 +103,22 @@ static void fnj_chacha20(uint8_t* data, size_t len, const uint8_t* key, const ui
 }
 
 jint fnj_init(JNIEnv* env) {
-    if (g_inited) return 0;
+    if (atomic_load_explicit(&g_inited, memory_order_acquire)) return 0;
+    while (atomic_flag_test_and_set_explicit(&g_init_lock, memory_order_acquire)) { }
+    if (atomic_load_explicit(&g_inited, memory_order_relaxed)) {
+        atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+        return 0;
+    }
     unsigned char* blob = (unsigned char*)malloc((size_t)fnj_blob_len);
-    if (!blob) return -1;
+    if (!blob) {
+        atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+        return -1;
+    }
     memcpy(blob, fnj_blob, (size_t)fnj_blob_len);
     fnj_chacha20(blob, (size_t)fnj_blob_len, fnj_key, fnj_nonce);
     if (fnj_blob_len < 4 || blob[0] != 'F' || blob[1] != 'N' || blob[2] != 'J' || blob[3] != 'C') {
         free(blob);
+        atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
         return -2;
     }
     g_code = blob;
@@ -113,31 +126,43 @@ jint fnj_init(JNIEnv* env) {
     g_mids = calloc((size_t)fnj_mref_count, sizeof(*g_mids));
     g_fids = calloc((size_t)fnj_fref_count, sizeof(*g_fids));
     g_strings = calloc((size_t)fnj_str_count, sizeof(*g_strings));
-    if (!g_classes || !g_mids || !g_fids || !g_strings) return -3;
+    if (!g_classes || !g_mids || !g_fids || !g_strings) {
+        free(g_classes); free(g_mids); free(g_fids); free(g_strings); free(g_code);
+        g_classes = NULL; g_mids = NULL; g_fids = NULL; g_strings = NULL; g_code = NULL;
+        atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+        return -3;
+    }
     { jint i;
       for (i=0; i<fnj_str_count; i++) { atomic_init(&g_classes[i], NULL); atomic_init(&g_strings[i], NULL); }
       for (i=0; i<fnj_mref_count; i++) atomic_init(&g_mids[i], NULL);
       for (i=0; i<fnj_fref_count; i++) atomic_init(&g_fids[i], NULL); }
-    g_boolArray = (*env)->FindClass(env, "[Z");
-    if (!g_boolArray) (*env)->ExceptionClear(env);
-    if (g_boolArray) g_boolArray = (*env)->NewGlobalRef(env, g_boolArray);
-    g_reflectArray = (*env)->FindClass(env, "java/lang/reflect/Array");
-    if (!g_reflectArray) (*env)->ExceptionClear(env);
-    if (g_reflectArray) {
-        g_reflectArray = (*env)->NewGlobalRef(env, g_reflectArray);
-        g_multiNew = (*env)->GetStaticMethodID(env, g_reflectArray, "newInstance",
-                "(Ljava/lang/Class;[I)Ljava/lang/Object;");
-        if (!g_multiNew) (*env)->ExceptionClear(env);
-    }
-    g_classClass = (*env)->FindClass(env, "java/lang/Class");
-    if (!g_classClass) (*env)->ExceptionClear(env);
-    if (g_classClass) {
-        g_classClass = (*env)->NewGlobalRef(env, g_classClass);
-        g_getComponentType = (*env)->GetMethodID(env, g_classClass, "getComponentType",
-                "()Ljava/lang/Class;");
-        if (!g_getComponentType) (*env)->ExceptionClear(env);
-    }
-    g_inited = 1;
+    { jclass local = (*env)->FindClass(env, "[Z");
+      if (!local) (*env)->ExceptionClear(env);
+      else { g_boolArray = (*env)->NewGlobalRef(env, local); (*env)->DeleteLocalRef(env, local); } }
+    { jclass local = (*env)->FindClass(env, "java/lang/reflect/Array");
+      if (!local) (*env)->ExceptionClear(env);
+      else {
+          g_reflectArray = (*env)->NewGlobalRef(env, local);
+          (*env)->DeleteLocalRef(env, local);
+          if (g_reflectArray) {
+              g_multiNew = (*env)->GetStaticMethodID(env, g_reflectArray, "newInstance",
+                      "(Ljava/lang/Class;[I)Ljava/lang/Object;");
+              if (!g_multiNew) (*env)->ExceptionClear(env);
+          }
+      } }
+    { jclass local = (*env)->FindClass(env, "java/lang/Class");
+      if (!local) (*env)->ExceptionClear(env);
+      else {
+          g_classClass = (*env)->NewGlobalRef(env, local);
+          (*env)->DeleteLocalRef(env, local);
+          if (g_classClass) {
+              g_getComponentType = (*env)->GetMethodID(env, g_classClass, "getComponentType",
+                      "()Ljava/lang/Class;");
+              if (!g_getComponentType) (*env)->ExceptionClear(env);
+          }
+      } }
+    atomic_store_explicit(&g_inited, 1, memory_order_release);
+    atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
     return 0;
 }
 
@@ -156,9 +181,9 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
         if (!g_context->classes) { fnj_throw_by_name(env,"java/lang/OutOfMemoryError","fnj class roots"); return NULL; }
     }
     if (g_context && g_context->classes[strIdx]) return g_context->classes[strIdx];
-    c = atomic_load(&g_classes[strIdx]);
-    if (c) {
-        c = (*env)->NewLocalRef(env,c);
+    jclass oldWeak = atomic_load(&g_classes[strIdx]);
+    if (oldWeak) {
+        c = (*env)->NewLocalRef(env, oldWeak);
         if (c) { if (g_context) g_context->classes[strIdx]=c; return c; }
         if ((*env)->ExceptionCheck(env)) return NULL;
     }
@@ -183,11 +208,23 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
             if (!c) return NULL;
         }
     }
-    if (!atomic_load(&g_classes[strIdx])) {
-        jclass weak = (jclass)(*env)->NewWeakGlobalRef(env,c), expected = NULL;
+    {
+        jclass weak = (jclass)(*env)->NewWeakGlobalRef(env, c), expected = oldWeak;
         if (!weak) return NULL;
-        if (!atomic_compare_exchange_strong(&g_classes[strIdx], &expected, weak))
-            (*env)->DeleteWeakGlobalRef(env,weak);
+        if (atomic_compare_exchange_strong(&g_classes[strIdx], &expected, weak)) {
+            if (oldWeak) {
+                fnj_retired_weak* node = (fnj_retired_weak*)malloc(sizeof(fnj_retired_weak));
+                if (node) {
+                    node->weak = oldWeak;
+                    while (atomic_flag_test_and_set_explicit(&g_retired_lock, memory_order_acquire)) { }
+                    node->next = g_retired_weaks;
+                    g_retired_weaks = node;
+                    atomic_flag_clear_explicit(&g_retired_lock, memory_order_release);
+                }
+            }
+        } else {
+            (*env)->DeleteWeakGlobalRef(env, weak);
+        }
     }
     if (g_context) g_context->classes[strIdx]=c;
     return c;
@@ -198,6 +235,16 @@ void fnj_dispose(JNIEnv* env) {
     if (g_classes) for (i=0;i<fnj_str_count;i++) {
         jclass c=atomic_load(&g_classes[i]); if(c)(*env)->DeleteWeakGlobalRef(env,c);
     }
+    {
+        fnj_retired_weak* node = g_retired_weaks;
+        g_retired_weaks = NULL;
+        while (node) {
+            fnj_retired_weak* next = node->next;
+            if (node->weak) (*env)->DeleteWeakGlobalRef(env, node->weak);
+            free(node);
+            node = next;
+        }
+    }
     if (g_strings) for (i=0;i<fnj_str_count;i++) {
         jstring s=atomic_load(&g_strings[i]); if(s)(*env)->DeleteGlobalRef(env,s);
     }
@@ -205,7 +252,9 @@ void fnj_dispose(JNIEnv* env) {
     if(g_reflectArray)(*env)->DeleteGlobalRef(env,g_reflectArray);
     if(g_classClass)(*env)->DeleteGlobalRef(env,g_classClass);
     free(g_classes); free(g_strings); free(g_mids); free(g_fids); free(g_code);
-    g_classes=NULL; g_strings=NULL; g_mids=NULL; g_fids=NULL; g_code=NULL; g_inited=0;
+    g_classes=NULL; g_strings=NULL; g_mids=NULL; g_fids=NULL; g_code=NULL;
+    g_boolArray=NULL; g_reflectArray=NULL; g_classClass=NULL; g_multiNew=NULL; g_getComponentType=NULL;
+    atomic_store_explicit(&g_inited, 0, memory_order_release);
 }
 
 /* Catch type resolution is passive. FindClass would initialize a nonmatching catch
@@ -354,12 +403,20 @@ static jint fnj_pop_args(JNIEnv* env, const char* desc, jint* sp, fnj_slot* st, 
         if (c == 'J') { kinds[n++] = 6; d++; }
         else if (c == 'D') { kinds[n++] = 8; d++; }
         else if (c == 'F') { kinds[n++] = 7; d++; }
+        else if (c == 'Z') { kinds[n++] = 1; d++; }
+        else if (c == 'B') { kinds[n++] = 2; d++; }
+        else if (c == 'C') { kinds[n++] = 3; d++; }
+        else if (c == 'S') { kinds[n++] = 4; d++; }
         else if (c == 'L') { kinds[n++] = 9; while (*d && *d != ';') d++; if (*d) d++; }
         else if (c == '[') { kinds[n++] = 9; while (*d == '[') d++; if (*d == 'L') { while (*d && *d != ';') d++; if (*d) d++; } else d++; }
         else { kinds[n++] = 5; d++; }
     }
     for (i = n - 1; i >= 0; i--) {
         switch (kinds[i]) {
+            case 1: out[i].z = (jboolean)(st[--(*sp)].i & 1); break;
+            case 2: out[i].b = (jbyte)st[--(*sp)].i; break;
+            case 3: out[i].c = (jchar)st[--(*sp)].i; break;
+            case 4: out[i].s = (jshort)st[--(*sp)].i; break;
             case 6: *sp -= 2; out[i].j = st[*sp].j; break;
             case 8: *sp -= 2; out[i].d = st[*sp].d; break;
             case 7: out[i].f = st[--(*sp)].f; break;
@@ -468,7 +525,7 @@ static void fnj_put_field(JNIEnv* env, jint slot, jobject obj, jint isStatic, fn
     if (isStatic) {
         switch (fr->kind) {
         case 9: (*env)->SetStaticObjectField(env, owner, fid, v.l); break;
-        case 1: (*env)->SetStaticBooleanField(env, owner, fid, (jboolean)v.i); break;
+        case 1: (*env)->SetStaticBooleanField(env, owner, fid, (jboolean)(v.i & 1)); break;
         case 2: (*env)->SetStaticByteField(env, owner, fid, (jbyte)v.i); break;
         case 3: (*env)->SetStaticCharField(env, owner, fid, (jchar)v.i); break;
         case 4: (*env)->SetStaticShortField(env, owner, fid, (jshort)v.i); break;
@@ -481,7 +538,7 @@ static void fnj_put_field(JNIEnv* env, jint slot, jobject obj, jint isStatic, fn
     } else {
         switch (fr->kind) {
         case 9: (*env)->SetObjectField(env, obj, fid, v.l); break;
-        case 1: (*env)->SetBooleanField(env, obj, fid, (jboolean)v.i); break;
+        case 1: (*env)->SetBooleanField(env, obj, fid, (jboolean)(v.i & 1)); break;
         case 2: (*env)->SetByteField(env, obj, fid, (jbyte)v.i); break;
         case 3: (*env)->SetCharField(env, obj, fid, (jchar)v.i); break;
         case 4: (*env)->SetShortField(env, obj, fid, (jshort)v.i); break;
@@ -562,7 +619,10 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
     jint sp = 0, pc = 0, pcOp = 0;
     jlong lw;
 
-    if (!g_inited) { res.threw = 1; return res; }
+    if (!atomic_load_explicit(&g_inited, memory_order_acquire)) {
+        fnj_throw_by_name(env, "java/lang/InternalError", "fnj: runtime not initialized");
+        res.threw = 1; return res;
+    }
 
     /* place arguments into locals */
     {

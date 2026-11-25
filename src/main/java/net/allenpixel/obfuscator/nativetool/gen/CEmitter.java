@@ -40,32 +40,46 @@ public final class CEmitter {
 
         // ---- string table ----
         b.append("const char* fnj_strs[] = {\n");
-        for (byte[] s : conv.str.strings) b.append(strLiteral(s)).append(",\n");
+        if (conv.str.strings.isEmpty()) b.append("NULL\n");
+        else for (byte[] s : conv.str.strings) b.append(strLiteral(s)).append(",\n");
         b.append("};\nconst jint fnj_str_count = ").append(conv.str.strings.size()).append(";\n\n");
 
         // ---- method refs ----
         b.append("const fnj_mref fnj_mrefs[] = {\n");
-        for (Serializer.MethodRef m : conv.methods)
+        if (conv.methods.isEmpty()) b.append("{0}\n");
+        else for (Serializer.MethodRef m : conv.methods)
             b.append('{').append(m.clsStr).append(',').append(m.nameStr).append(',').append(m.descStr)
              .append(',').append(m.kind).append(',').append(m.itf).append("},\n");
         b.append("};\nconst jint fnj_mref_count = ").append(conv.methods.size()).append(";\n\n");
 
         b.append("const fnj_fref fnj_frefs[] = {\n");
-        for (Serializer.FieldRef f : conv.fields)
+        if (conv.fields.isEmpty()) b.append("{0}\n");
+        else for (Serializer.FieldRef f : conv.fields)
             b.append('{').append(f.clsStr).append(',').append(f.nameStr).append(',').append(f.descStr)
              .append(',').append(f.kind).append("},\n");
         b.append("};\nconst jint fnj_fref_count = ").append(conv.fields.size()).append(";\n\n");
 
         b.append("const jint fnj_ints[] = {");
-        for (int i = 0; i < conv.ints.size(); i++) b.append(i > 0 ? "," : "").append(conv.ints.get(i));
+        if (conv.ints.isEmpty()) b.append('0');
+        else for (int i = 0; i < conv.ints.size(); i++) {
+            if (i > 0) b.append(',');
+            int iv = conv.ints.get(i);
+            b.append(iv == Integer.MIN_VALUE ? "(-2147483647 - 1)" : Integer.toString(iv));
+        }
         b.append("};\nconst jint fnj_int_count = ").append(conv.ints.size()).append(";\n");
 
         b.append("const jlong fnj_longs[] = {");
-        for (int i = 0; i < conv.longs.size(); i++) b.append(i > 0 ? "," : "").append(conv.longs.get(i)).append("LL");
+        if (conv.longs.isEmpty()) b.append("0LL");
+        else for (int i = 0; i < conv.longs.size(); i++) {
+            if (i > 0) b.append(',');
+            long lv = conv.longs.get(i);
+            b.append(lv == Long.MIN_VALUE ? "(-9223372036854775807LL - 1)" : (lv + "LL"));
+        }
         b.append("};\nconst jint fnj_long_count = ").append(conv.longs.size()).append(";\n");
 
         b.append("const jfloat fnj_floats[] = {");
-        for (int i = 0; i < conv.floats.size(); i++) {
+        if (conv.floats.isEmpty()) b.append("0.0f");
+        else for (int i = 0; i < conv.floats.size(); i++) {
             if (i > 0) b.append(',');
             float fv = Float.intBitsToFloat(conv.floats.get(i));
             b.append("(jfloat)").append(floatLiteral(fv));
@@ -73,7 +87,8 @@ public final class CEmitter {
         b.append("};\nconst jint fnj_float_count = ").append(conv.floats.size()).append(";\n");
 
         b.append("const jdouble fnj_doubles[] = {");
-        for (int i = 0; i < conv.doubles.size(); i++) {
+        if (conv.doubles.isEmpty()) b.append("0.0");
+        else for (int i = 0; i < conv.doubles.size(); i++) {
             if (i > 0) b.append(',');
             double dv = Double.longBitsToDouble(conv.doubles.get(i));
             b.append("(jdouble)").append(doubleLiteral(dv));
@@ -81,11 +96,13 @@ public final class CEmitter {
         b.append("};\nconst jint fnj_double_count = ").append(conv.doubles.size()).append(";\n");
 
         b.append("const jint fnj_clss[] = {");
-        for (int i = 0; i < conv.classes.size(); i++) b.append(i > 0 ? "," : "").append(conv.classes.get(i));
+        if (conv.classes.isEmpty()) b.append('0');
+        else for (int i = 0; i < conv.classes.size(); i++) b.append(i > 0 ? "," : "").append(conv.classes.get(i));
         b.append("};\nconst jint fnj_cls_count = ").append(conv.classes.size()).append(";\n\n");
 
         b.append("const fnj_exc fnj_excs[] = {\n");
-        for (Integer[] e : conv.exceptions)
+        if (conv.exceptions.isEmpty()) b.append("{0}\n");
+        else for (Integer[] e : conv.exceptions)
             b.append('{').append(e[0]).append(',').append(e[1]).append(',').append(e[2]).append(',').append(e[3]).append("},\n");
         b.append("};\nconst jint fnj_exc_count = ").append(conv.exceptions.size()).append(";\n\n");
 
@@ -114,7 +131,8 @@ public final class CEmitter {
         b.append("};\nconst jint fnj_mdef_count = ").append(conv.methodDefs.size()).append(";\n\n");
 
         b.append("const jint fnj_remaps[] = {");
-        for (int i = 0; i < conv.remaps.size(); i++) {
+        if (conv.remaps.isEmpty()) b.append('0');
+        else for (int i = 0; i < conv.remaps.size(); i++) {
             if (i % 16 == 0) b.append("\n");
             b.append(conv.remaps.get(i)).append(',');
         }
@@ -172,10 +190,12 @@ public final class CEmitter {
         b.append("JNIEXPORT void JNICALL Java_")
          .append(LOADER_CLASS.replace('/', '_'))
          .append("_registerNatives1(JNIEnv* env, jclass clazz, jobject target) {\n")
+         .append("    (void)clazz;\n")
+         .append("    if (!target) return;\n")
          .append("    jclass ccls = (*env)->GetObjectClass(env, target);\n")
+         .append("    if (!ccls || (*env)->ExceptionCheck(env)) return;\n")
          .append("    jmethodID gm = (*env)->GetMethodID(env, ccls, \"getName\", \"()Ljava/lang/String;\");\n")
          .append("    jstring nm;\n    const char* u;\n    jint i;\n    jint found = -1;\n")
-         .append("    (void)clazz;\n")
          .append("    if ((*env)->ExceptionCheck(env)) return;\n")
          .append("    if (!gm) return;\n")
          .append("    nm = (jstring)(*env)->CallObjectMethod(env, target, gm);\n")
@@ -189,7 +209,10 @@ public final class CEmitter {
          .append("        if (!u[k] && !expected[k]) { found = i; break; }\n")
          .append("    }\n")
          .append("    (*env)->ReleaseStringUTFChars(env, nm, u);\n")
-         .append("    if (found >= 0) fnj_reg_fns[found](env, target);\n")
+         .append("    if (found >= 0 && fnj_reg_fns[found](env, target) != 0 && !(*env)->ExceptionCheck(env)) {\n")
+         .append("        jclass err = (*env)->FindClass(env, \"java/lang/UnsatisfiedLinkError\");\n")
+         .append("        if (err) (*env)->ThrowNew(env, err, \"RegisterNatives failed\");\n")
+         .append("    }\n")
          .append("}\n");
 
         return b.toString();
@@ -217,7 +240,7 @@ public final class CEmitter {
         b.append("    (void)r.threw;\n");
         switch (retKind) {
             case 0: b.append("}\n"); break;
-            case 1: b.append("    return (jboolean)r.v.i;\n}\n"); break;
+            case 1: b.append("    return (jboolean)(r.v.i & 1);\n}\n"); break;
             case 2: b.append("    return (jbyte)r.v.i;\n}\n"); break;
             case 3: b.append("    return (jchar)r.v.i;\n}\n"); break;
             case 4: b.append("    return (jshort)r.v.i;\n}\n"); break;

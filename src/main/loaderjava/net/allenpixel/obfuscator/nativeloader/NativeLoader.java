@@ -60,12 +60,12 @@ public final class NativeLoader {
             String ext = os.contains("win") ? ".dll" : (os.contains("mac") || os.contains("darwin") ? ".dylib" : ".so");
             final File f = File.createTempFile("fnj", ext);
             f.deleteOnExit();
-            FileOutputStream fo = new FileOutputStream(f);
-            fo.write(lib);
-            fo.close();
+            try (FileOutputStream fo = new FileOutputStream(f)) {
+                fo.write(lib);
+            }
             System.load(f.getAbsolutePath());
             if (!f.delete()) {
-                // best effort; kept for forensics otherwise
+                // best effort; Windows locks loaded DLLs until process exit
             }
             loaded = true;
         } catch (Throwable t) {
@@ -76,15 +76,17 @@ public final class NativeLoader {
     }
 
     private static byte[] read(String path) throws Exception {
-        InputStream in = NativeLoader.class.getResourceAsStream(path);
-        if (in == null) throw new IllegalStateException("resource missing: " + path);
-        ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 16);
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        in.close();
-        return out.toByteArray();
+        try (InputStream in = NativeLoader.class.getResourceAsStream(path)) {
+            if (in == null) throw new IllegalStateException("resource missing: " + path);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 16);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        }
     }
+
+    private static final int MAX_UNPACKED_BYTES = 128 * 1024 * 1024;
 
     /** Header: magic[4]='FNJL' | mask u32 | maskedKey[32] | nonce[12] | payloadLen u32 | payload. */
     private static byte[] unpack(byte[] b) throws Exception {
@@ -101,16 +103,23 @@ public final class NativeLoader {
         System.arraycopy(b, 56, payload, 0, len);
         ChaCha20.crypt(payload, 0, len, key, nonce);
         Inflater inf = new Inflater(true);
-        inf.setInput(payload);
-        ByteArrayOutputStream out = new ByteArrayOutputStream(len * 2);
-        byte[] buf = new byte[8192];
-        while (!inf.finished()) {
-            int n = inf.inflate(buf);
-            if (n == 0 && inf.needsInput()) throw new IllegalStateException("truncated blob");
-            out.write(buf, 0, n);
+        try {
+            inf.setInput(payload);
+            int initialCap = (int) Math.min(Math.max((long) len * 2L, 64L), 1024L * 1024L);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(initialCap);
+            byte[] buf = new byte[8192];
+            int total = 0;
+            while (!inf.finished()) {
+                int n = inf.inflate(buf);
+                if (n == 0 && inf.needsInput()) throw new IllegalStateException("truncated blob");
+                total += n;
+                if (total > MAX_UNPACKED_BYTES) throw new IllegalStateException("unpacked blob exceeds limit");
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } finally {
+            inf.end();
         }
-        inf.end();
-        return out.toByteArray();
     }
 
     private static int u32(byte[] b, int p) {
