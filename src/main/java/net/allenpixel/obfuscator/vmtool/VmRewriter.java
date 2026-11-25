@@ -523,15 +523,50 @@ public final class VmRewriter {
         Set<String> taken = new LinkedHashSet<>();
         for (ClassFile.Member m : cf.methods) taken.add(m.name(cf));
         while (taken.contains(name)) name += "$";
+        String fieldName = "v$lkp";
+        Set<String> takenFields = new LinkedHashSet<>();
+        for (ClassFile.Member f : cf.fields) takenFields.add(f.name(cf));
+        while (takenFields.contains(fieldName)) fieldName += "$";
+
+        String lookupInternal = "java/lang/invoke/MethodHandles$Lookup";
+        String lookupDesc = "L" + lookupInternal + ";";
+        ClassFile.Member field = new ClassFile.Member();
+        field.nameIdx = cf.addUtf8(fieldName);
+        field.descIdx = cf.addUtf8(lookupDesc);
+        field.access = ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | 0x0040 | 0x1000; // VOLATILE | SYNTHETIC
+        cf.fields.add(field);
+
+        int fieldRef = cf.addMemberRef(Cp.FIELDREF, cf.thisClass, field.nameIdx, field.descIdx);
+        int lookupCls = cf.addClassRef(cf.addUtf8(lookupInternal));
         Asm a = new Asm(cf);
-        a.invokestatic(a.cpMethodRef("java/lang/invoke/MethodHandles", "lookup", "()Ljava/lang/invoke/MethodHandles$Lookup;"));
+        // 0: getstatic v$lkp  3: dup  4: ifnonnull +11 (->15)  7: pop
+        // 8: invokestatic MethodHandles.lookup()  11: dup  12: putstatic v$lkp  15: areturn
+        a.getstatic(fieldRef);
+        a.op(Asm.DUP);
+        a.op2(0xC7, 11); // ifnonnull +11 -> pc 15
+        a.pop();
+        a.invokestatic(a.cpMethodRef("java/lang/invoke/MethodHandles", "lookup", "()" + lookupDesc));
+        a.op(Asm.DUP);
+        a.putstatic(fieldRef);
         a.op(Asm.ARETURN);
+
         ClassFile.Member method = new ClassFile.Member();
         method.nameIdx = cf.addUtf8(name);
-        method.descIdx = cf.addUtf8("()Ljava/lang/invoke/MethodHandles$Lookup;");
+        method.descIdx = cf.addUtf8("()" + lookupDesc);
         method.access = ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ACC_SYNTHETIC;
-        method.code = new ClassFile.CodeAttr(); method.code.maxStack = 1; method.code.maxLocals = 0;
+        method.code = new ClassFile.CodeAttr();
+        method.code.maxStack = 2;
+        method.code.maxLocals = 0;
         method.code.code = a.toByteArray();
+        if (cf.major >= 50) {
+            // StackMapTable: 1 entry, same_locals_1_stack_item_frame (64 + 15 = 79), ITEM_Object(lookupCls)
+            byte[] smt = new byte[]{
+                0, 1,
+                (byte) (64 + 15),
+                7, (byte) ((lookupCls >> 8) & 0xFF), (byte) (lookupCls & 0xFF)
+            };
+            method.code.attributes.add(new ClassFile.Attr(cf.addUtf8("StackMapTable"), smt, "StackMapTable"));
+        }
         method.attributes.add(new ClassFile.Attr(cf.addUtf8("Code"), new byte[0], "Code"));
         cf.methods.add(method);
         return name;

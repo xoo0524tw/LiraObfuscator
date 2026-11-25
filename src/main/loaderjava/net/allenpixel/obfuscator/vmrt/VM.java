@@ -233,8 +233,12 @@ public final class VM {
                         int[] sp = (int[]) cp[code[vpc + 2]];
                         int v = (int) w[code[vpc + 1]];
                         int res = sp[0];
-                        for (int k = 0; k < sp[1]; k++) {
-                            if (sp[2 + 2 * k] == v) { res = sp[3 + 2 * k]; break; }
+                        int lo = 0, hi = sp[1] - 1;
+                        while (lo <= hi) {
+                            int mid = (lo + hi) >>> 1;
+                            int mk = sp[2 + 2 * mid];
+                            if (mk == v) { res = sp[3 + 2 * mid]; break; }
+                            if (mk < v) lo = mid + 1; else hi = mid - 1;
                         }
                         vpc = res;
                         break;
@@ -722,31 +726,32 @@ public final class VM {
 
     private static int[] grow(int[] a, int n) { return n == a.length ? Arrays.copyOf(a, n * 2) : a; }
 
-    private static volatile Object[] allocPair;
+    private static volatile MethodHandle allocHandle;
 
-    /** AllocateInstance without calling any constructor, via reflectively obtained Unsafe
-     *  (no compile-time sun.misc reference so --release 8 stays clean). */
+    /** AllocateInstance without calling any constructor, via unreflected Unsafe MethodHandle
+     *  (no compile-time sun.misc reference so --release 8 stays clean, zero varargs allocation). */
     private static Object allocate(Class<?> k) {
         if (k.isInterface() || java.lang.reflect.Modifier.isAbstract(k.getModifiers()))
             throw new InstantiationError(k.getName());
-        Object[] p = allocPair;
-        if (p == null) { p = allocAccessor(); allocPair = p; }
+        MethodHandle h = allocHandle;
+        if (h == null) { h = allocAccessor(); allocHandle = h; }
         try {
-            return ((java.lang.reflect.Method) p[1]).invoke(p[0], k);
+            return h.invokeExact(k);
         } catch (Throwable t) {
-            rethrow(t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t);
+            rethrow(t);
             return null;
         }
     }
 
-    private static Object[] allocAccessor() {
+    private static MethodHandle allocAccessor() {
         try {
             Class<?> u = Class.forName("sun.misc.Unsafe");
             Field f = u.getDeclaredField("theUnsafe");
             f.setAccessible(true);
             Object unsafe = f.get(null);
             Method m = u.getMethod("allocateInstance", Class.class);
-            return new Object[]{unsafe, m};
+            return MethodHandles.lookup().unreflect(m).bindTo(unsafe)
+                    .asType(MethodType.methodType(Object.class, Class.class));
         } catch (Throwable t) {
             IllegalStateException err = new IllegalStateException("lira-vm: Unsafe unavailable");
             err.initCause(t);
