@@ -1,6 +1,10 @@
 /* Separate translation unit: fnj_exec must not specialize away its frame storage. */
 #include "jnic_interp.h"
-const char* fnj_strs[] = { "()V" }; const jint fnj_str_count = 1;
+const jint fnj_str_count = 1;
+const unsigned char fnj_str_blob[] = {0}; const jint fnj_str_blob_len = 0;
+const unsigned char fnj_str_key[32] = {0}; const uint32_t fnj_str_key_mask = 0;
+const unsigned char fnj_str_nonce[12] = {0};
+const unsigned char fnj_str_tag[16] = {0};
 const fnj_mref fnj_mrefs[] = {{0}}; const jint fnj_mref_count = 0;
 const fnj_fref fnj_frefs[] = {{0}}; const jint fnj_fref_count = 0;
 const jint fnj_ints[] = {0}; const jint fnj_int_count = 0;
@@ -20,5 +24,6 @@ const fnj_mdef fnj_mdefs[] = {
 const jint fnj_mdef_count = 6;
 const jint fnj_remaps[] = {0};
 const unsigned char fnj_blob[] = {0}; const jint fnj_blob_len = 0;
-const unsigned char fnj_key[32] = {0};
+const unsigned char fnj_key[32] = {0}; const uint32_t fnj_key_mask = 0;
 const unsigned char fnj_nonce[12] = {0};
+const unsigned char fnj_blob_tag[16] = {0};

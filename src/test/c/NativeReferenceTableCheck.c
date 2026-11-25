@@ -105,7 +105,8 @@ int main(void) {
     functions.PushLocalFrame = push_frame; functions.PopLocalFrame = pop_frame;
     functions.FindClass = find_error; functions.ThrowNew = throw_error;
     static unsigned char code[] = {0xb1}; /* return */
-    g_code = code; g_inited = 1;
+    static const char* test_strs[] = { "()V" };
+    g_code = code; g_strs = test_strs; atomic_store_explicit(&g_inited, 1, memory_order_release);
     uintptr_t tiny = activation_size(&env, 0), maximum = activation_size(&env, 1);
     printf("Native frame samples: tiny=%llu, maximum=%llu bytes\n", (unsigned long long)tiny, (unsigned long long)maximum);
     fflush(stdout);
@@ -117,7 +118,74 @@ int main(void) {
         check(rejected.threw && pushes == 2, "invalid shape rejected before variable allocation/JNI frame");
     }
     check(throws == 4, "all invalid stack/local shapes throw");
-    printf("Native reference/frame checks passed: %d; max live=%d, threshold=%d, capacity=%d; tiny=%llu, maximum=%llu bytes\n",
+
+    /* RFC 8439 Section 2.8.2 ChaCha20-Poly1305 AEAD Known Answer Test & tamper rejection */
+    {
+        static const uint8_t rfc_key[32] = {
+            0x80,0x81,0x82,0x83,0x84,0x85,0x86,0x87,0x88,0x89,0x8a,0x8b,0x8c,0x8d,0x8e,0x8f,
+            0x90,0x91,0x92,0x93,0x94,0x95,0x96,0x97,0x98,0x99,0x9a,0x9b,0x9c,0x9d,0x9e,0x9f
+        };
+        static const uint8_t rfc_nonce[12] = {
+            0x07,0x00,0x00,0x00,0x40,0x41,0x42,0x43,0x44,0x45,0x46,0x47
+        };
+        static const uint8_t rfc_aad[12] = {
+            0x50,0x51,0x52,0x53,0xc0,0xc1,0xc2,0xc3,0xc4,0xc5,0xc6,0xc7
+        };
+        static const char rfc_plain[] =
+            "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.";
+        static const uint8_t rfc_expected_tag[16] = {
+            0x1a,0xe1,0x0b,0x59,0x4f,0x09,0xe2,0x6a,0x7e,0x90,0x2e,0xcb,0xd0,0x60,0x06,0x91
+        };
+        size_t plen = sizeof(rfc_plain) - 1;
+        uint8_t buf[128], ct_copy[128], tag[16], otk[32];
+        uint32_t st[16], blk[16];
+        memcpy(buf, rfc_plain, plen);
+        fnj_chacha20(buf, plen, rfc_key, rfc_nonce, 1u);
+        fnj_chacha20_init(st, rfc_key, rfc_nonce, 0u);
+        fnj_chacha20_block(blk, st);
+        for (int i = 0; i < 8; i++) fnj_put_le32(otk + i * 4, blk[i]);
+        fnj_poly1305_aead_tag(tag, otk, rfc_aad, sizeof(rfc_aad), buf, plen);
+        check(memcmp(tag, rfc_expected_tag, 16) == 0, "RFC 8439 2.8.2 AEAD tag matches");
+        memcpy(ct_copy, buf, plen);
+
+        /* Tamper rejection: ciphertext flip must fail WITHOUT mutating buffer */
+        ct_copy[0] ^= 0x01;
+        check(fnj_aead_open(ct_copy, plen, rfc_aad, sizeof(rfc_aad), tag, rfc_key, rfc_nonce) != 0,
+              "AEAD rejects tampered ciphertext");
+        check(ct_copy[0] == (uint8_t)(buf[0] ^ 0x01), "AEAD does not decrypt on tag failure");
+
+        /* Tamper rejection: AAD flip must fail */
+        uint8_t bad_aad[12];
+        memcpy(bad_aad, rfc_aad, sizeof(rfc_aad));
+        bad_aad[5] ^= 0x80;
+        memcpy(ct_copy, buf, plen);
+        check(fnj_aead_open(ct_copy, plen, bad_aad, sizeof(bad_aad), tag, rfc_key, rfc_nonce) != 0,
+              "AEAD rejects tampered AAD");
+
+        /* Tamper rejection: tag flip must fail */
+        uint8_t bad_tag[16];
+        memcpy(bad_tag, tag, 16);
+        bad_tag[15] ^= 0x40;
+        memcpy(ct_copy, buf, plen);
+        check(fnj_aead_open(ct_copy, plen, rfc_aad, sizeof(rfc_aad), bad_tag, rfc_key, rfc_nonce) != 0,
+              "AEAD rejects tampered tag");
+
+        /* Valid AEAD open restores exact plaintext */
+        memcpy(ct_copy, buf, plen);
+        check(fnj_aead_open(ct_copy, plen, rfc_aad, sizeof(rfc_aad), tag, rfc_key, rfc_nonce) == 0,
+              "AEAD accepts authentic ciphertext");
+        check(memcmp(ct_copy, rfc_plain, plen) == 0, "AEAD open restores exact plaintext");
+
+        /* Key masking roundtrip */
+        uint32_t kmask = 0xA5C35A3Cu;
+        unsigned char masked[32];
+        uint8_t unmasked[32];
+        for (int i = 0; i < 32; i++) masked[i] = (unsigned char)(rfc_key[i] ^ ((kmask >> ((i & 3) * 8)) & 0xFFu));
+        fnj_unmask_key(unmasked, masked, kmask);
+        check(memcmp(unmasked, rfc_key, 32) == 0, "masked key unmasking matches Java BlobPacker.maskKey");
+    }
+
+    printf("Native reference/frame/AEAD checks passed: %d; max live=%d, threshold=%d, capacity=%d; tiny=%llu, maximum=%llu bytes\n",
            checks, live, FNJ_REF_LIMIT, FNJ_REF_LIMIT + 2, (unsigned long long)tiny, (unsigned long long)maximum);
     return 0;
 }

@@ -12,6 +12,8 @@
 /* ---------------- caches ---------------- */
 
 static unsigned char* g_code;
+static unsigned char* g_str_buf;
+static const char** g_strs;
 static _Atomic(jclass)* g_classes;      /* weak globals, per StrTab index */
 static _Atomic(jmethodID)* g_mids;      /* per method-ref slot */
 static _Atomic(jfieldID)* g_fids;       /* per field-ref slot */
@@ -42,9 +44,38 @@ static _Thread_local fnj_context* g_context;
 
 static void fnj_throw_by_name(JNIEnv* env, const char* cls, const char* msg);
 
-/* ChaCha20 - MUST mirror Java ChaCha20.crypt bit-exactly (RFC 8439) */
+/* ChaCha20-Poly1305 AEAD (RFC 8439) - MUST mirror Java ChaCha20 bit-exactly */
 static uint32_t fnj_rotl(uint32_t x, int n) {
     return (x << n) | (x >> (32 - n));
+}
+
+static uint32_t fnj_le32(const uint8_t* p) {
+    return ((uint32_t)p[0]) | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void fnj_put_le32(uint8_t* p, uint32_t v) {
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static void fnj_put_le64(uint8_t* p, uint64_t v) {
+    fnj_put_le32(p, (uint32_t)v);
+    fnj_put_le32(p + 4, (uint32_t)(v >> 32));
+}
+
+static void fnj_wipe(void* ptr, size_t len) {
+    volatile uint8_t* p = (volatile uint8_t*)ptr;
+    while (len--) *p++ = 0;
+}
+
+static void fnj_unmask_key(uint8_t out[32], const unsigned char masked[32], uint32_t mask) {
+    int i;
+    for (i = 0; i < 32; i++) {
+        out[i] = (uint8_t)(masked[i] ^ ((mask >> ((i & 3) * 8)) & 0xFFu));
+    }
 }
 
 static void fnj_quarter_round(uint32_t* s, int a, int b, int c, int d) {
@@ -70,36 +101,156 @@ static void fnj_chacha20_block(uint32_t* out, const uint32_t* in) {
     for (i = 0; i < 16; i++) out[i] += in[i];
 }
 
-static void fnj_chacha20(uint8_t* data, size_t len, const uint8_t* key, const uint8_t* nonce) {
+static void fnj_chacha20_init(uint32_t state[16], const uint8_t key[32], const uint8_t nonce[12], uint32_t counter) {
+    int i;
+    state[0] = 0x61707865u; state[1] = 0x3320646eu; state[2] = 0x79622d32u; state[3] = 0x6b206574u;
+    for (i = 0; i < 8; i++) state[4 + i] = fnj_le32(key + i * 4);
+    state[12] = counter;
+    for (i = 0; i < 3; i++) state[13 + i] = fnj_le32(nonce + i * 4);
+}
+
+static void fnj_chacha20(uint8_t* data, size_t len, const uint8_t key[32], const uint8_t nonce[12], uint32_t counter) {
     uint32_t state[16], block[16];
     uint8_t keystream[64];
     size_t pos = 0, i;
     int j;
 
-    state[0] = 0x61707865; state[1] = 0x3320646e; state[2] = 0x79622d32; state[3] = 0x6b206574;
-    for (i = 0; i < 8; i++) {
-        state[4 + i] = ((uint32_t)key[i * 4]) | ((uint32_t)key[i * 4 + 1] << 8) |
-                       ((uint32_t)key[i * 4 + 2] << 16) | ((uint32_t)key[i * 4 + 3] << 24);
-    }
-    state[12] = 0;
-    for (i = 0; i < 3; i++) {
-        state[13 + i] = ((uint32_t)nonce[i * 4]) | ((uint32_t)nonce[i * 4 + 1] << 8) |
-                        ((uint32_t)nonce[i * 4 + 2] << 16) | ((uint32_t)nonce[i * 4 + 3] << 24);
-    }
-
+    fnj_chacha20_init(state, key, nonce, counter);
     while (pos < len) {
         fnj_chacha20_block(block, state);
-        for (j = 0; j < 16; j++) {
-            keystream[j * 4] = (uint8_t)block[j];
-            keystream[j * 4 + 1] = (uint8_t)(block[j] >> 8);
-            keystream[j * 4 + 2] = (uint8_t)(block[j] >> 16);
-            keystream[j * 4 + 3] = (uint8_t)(block[j] >> 24);
-        }
+        for (j = 0; j < 16; j++) fnj_put_le32(keystream + j * 4, block[j]);
         size_t take = (len - pos < 64) ? (len - pos) : 64;
         for (i = 0; i < take; i++) data[pos + i] ^= keystream[i];
-        pos += 64;
+        pos += take;
         state[12]++;
     }
+    fnj_wipe(state, sizeof(state));
+    fnj_wipe(block, sizeof(block));
+    fnj_wipe(keystream, sizeof(keystream));
+}
+
+static void fnj_poly1305_block(uint64_t h[5], const uint8_t m[16],
+                               uint64_t r0, uint64_t r1, uint64_t r2, uint64_t r3, uint64_t r4,
+                               uint64_t s1, uint64_t s2, uint64_t s3, uint64_t s4) {
+    uint64_t h0 = h[0] + (uint64_t)(fnj_le32(m) & 0x03ffffffu);
+    uint64_t h1 = h[1] + (uint64_t)((fnj_le32(m + 3) >> 2) & 0x03ffffffu);
+    uint64_t h2 = h[2] + (uint64_t)((fnj_le32(m + 6) >> 4) & 0x03ffffffu);
+    uint64_t h3 = h[3] + (uint64_t)((fnj_le32(m + 9) >> 6) & 0x03ffffffu);
+    uint64_t h4 = h[4] + (uint64_t)((fnj_le32(m + 12) >> 8) & 0x00ffffffu) + ((uint64_t)1 << 24);
+
+    uint64_t d0 = h0 * r0 + h1 * s4 + h2 * s3 + h3 * s2 + h4 * s1;
+    uint64_t d1 = h0 * r1 + h1 * r0 + h2 * s4 + h3 * s3 + h4 * s2;
+    uint64_t d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s4 + h4 * s3;
+    uint64_t d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s4;
+    uint64_t d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0;
+
+    uint64_t c;
+    c = d0 >> 26; h0 = d0 & 0x3ffffffu; d1 += c;
+    c = d1 >> 26; h1 = d1 & 0x3ffffffu; d2 += c;
+    c = d2 >> 26; h2 = d2 & 0x3ffffffu; d3 += c;
+    c = d3 >> 26; h3 = d3 & 0x3ffffffu; d4 += c;
+    c = d4 >> 26; h4 = d4 & 0x3ffffffu; h0 += c * 5u;
+    c = h0 >> 26; h0 &= 0x3ffffffu;     h1 += c;
+    h[0] = h0; h[1] = h1; h[2] = h2; h[3] = h3; h[4] = h4;
+}
+
+static void fnj_poly1305_update_padded(uint64_t h[5], const uint8_t* data, size_t len,
+                                       uint64_t r0, uint64_t r1, uint64_t r2, uint64_t r3, uint64_t r4,
+                                       uint64_t s1, uint64_t s2, uint64_t s3, uint64_t s4) {
+    size_t pos = 0;
+    while (pos + 16 <= len) {
+        fnj_poly1305_block(h, data + pos, r0, r1, r2, r3, r4, s1, s2, s3, s4);
+        pos += 16;
+    }
+    if (pos < len) {
+        uint8_t pad[16] = {0};
+        memcpy(pad, data + pos, len - pos);
+        fnj_poly1305_block(h, pad, r0, r1, r2, r3, r4, s1, s2, s3, s4);
+    }
+}
+
+static void fnj_poly1305_aead_tag(uint8_t tag[16], const uint8_t otk[32],
+                                  const uint8_t* aad, size_t aad_len,
+                                  const uint8_t* ct, size_t ct_len) {
+    uint32_t t0 = fnj_le32(otk), t1 = fnj_le32(otk + 4), t2 = fnj_le32(otk + 8), t3 = fnj_le32(otk + 12);
+    uint64_t r0 = t0 & 0x03ffffffu;
+    uint64_t r1 = ((t0 >> 26) | (t1 << 6)) & 0x03ffff03u;
+    uint64_t r2 = ((t1 >> 20) | (t2 << 12)) & 0x03ffc0ffu;
+    uint64_t r3 = ((t2 >> 14) | (t3 << 18)) & 0x03f03fffu;
+    uint64_t r4 = (t3 >> 8) & 0x000fffffu;
+    uint64_t s1 = r1 * 5u, s2 = r2 * 5u, s3 = r3 * 5u, s4 = r4 * 5u;
+    uint64_t h[5] = {0, 0, 0, 0, 0};
+    uint8_t lens[16];
+
+    fnj_poly1305_update_padded(h, aad, aad_len, r0, r1, r2, r3, r4, s1, s2, s3, s4);
+    fnj_poly1305_update_padded(h, ct, ct_len, r0, r1, r2, r3, r4, s1, s2, s3, s4);
+    fnj_put_le64(lens, (uint64_t)aad_len);
+    fnj_put_le64(lens + 8, (uint64_t)ct_len);
+    fnj_poly1305_block(h, lens, r0, r1, r2, r3, r4, s1, s2, s3, s4);
+
+    uint64_t h0 = h[0], h1 = h[1], h2 = h[2], h3 = h[3], h4 = h[4];
+    uint64_t c;
+    c = h1 >> 26; h1 &= 0x3ffffffu; h2 += c;
+    c = h2 >> 26; h2 &= 0x3ffffffu; h3 += c;
+    c = h3 >> 26; h3 &= 0x3ffffffu; h4 += c;
+    c = h4 >> 26; h4 &= 0x3ffffffu; h0 += c * 5u;
+    c = h0 >> 26; h0 &= 0x3ffffffu; h1 += c;
+
+    uint64_t g0 = h0 + 5u; c = g0 >> 26; g0 &= 0x3ffffffu;
+    uint64_t g1 = h1 + c;  c = g1 >> 26; g1 &= 0x3ffffffu;
+    uint64_t g2 = h2 + c;  c = g2 >> 26; g2 &= 0x3ffffffu;
+    uint64_t g3 = h3 + c;  c = g3 >> 26; g3 &= 0x3ffffffu;
+    uint64_t g4 = h4 + c - ((uint64_t)1 << 26);
+
+    uint64_t mask = (g4 >> 63) - 1u;
+    h0 = (h0 & ~mask) | (g0 & mask);
+    h1 = (h1 & ~mask) | (g1 & mask);
+    h2 = (h2 & ~mask) | (g2 & mask);
+    h3 = (h3 & ~mask) | (g3 & mask);
+    h4 = (h4 & ~mask) | (g4 & mask);
+
+    uint64_t w0 = (h0 | (h1 << 26)) & 0xffffffffu;
+    uint64_t w1 = ((h1 >> 6) | (h2 << 20)) & 0xffffffffu;
+    uint64_t w2 = ((h2 >> 12) | (h3 << 14)) & 0xffffffffu;
+    uint64_t w3 = ((h3 >> 18) | (h4 << 8)) & 0xffffffffu;
+
+    uint64_t f = w0 + fnj_le32(otk + 16); w0 = f & 0xffffffffu;
+    f = w1 + fnj_le32(otk + 20) + (f >> 32); w1 = f & 0xffffffffu;
+    f = w2 + fnj_le32(otk + 24) + (f >> 32); w2 = f & 0xffffffffu;
+    f = w3 + fnj_le32(otk + 28) + (f >> 32); w3 = f & 0xffffffffu;
+
+    fnj_put_le32(tag, (uint32_t)w0);
+    fnj_put_le32(tag + 4, (uint32_t)w1);
+    fnj_put_le32(tag + 8, (uint32_t)w2);
+    fnj_put_le32(tag + 12, (uint32_t)w3);
+}
+
+static int fnj_aead_open(uint8_t* data, size_t len, const uint8_t* aad, size_t aad_len,
+                         const uint8_t tag[16], const uint8_t key[32], const uint8_t nonce[12]) {
+    uint32_t state[16], block[16];
+    uint8_t otk[32], expected[16];
+    volatile uint8_t diff = 0;
+    int i;
+
+    fnj_chacha20_init(state, key, nonce, 0u);
+    fnj_chacha20_block(block, state);
+    for (i = 0; i < 8; i++) fnj_put_le32(otk + i * 4, block[i]);
+    fnj_poly1305_aead_tag(expected, otk, aad, aad_len, data, len);
+    for (i = 0; i < 16; i++) diff |= (uint8_t)(expected[i] ^ tag[i]);
+
+    fnj_wipe(state, sizeof(state));
+    fnj_wipe(block, sizeof(block));
+    fnj_wipe(otk, sizeof(otk));
+    fnj_wipe(expected, sizeof(expected));
+    if (diff != 0) return -1;
+
+    fnj_chacha20(data, len, key, nonce, 1u);
+    return 0;
+}
+
+const char* fnj_str_at(jint idx) {
+    if (!g_strs || idx < 0 || idx >= fnj_str_count) return "";
+    return g_strs[idx];
 }
 
 jint fnj_init(JNIEnv* env) {
@@ -109,26 +260,91 @@ jint fnj_init(JNIEnv* env) {
         atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
         return 0;
     }
+    if (fnj_blob_len < 4 || fnj_str_blob_len < 4 || fnj_str_count < 0) {
+        atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+        return -2;
+    }
     unsigned char* blob = (unsigned char*)malloc((size_t)fnj_blob_len);
-    if (!blob) {
+    unsigned char* str_buf = (unsigned char*)malloc((size_t)fnj_str_blob_len);
+    if (!blob || !str_buf) {
+        free(blob); free(str_buf);
         atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
         return -1;
     }
     memcpy(blob, fnj_blob, (size_t)fnj_blob_len);
-    fnj_chacha20(blob, (size_t)fnj_blob_len, fnj_key, fnj_nonce);
-    if (fnj_blob_len < 4 || blob[0] != 'F' || blob[1] != 'N' || blob[2] != 'J' || blob[3] != 'C') {
-        free(blob);
-        atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
-        return -2;
+    memcpy(str_buf, fnj_str_blob, (size_t)fnj_str_blob_len);
+
+    {
+        uint8_t key[32];
+        uint8_t aad[12];
+        fnj_unmask_key(key, fnj_key, fnj_key_mask);
+        aad[0] = 'F'; aad[1] = 'N'; aad[2] = 'J'; aad[3] = 'C';
+        fnj_put_le32(aad + 4, (uint32_t)fnj_blob_len);
+        fnj_put_le32(aad + 8, (uint32_t)fnj_mdef_count);
+        int code_ok = fnj_aead_open(blob, (size_t)fnj_blob_len, aad, sizeof(aad), fnj_blob_tag, key, fnj_nonce);
+        fnj_wipe(key, sizeof(key));
+        if (code_ok != 0 || blob[0] != 'F' || blob[1] != 'N' || blob[2] != 'J' || blob[3] != 'C') {
+            free(blob); free(str_buf);
+            atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+            return -2;
+        }
+
+        fnj_unmask_key(key, fnj_str_key, fnj_str_key_mask);
+        aad[0] = 'F'; aad[1] = 'N'; aad[2] = 'J'; aad[3] = 'S';
+        fnj_put_le32(aad + 4, (uint32_t)fnj_str_blob_len);
+        fnj_put_le32(aad + 8, (uint32_t)fnj_str_count);
+        int str_ok = fnj_aead_open(str_buf, (size_t)fnj_str_blob_len, aad, sizeof(aad), fnj_str_tag, key, fnj_str_nonce);
+        fnj_wipe(key, sizeof(key));
+        if (str_ok != 0 || str_buf[0] != 'F' || str_buf[1] != 'N' || str_buf[2] != 'J' || str_buf[3] != 'S') {
+            free(blob); free(str_buf);
+            atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+            return -2;
+        }
     }
+
+    const char** strs = (const char**)calloc((size_t)(fnj_str_count > 0 ? fnj_str_count : 1), sizeof(const char*));
+    if (!strs) {
+        free(blob); free(str_buf);
+        atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+        return -3;
+    }
+    {
+        size_t pos = 4;
+        jint idx;
+        for (idx = 0; idx < fnj_str_count; idx++) {
+            if (pos >= (size_t)fnj_str_blob_len) {
+                free(strs); free(blob); free(str_buf);
+                atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+                return -2;
+            }
+            strs[idx] = (const char*)(str_buf + pos);
+            while (pos < (size_t)fnj_str_blob_len && str_buf[pos] != 0) pos++;
+            if (pos >= (size_t)fnj_str_blob_len) {
+                free(strs); free(blob); free(str_buf);
+                atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+                return -2;
+            }
+            pos++;
+        }
+        if (pos != (size_t)fnj_str_blob_len) {
+            free(strs); free(blob); free(str_buf);
+            atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+            return -2;
+        }
+    }
+
     g_code = blob;
+    g_str_buf = str_buf;
+    g_strs = strs;
     g_classes = calloc((size_t)fnj_str_count, sizeof(*g_classes));
     g_mids = calloc((size_t)fnj_mref_count, sizeof(*g_mids));
     g_fids = calloc((size_t)fnj_fref_count, sizeof(*g_fids));
     g_strings = calloc((size_t)fnj_str_count, sizeof(*g_strings));
     if (!g_classes || !g_mids || !g_fids || !g_strings) {
-        free(g_classes); free(g_mids); free(g_fids); free(g_strings); free(g_code);
-        g_classes = NULL; g_mids = NULL; g_fids = NULL; g_strings = NULL; g_code = NULL;
+        free(g_classes); free(g_mids); free(g_fids); free(g_strings);
+        free(g_strs); free(g_str_buf); free(g_code);
+        g_classes = NULL; g_mids = NULL; g_fids = NULL; g_strings = NULL;
+        g_strs = NULL; g_str_buf = NULL; g_code = NULL;
         atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
         return -3;
     }
@@ -191,7 +407,7 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
         static const char* prims[9] = {"int","void","long","double","float","boolean","byte","char","short"};
         static const char* boxes[9] = {"java/lang/Integer","java/lang/Void","java/lang/Long","java/lang/Double",
             "java/lang/Float","java/lang/Boolean","java/lang/Byte","java/lang/Character","java/lang/Short"};
-        const char* n = fnj_strs[strIdx];
+        const char* n = g_strs[strIdx];
         int bi = -1, i;
         for (i = 0; i < 9; i++) if (!strcmp(n, prims[i])) { bi = i; break; }
         if (bi >= 0) {
@@ -251,8 +467,8 @@ void fnj_dispose(JNIEnv* env) {
     if(g_boolArray)(*env)->DeleteGlobalRef(env,g_boolArray);
     if(g_reflectArray)(*env)->DeleteGlobalRef(env,g_reflectArray);
     if(g_classClass)(*env)->DeleteGlobalRef(env,g_classClass);
-    free(g_classes); free(g_strings); free(g_mids); free(g_fids); free(g_code);
-    g_classes=NULL; g_strings=NULL; g_mids=NULL; g_fids=NULL; g_code=NULL;
+    free(g_classes); free(g_strings); free(g_mids); free(g_fids); free(g_strs); free(g_str_buf); free(g_code);
+    g_classes=NULL; g_strings=NULL; g_mids=NULL; g_fids=NULL; g_strs=NULL; g_str_buf=NULL; g_code=NULL;
     g_boolArray=NULL; g_reflectArray=NULL; g_classClass=NULL; g_multiNew=NULL; g_getComponentType=NULL;
     atomic_store_explicit(&g_inited, 0, memory_order_release);
 }
@@ -268,9 +484,9 @@ static jclass fnj_catch_class(JNIEnv* env, jint strIdx, jint callerIdx) {
     if(!getLoader)return NULL;
     loader=(*env)->CallObjectMethod(env,owner,getLoader);
     if((*env)->ExceptionCheck(env))goto cleanup;
-    dotted=malloc(strlen(fnj_strs[strIdx])+1);
+    dotted=malloc(strlen(g_strs[strIdx])+1);
     if(!dotted) { fnj_throw_by_name(env,"java/lang/OutOfMemoryError","fnj catch type"); goto cleanup; }
-    strcpy(dotted,fnj_strs[strIdx]);
+    strcpy(dotted,g_strs[strIdx]);
     for(char* p=dotted;*p;p++)if(*p=='/')*p='.';
     name=(*env)->NewStringUTF(env,dotted); if(!name)goto cleanup;
     forName=(*env)->GetStaticMethodID(env,g_classClass,"forName","(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
@@ -287,8 +503,8 @@ cleanup:
 static jmethodID fnj_mid(JNIEnv* env, jint slot, const fnj_mref* r, jclass owner, jint wantStatic) {
     jmethodID m = atomic_load(&g_mids[slot]);
     if (m) return m;
-    m = wantStatic ? (*env)->GetStaticMethodID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr])
-                   : (*env)->GetMethodID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr]);
+    m = wantStatic ? (*env)->GetStaticMethodID(env, owner, g_strs[r->nameStr], g_strs[r->descStr])
+                   : (*env)->GetMethodID(env, owner, g_strs[r->nameStr], g_strs[r->descStr]);
     if (!m) return NULL;
     { jmethodID expected = NULL; if (!atomic_compare_exchange_strong(&g_mids[slot], &expected, m)) m = expected; }
     return m;
@@ -297,8 +513,8 @@ static jmethodID fnj_mid(JNIEnv* env, jint slot, const fnj_mref* r, jclass owner
 static jfieldID fnj_fid(JNIEnv* env, jint slot, const fnj_fref* r, jclass owner, jint wantStatic) {
     jfieldID f = atomic_load(&g_fids[slot]);
     if (f) return f;
-    f = wantStatic ? (*env)->GetStaticFieldID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr])
-                   : (*env)->GetFieldID(env, owner, fnj_strs[r->nameStr], fnj_strs[r->descStr]);
+    f = wantStatic ? (*env)->GetStaticFieldID(env, owner, g_strs[r->nameStr], g_strs[r->descStr])
+                   : (*env)->GetFieldID(env, owner, g_strs[r->nameStr], g_strs[r->descStr]);
     if (!f) return NULL;
     { jfieldID expected = NULL; if (!atomic_compare_exchange_strong(&g_fids[slot], &expected, f)) f = expected; }
     return f;
@@ -307,7 +523,7 @@ static jfieldID fnj_fid(JNIEnv* env, jint slot, const fnj_fref* r, jclass owner,
 static jstring fnj_str_obj(JNIEnv* env, jint slot) {
     jstring s = atomic_load(&g_strings[slot]);
     if (s) return s;
-    jstring literal = (*env)->NewStringUTF(env, fnj_strs[slot]);
+    jstring literal = (*env)->NewStringUTF(env, g_strs[slot]);
     if (!literal) return NULL;
     jclass type = (*env)->GetObjectClass(env, literal);
     jmethodID intern = type ? (*env)->GetMethodID(env, type, "intern", "()Ljava/lang/String;") : NULL;
@@ -627,7 +843,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
     /* place arguments into locals */
     {
         jint vi = 0, ai = 0;
-        const char* d = fnj_strs[md->descStr] + 1;
+        const char* d = g_strs[md->descStr] + 1;
         if (!md->isStatic) va[vi++].l = self;
         while (*d != ')' && *d) {
             char c = *d;
@@ -895,11 +1111,15 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0xAB: {
                 jint p = (pcOp + 4) & ~3;
                 jint dflt = g4s(code, p);
-                jint np = g4s(code, p + 4), k;
+                jint np = g4s(code, p + 4);
+                jint lo = 0, hi = np - 1;
                 v = st[--sp].i;
                 pc = pcOp + dflt;
-                for (k = 0; k < np; k++) {
-                    if (g4s(code, p + 8 + k * 8) == v) { pc = pcOp + g4s(code, p + 12 + k * 8); break; }
+                while (lo <= hi) {
+                    jint mid = lo + ((hi - lo) >> 1);
+                    jint key = g4s(code, p + 8 + mid * 8);
+                    if (key == v) { pc = pcOp + g4s(code, p + 12 + mid * 8); break; }
+                    if (key < v) lo = mid + 1; else hi = mid - 1;
                 }
                 break;
             }
@@ -932,7 +1152,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
                 r = remap[(code[pc] << 8) | code[pc + 1]];
                 pc += (op == 0xB9) ? 4 : 2;
                 { jvalue args[FNJ_MAX_ARGS]; jobject selfv;
-                  if (fnj_pop_args(env, fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
+                  if (fnj_pop_args(env, g_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
                   selfv = st[--sp].l; FNJ_NULL_CHECK(selfv);
                   a = fnj_call(env, r & 0x0FFFFFFF, selfv, NULL, 0, args); FNJ_EXC_AT();
                   if (fnj_mrefs[r & 0x0FFFFFFF].kind != 0) FNJ_PUSH_BY_KIND(a, fnj_mrefs[r & 0x0FFFFFFF].kind); }
@@ -942,7 +1162,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0xB7: {
                 r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 2;
                 { jvalue args[FNJ_MAX_ARGS]; jobject selfv;
-                  if (fnj_pop_args(env, fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
+                  if (fnj_pop_args(env, g_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
                   selfv = st[--sp].l;
                   { jclass owner = fnj_class(env, fnj_mrefs[r & 0x0FFFFFFF].clsStr);
                     if (!owner) goto dispatch;
@@ -958,7 +1178,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
             case 0xB8: {
                 r = remap[(code[pc] << 8) | code[pc + 1]]; pc += 2;
                 { jvalue args[FNJ_MAX_ARGS];
-                  if (fnj_pop_args(env, fnj_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
+                  if (fnj_pop_args(env, g_strs[fnj_mrefs[r & 0x0FFFFFFF].descStr], &sp, st, args, FNJ_MAX_ARGS) < 0) goto dispatch;
                   { jclass owner = fnj_class(env, fnj_mrefs[r & 0x0FFFFFFF].clsStr);
                     if (!owner) goto dispatch;
                     a = fnj_call(env, r & 0x0FFFFFFF, NULL, owner, 2, args); FNJ_EXC_AT();
