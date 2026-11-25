@@ -58,15 +58,19 @@ public final class Toolchain {
         Path home = Paths.get(System.getProperty("user.home"), ".lira", "tools");
         if (!Files.isDirectory(home)) return null;
         try (java.util.stream.Stream<Path> s = Files.list(home)) {
-            return s.filter(p -> p.getFileName().toString().startsWith("zig-"))
+            Path win = s.filter(p -> p.getFileName().toString().startsWith("zig-"))
                     .map(p -> p.resolve("zig.exe"))
                     .filter(Files::exists)
-                    .findFirst().orElseGet(() -> {
-                        try {
-                            return Files.list(home).filter(p -> p.getFileName().toString().startsWith("zig-"))
-                                    .map(p -> p.resolve("zig")).filter(Files::exists).findFirst().orElse(null);
-                        } catch (Exception e) { return null; }
-                    });
+                    .findFirst().orElse(null);
+            if (win != null) return win;
+        } catch (Exception e) {
+            return null;
+        }
+        try (java.util.stream.Stream<Path> s = Files.list(home)) {
+            return s.filter(p -> p.getFileName().toString().startsWith("zig-"))
+                    .map(p -> p.resolve("zig"))
+                    .filter(Files::exists)
+                    .findFirst().orElse(null);
         } catch (Exception e) {
             return null;
         }
@@ -102,7 +106,8 @@ public final class Toolchain {
         String output=windows?"native.dll":mac?"native.dylib":"native.so";
         List<String> cmd=new ArrayList<>();cmd.add(ccPath);if(isZig)cmd.add("cc");
         if(isZig){cmd.add("-target");cmd.add(windows?"x86_64-windows-gnu":mac?"x86_64-macos":"x86_64-linux-gnu.2.17");}
-        cmd.add(mac?"-dynamiclib":"-shared");cmd.add("-O1");cmd.add("-std=c11");cmd.add("-fvisibility=hidden");
+        cmd.add(mac?"-dynamiclib":"-shared");cmd.add("-O2");cmd.add("-std=c11");cmd.add("-fvisibility=hidden");
+        cmd.add(mac?"-Wl,-x":"-Wl,-s");
         if(!windows)cmd.add("-fPIC");
         cmd.add("-I.");cmd.add("-I"+Paths.get(System.getProperty("java.home"),"include"));
         cmd.add("jnic_data.c");cmd.add("jnic_interp.c");cmd.add("-o");cmd.add(output);

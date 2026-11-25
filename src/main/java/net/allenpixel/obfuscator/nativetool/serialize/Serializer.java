@@ -132,6 +132,7 @@ public final class Serializer {
     }
 
     private void scanClassRef(ClassFile cf, int cpIndex) {
+        if (remap.get(cpIndex) != -1) return;
         Cp e = cf.cp.get(cpIndex);
         int s = conv.classes.size();
         conv.classes.add(conv.str.add(cf.cp.get(e.i1).utf));
@@ -139,6 +140,7 @@ public final class Serializer {
     }
 
     private String scanLdc(ClassFile cf, int cpIndex) {
+        if (remap.get(cpIndex) != -1) return null;
         Cp e = cf.cp.get(cpIndex);
         switch (e.tag) {
             case Cp.INT: { int s = conv.ints.size(); conv.ints.add((int) e.bits); put(cpIndex, K_INT, s); break; }
@@ -151,6 +153,7 @@ public final class Serializer {
     }
 
     private String scanLdc2(ClassFile cf, int cpIndex) {
+        if (remap.get(cpIndex) != -1) return null;
         Cp e = cf.cp.get(cpIndex);
         switch (e.tag) {
             case Cp.LONG: { int s = conv.longs.size(); conv.longs.add(e.bits); put(cpIndex, K_LONG, s); break; }
@@ -161,6 +164,7 @@ public final class Serializer {
     }
 
     private String scanField(ClassFile cf, int cpIndex) {
+        if (remap.get(cpIndex) != -1) return null;
         Cp e = cf.cp.get(cpIndex);
         if (e.tag != Cp.FIELDREF) return "bad field ref";
         Cp nt = cf.cp.get(e.i2);
@@ -175,6 +179,7 @@ public final class Serializer {
     }
 
     private String scanMethod(ClassFile cf, int cpIndex, int itf) {
+        if (remap.get(cpIndex) != -1) return null;
         Cp e = cf.cp.get(cpIndex);
         if (e.tag != Cp.METHODREF && e.tag != Cp.IFACEMETHODREF) return "bad method ref";
         Cp nt = cf.cp.get(e.i2);
