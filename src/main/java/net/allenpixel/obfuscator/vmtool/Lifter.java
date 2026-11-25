@@ -605,9 +605,12 @@ public final class Lifter {
 
     private final Map<Integer, Integer> blockVpc = new HashMap<>();
     private final Map<Integer, String> uninitializedRegisters = new HashMap<>();
+    private int synthBlockSeq;
+    private boolean needSwitchScratch;
 
     private void processBlock(int idx) {
         uninitializedRegisters.clear();
+        foldWord = -1;
         if (DEBUG) System.err.println("BLOCK idx=" + idx + " pc=" + bc.insns.get(idx).pc
                 + " entryDepth=" + shapeDepth[idx] + " kinds=" + Arrays.toString(shapeKinds[idx]));
         // the block's entry word — first emitting insn may come later, but nothing is
@@ -669,12 +672,22 @@ public final class Lifter {
             }
             case 0x0B: case 0x0C: case 0x0D:
                 emit(Isa.FCONST, T(depth, 7), Float.floatToRawIntBits(in.op - 0x0B)); pushNew(7); return false;
-            case 0x0E: case 0x0F:
-                emit(Isa.DCONST, T(depth, 8), in.op == 0x0F ? 1 : 0, 0); pushNew(8); return false;
+            case 0x0E: case 0x0F: {
+                long bits = Double.doubleToRawLongBits(in.op == 0x0F ? 1.0d : 0.0d);
+                emit(Isa.DCONST, T(depth, 8), (int) bits, (int) (bits >>> 32));
+                pushNew(8);
+                return false;
+            }
             case 0x12: case 0x13: {
                 int kind = ldcKind(in.a);
-                if (kind == 5) { emit(Isa.ICONST, T(depth, 5), cpBits32(in.a)); markFold(sregs[depth], cpBits32(in.a), 0, 5); }
-                else if (kind == 7) emit(Isa.FCONST, T(depth, 7), cpBits32(in.a));
+                if (kind == 5) {
+                    int imm = cpBits32(in.a);
+                    emit(Isa.ICONST, T(depth, 5), imm);
+                    pushNew(5);
+                    markFold(sregs[depth - 1], imm, 0, 5);
+                    return false;
+                }
+                if (kind == 7) emit(Isa.FCONST, T(depth, 7), cpBits32(in.a));
                 else emit(Isa.ACONST, T(depth, K_A), ldcConst(in.a));
                 pushNew(kind);
                 return false;
@@ -714,8 +727,9 @@ public final class Lifter {
             case 0x54: astoreReg(Isa.APUT_B, 5); return false;
             case 0x55: astoreReg(Isa.APUT_C, 5); return false;
             case 0x56: astoreReg(Isa.APUT_S, 5); return false;
-            case 0x57: depth--; return false;
+            case 0x57: foldWord = -1; depth--; return false;
             case 0x58: {
+                foldWord = -1;
                 if (skinds[depth - 1] == 6 || skinds[depth - 1] == 8) depth--;
                 else depth -= 2;
                 return false;
@@ -730,6 +744,7 @@ public final class Lifter {
                 int tr = sregs[depth - 1], tk = skinds[depth - 1];
                 sregs[depth - 1] = sregs[depth - 2]; skinds[depth - 1] = skinds[depth - 2];
                 sregs[depth - 2] = tr; skinds[depth - 2] = tk;
+                ensureStackOrder();
                 return false;
             }
             case 0x60: case 0x64: case 0x68: case 0x6C: case 0x70:
@@ -1101,7 +1116,7 @@ public final class Lifter {
         int a = takeTop(kind);
         int dst = T(depth, kind);
         int immOp = FOLD_IMMEDIATES ? foldImmBinOp(jvmOp, kind) : -1;
-        if (immOp >= 0 && foldWord >= 0 && foldKind == kind) {
+        if (immOp >= 0 && foldWord >= 0 && foldKind == kind && !isOnStack(foldDst, kind)) {
             if (b == foldDst && a != foldDst) {
                 truncateFold();
                 if (kind == 6) emit(immOp, dst, a, foldLo, foldHi);
@@ -1236,9 +1251,19 @@ public final class Lifter {
     private boolean branch1(int vmOp, Bytecode.Insn in, int kind) {
         int a = takeTop(kind);
         int target = pcToIdx(in.pc + in.a);
-        emitJoinMoves(target);          // harmless on the fallthrough path
-        emit(vmOp, a, target);
-        branchFixups.add(new int[]{outWords.size() - 1, target});
+        checkUninitializedEdge();
+        if (!needsJoinMoves(target)) {
+            emit(vmOp, a, target);
+            branchFixups.add(new int[]{outWords.size() - 1, target});
+        } else {
+            int skipBlock = -(++synthBlockSeq);
+            emit(invertBranch(vmOp), a, skipBlock);
+            branchFixups.add(new int[]{outWords.size() - 1, skipBlock});
+            emitJoinMoves(target);
+            emit(Isa.GOTO, target);
+            branchFixups.add(new int[]{outWords.size() - 1, target});
+            blockVpc.put(skipBlock, outWords.size());
+        }
         schedule(target);
         return false;   // fallthrough continues
     }
@@ -1247,24 +1272,80 @@ public final class Lifter {
         int b = takeTop(kind);
         int a = takeTop(kind);
         int target = pcToIdx(in.pc + in.a);
-        if (kind == 5 && FOLD_IMMEDIATES && foldWord >= 0 && foldKind == 5) {
+        if (kind == 5 && FOLD_IMMEDIATES && foldWord >= 0 && foldKind == 5 && !isOnStack(foldDst, 5)) {
             int immOp = -1, areg = 0;
             if (b == foldDst && a != foldDst) { immOp = ifImm(vmOp, false); areg = a; }
             else if (a == foldDst && b != foldDst) { immOp = ifImm(vmOp, true); areg = b; }
             if (immOp >= 0) {
                 truncateFold();
-                emitJoinMoves(target);          // harmless on the fallthrough path
-                emit(immOp, areg, foldLo, target);
-                branchFixups.add(new int[]{outWords.size() - 1, target});
+                checkUninitializedEdge();
+                if (!needsJoinMoves(target)) {
+                    emit(immOp, areg, foldLo, target);
+                    branchFixups.add(new int[]{outWords.size() - 1, target});
+                } else {
+                    int skipBlock = -(++synthBlockSeq);
+                    emit(invertBranch(immOp), areg, foldLo, skipBlock);
+                    branchFixups.add(new int[]{outWords.size() - 1, skipBlock});
+                    emitJoinMoves(target);
+                    emit(Isa.GOTO, target);
+                    branchFixups.add(new int[]{outWords.size() - 1, target});
+                    blockVpc.put(skipBlock, outWords.size());
+                }
                 schedule(target);
                 return false;
             }
         }
-        emitJoinMoves(target);          // harmless on the fallthrough path
-        emit(vmOp, a, b, target);
-        branchFixups.add(new int[]{outWords.size() - 1, target});
+        checkUninitializedEdge();
+        if (!needsJoinMoves(target)) {
+            emit(vmOp, a, b, target);
+            branchFixups.add(new int[]{outWords.size() - 1, target});
+        } else {
+            int skipBlock = -(++synthBlockSeq);
+            emit(invertBranch(vmOp), a, b, skipBlock);
+            branchFixups.add(new int[]{outWords.size() - 1, skipBlock});
+            emitJoinMoves(target);
+            emit(Isa.GOTO, target);
+            branchFixups.add(new int[]{outWords.size() - 1, target});
+            blockVpc.put(skipBlock, outWords.size());
+        }
         schedule(target);
         return false;
+    }
+
+    private boolean isOnStack(int reg, int kind) {
+        boolean ref = kind == K_A;
+        for (int i = 0; i < depth; i++) {
+            if ((skinds[i] == K_A) == ref && sregs[i] == reg) return true;
+        }
+        return false;
+    }
+
+    private static int invertBranch(int vmOp) {
+        switch (vmOp) {
+            case Isa.IFZ_EQ: return Isa.IFZ_NE;
+            case Isa.IFZ_NE: return Isa.IFZ_EQ;
+            case Isa.IFZ_LT: return Isa.IFZ_GE;
+            case Isa.IFZ_GE: return Isa.IFZ_LT;
+            case Isa.IFZ_GT: return Isa.IFZ_LE;
+            case Isa.IFZ_LE: return Isa.IFZ_GT;
+            case Isa.IF_ICMP_EQ: return Isa.IF_ICMP_NE;
+            case Isa.IF_ICMP_NE: return Isa.IF_ICMP_EQ;
+            case Isa.IF_ICMP_LT: return Isa.IF_ICMP_GE;
+            case Isa.IF_ICMP_GE: return Isa.IF_ICMP_LT;
+            case Isa.IF_ICMP_GT: return Isa.IF_ICMP_LE;
+            case Isa.IF_ICMP_LE: return Isa.IF_ICMP_GT;
+            case Isa.IF_ACMP_EQ: return Isa.IF_ACMP_NE;
+            case Isa.IF_ACMP_NE: return Isa.IF_ACMP_EQ;
+            case Isa.IFNULL: return Isa.IFNONNULL;
+            case Isa.IFNONNULL: return Isa.IFNULL;
+            case Isa.IF_IMM_EQ: return Isa.IF_IMM_NE;
+            case Isa.IF_IMM_NE: return Isa.IF_IMM_EQ;
+            case Isa.IF_IMM_LT: return Isa.IF_IMM_GE;
+            case Isa.IF_IMM_GE: return Isa.IF_IMM_LT;
+            case Isa.IF_IMM_GT: return Isa.IF_IMM_LE;
+            case Isa.IF_IMM_LE: return Isa.IF_IMM_GT;
+            default: throw new LiftFail("cannot invert branch opcode " + vmOp);
+        }
     }
 
     private static int ifImm(int vmOp, boolean swapped) {
@@ -1295,6 +1376,7 @@ public final class Lifter {
     }
 
     private boolean dupReg(int copySlots, int anchorSlots) {
+        foldWord = -1;
         int e = entriesFor(skinds, depth, copySlots, 0);
         int[] cr = new int[e], ck = new int[e];
         for (int i = 0; i < e; i++) { cr[i] = sregs[depth - e + i]; ck[i] = skinds[depth - e + i]; }
@@ -1308,6 +1390,7 @@ public final class Lifter {
         for (int i = depth + e - 1; i >= at + e; i--) { sregs[i] = sregs[i - e]; skinds[i] = skinds[i - e]; }
         for (int i = 0; i < e; i++) { sregs[at + i] = cr[i]; skinds[at + i] = ck[i]; }
         depth += e;
+        ensureStackOrder();
         return false;
     }
 
@@ -1337,7 +1420,32 @@ public final class Lifter {
         }
         int cpIdx = out.addSwitch(spec);
         // all switch targets share the same post-pop entry depth
-        emitJoinMoves(pcToIdx(in.pc + in.targets[0]));
+        int defTarget = pcToIdx(in.pc + in.targets[0]);
+        if (needsJoinMoves(defTarget)) {
+            int targetDepth = shapeDepth[defTarget];
+            boolean overwritten = false;
+            int remapped = -1;
+            for (int dd = 0; dd < targetDepth; dd++) {
+                if (skinds[dd] != K_A && sregs[dd] != T(dd, skinds[dd]) && T(dd, skinds[dd]) == v) overwritten = true;
+                if (skinds[dd] != K_A && sregs[dd] == v) remapped = T(dd, skinds[dd]);
+            }
+            if (overwritten) {
+                if (remapped >= 0) {
+                    emitJoinMoves(defTarget);
+                    v = remapped;
+                } else {
+                    int swScratch = wTempBase + maxDepth + 1;
+                    needSwitchScratch = true;
+                    emitMove(5, swScratch, v);
+                    emitJoinMoves(defTarget);
+                    v = swScratch;
+                }
+            } else {
+                emitJoinMoves(defTarget);
+            }
+        } else {
+            checkUninitializedEdge();
+        }
         emit(in.op == 0xAA ? Isa.TSWITCH : Isa.LSWITCH, v, cpIdx);
         for (int k = 0; k < in.targets.length; k++) schedule(pcToIdx(in.pc + in.targets[k]));
         return true;
@@ -1603,14 +1711,47 @@ public final class Lifter {
 
     // ---------------------------------------------------------------- edges & patches
 
-    /** Materializes the current stack values into the target block's canonical entry temps.
-     *  Safe to run on both paths of a branch: the fallthrough keeps using its own regs.
-     *  Parallel-move cycles (swap-shaped edges) are broken with one scratch slot. */
-    private void emitJoinMoves(int target) {
+    private void checkUninitializedEdge() {
         for (int i = 0; i < depth; i++) {
             if (skinds[i] == K_A && uninitializedRegisters.containsKey(sregs[i]))
                 throw unsupportedConstructorAlias("uninitialized reference crosses a basic block boundary");
         }
+    }
+
+    private boolean needsJoinMoves(int target) {
+        int targetDepth = shapeDepth[target];
+        if (targetDepth > depth) throw new LiftFail("edge depth underflow at pc " + curPc);
+        for (int dd = 0; dd < targetDepth; dd++) {
+            if (sregs[dd] != T(dd, skinds[dd])) return true;
+        }
+        return false;
+    }
+
+    /** Preserves the invariant that no temp register above depth is live in sregs[0..depth-1].
+     *  swap / dup_x* can move a higher temp T(j) below slot j; materializing the stack into
+     *  canonical T(0..depth-1) prevents subsequent pushes from clobbering live stack values. */
+    private void ensureStackOrder() {
+        boolean violated = false;
+        for (int dd = 0; dd < depth; dd++) {
+            int k = skinds[dd];
+            int base = k == K_A ? rTempBase : wTempBase;
+            if (sregs[dd] >= base && sregs[dd] > T(dd, k)) { violated = true; break; }
+        }
+        if (!violated) return;
+        int[] mdst = new int[depth], msrc = new int[depth], mk = new int[depth];
+        int n = 0;
+        for (int dd = 0; dd < depth; dd++) {
+            int k = skinds[dd];
+            if (sregs[dd] != T(dd, k)) { mdst[n] = T(dd, k); msrc[n] = sregs[dd]; mk[n] = k; n++; }
+        }
+        emitParallelMoves(mdst, msrc, mk, n);
+        for (int dd = 0; dd < depth; dd++) sregs[dd] = T(dd, skinds[dd]);
+    }
+
+    /** Materializes the current stack values into the target block's canonical entry temps.
+     *  Parallel-move cycles (swap-shaped edges) are broken one cycle at a time with one scratch slot. */
+    private void emitJoinMoves(int target) {
+        checkUninitializedEdge();
         int targetDepth = shapeDepth[target];
         if (targetDepth > depth) throw new LiftFail("edge depth underflow at pc " + curPc);
         int[] mdst = new int[targetDepth], msrc = new int[targetDepth], mk = new int[targetDepth];
@@ -1619,17 +1760,46 @@ public final class Lifter {
             int k = skinds[dd];
             if (sregs[dd] != T(dd, k)) { mdst[n] = T(dd, k); msrc[n] = sregs[dd]; mk[n] = k; n++; }
         }
-        for (int i = 0; i < n; i++) {
-            for (int j = 0; j < n; j++) {
-                if (i != j && msrc[i] == mdst[j]) {
-                    int scratch = mk[i] == K_A ? rTempBase + maxDepth + 1 : wTempBase + maxDepth;
-                    emitMove(mk[i], scratch, msrc[i]);
-                    msrc[i] = scratch;
-                    break;
+        emitParallelMoves(mdst, msrc, mk, n);
+    }
+
+    private void emitParallelMoves(int[] mdst, int[] msrc, int[] mk, int n) {
+        boolean[] done = new boolean[n];
+        int remaining = n;
+        while (remaining > 0) {
+            boolean progressed = false;
+            for (int i = 0; i < n; i++) {
+                if (done[i]) continue;
+                boolean dstIsSrc = false;
+                boolean refBank = mk[i] == K_A;
+                for (int j = 0; j < n; j++) {
+                    if (!done[j] && i != j && msrc[j] == mdst[i] && (mk[j] == K_A) == refBank) {
+                        dstIsSrc = true;
+                        break;
+                    }
+                }
+                if (!dstIsSrc) {
+                    emitMove(mk[i], mdst[i], msrc[i]);
+                    done[i] = true;
+                    remaining--;
+                    progressed = true;
+                }
+            }
+            if (!progressed) {
+                for (int i = 0; i < n; i++) {
+                    if (!done[i]) {
+                        boolean refBank = mk[i] == K_A;
+                        int scratch = refBank ? rTempBase + maxDepth + 1 : wTempBase + maxDepth;
+                        int saved = msrc[i];
+                        emitMove(mk[i], scratch, saved);
+                        for (int j = 0; j < n; j++) {
+                            if (!done[j] && msrc[j] == saved && (mk[j] == K_A) == refBank) msrc[j] = scratch;
+                        }
+                        break;
+                    }
                 }
             }
         }
-        for (int i = 0; i < n; i++) emitMove(mk[i], mdst[i], msrc[i]);
     }
 
     private void emitGotoWithMoves(int target) {
@@ -1703,8 +1873,8 @@ public final class Lifter {
         for (int[] f : branchFixups) {
             Integer t = blockVpc.get(f[1]);
             if (t == null) throw new LiftFail("branch target is not a block start (insn " + f[1] + ")");
-            if (DEBUG) System.err.println("  fixup word=" + f[0] + " -> insn " + f[1] + " (pc "
-                    + bc.insns.get(f[1]).pc + ") vpc=" + t);
+            if (DEBUG) System.err.println("  fixup word=" + f[0] + " -> insn " + f[1]
+                    + (f[1] >= 0 ? " (pc " + bc.insns.get(f[1]).pc + ")" : " (synth)") + " vpc=" + t);
             outWords.set(f[0], t);
         }
         for (Object[] p : switchPatches) {
@@ -1742,7 +1912,7 @@ public final class Lifter {
                     || out.pcMap[p.opVpc] != p.siteId || out.pcMap[p.opVpc + 1] != p.siteId))
                 throw new LiftFail("typed site identity mismatch at pc " + p.siteId);
         }
-        out.wCount = wTempBase + maxDepth + 1;   // +1: join-move scratch
+        out.wCount = wTempBase + maxDepth + (needSwitchScratch ? 2 : 1);   // +1 join-move scratch (+1 switch scratch if needed)
         out.rCount = rTempBase + maxDepth + 2;   // excReg + join-move scratch
         out.excReg = excReg;
         if (DEBUG) {
