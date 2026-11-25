@@ -81,6 +81,20 @@ public final class FrameArenaCheck {
 
         same(arena.acquire(32, 16, POLICY), wide, "the replacement is now the reused frame");
         arena.release(wide);
+
+        // Alternating incomparable shapes at the same depth converge in one merged allocation.
+        FrameArena alt = new FrameArena();
+        Frame a = alt.acquire(12, 1, POLICY);
+        alt.release(a);
+        Frame b = alt.acquire(2, 8, POLICY);
+        isTrue(b != a, "a taller reference shape replaces the cached frame");
+        is(b.w.length, 12, "replacement preserves previous word capacity");
+        is(b.r.length, 8, "replacement grows reference capacity");
+        alt.release(b);
+        same(alt.acquire(12, 1, POLICY), b, "alternating back reuses the merged frame");
+        alt.release(b);
+        same(alt.acquire(2, 8, POLICY), b, "alternating forward reuses the merged frame");
+        alt.release(b);
     }
 
     private static void spillDepth() {

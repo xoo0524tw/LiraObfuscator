@@ -1510,6 +1510,41 @@
       "completion": {"expectedExitCode": 0, "requiredLines": [
         "literal=true", "divide=-9223372036854775808,-3", "divide-zero", "marker=42"
       ]}
+    },
+    {
+      "id": "lifter-edge-semantics",
+      "main": "diff.LifterEdgeSemantics",
+      "generatorMain": "Generate",
+      "title": "Lifter dconst_1, ldc fold, dup fold, swap parallel join cycles, branch/switch joins, boolean masking and C11 min literals",
+      "vmSelect": [
+        "diff/LifterEdgeSemantics#doubleOne#(D)D",
+        "diff/LifterEdgeSemantics#ldcFoldLocal0#(I)I",
+        "diff/LifterEdgeSemantics#dupFold#(I)I",
+        "diff/LifterEdgeSemantics#swapBranch#(III)I",
+        "diff/LifterEdgeSemantics#swapSwitch#(III)I",
+        "diff/LifterEdgeSemantics#boolMask#(Ldiff/LifterEdgeSemantics;I)Z",
+        "diff/LifterEdgeSemantics#minLiterals#()J"
+      ],
+      "nativeSelect": [
+        "diff/LifterEdgeSemantics#doubleOne#(D)D",
+        "diff/LifterEdgeSemantics#ldcFoldLocal0#(I)I",
+        "diff/LifterEdgeSemantics#dupFold#(I)I",
+        "diff/LifterEdgeSemantics#swapBranch#(III)I",
+        "diff/LifterEdgeSemantics#swapSwitch#(III)I",
+        "diff/LifterEdgeSemantics#boolMask#(Ldiff/LifterEdgeSemantics;I)Z",
+        "diff/LifterEdgeSemantics#minLiterals#()J"
+      ],
+      "jvmArgs": ["-Xverify:all"],
+      "timeoutSeconds": 120,
+      "completion": {"expectedExitCode": 0, "requiredLines": [
+        "doubleOne=3.5,0.0",
+        "ldcFold=100007,0",
+        "dupFold=40,0",
+        "swapBranch=409,49",
+        "swapSwitch=14,110",
+        "boolMask=false:false:false;true:true:true;false:false:false;true:true:true;",
+        "minLiterals=9223372034707292160"
+      ]}
     }
   ]
 }
