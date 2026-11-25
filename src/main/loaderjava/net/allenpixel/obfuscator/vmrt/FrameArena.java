@@ -45,13 +45,24 @@ class FrameArena {
 
         int d = depth;
         boolean cacheable = d < CACHED_DEPTH && payload <= MAX_SLOT_PAYLOAD;
-        Frame frame = cacheable ? cached[d] : null;
+        Frame cachedFrame = cacheable ? cached[d] : null;
+        Frame frame = cachedFrame;
         if (frame != null && (frame.w.length < wordCount || frame.r.length < referenceCount))
             frame = null;
 
         Frame fresh = null;
         if (frame == null) {
-            fresh = allocate(wordCount, referenceCount);
+            int allocW = wordCount;
+            int allocR = referenceCount;
+            if (cachedFrame != null) {
+                int mergedW = Math.max(cachedFrame.w.length, wordCount);
+                int mergedR = Math.max(cachedFrame.r.length, referenceCount);
+                if (8L * mergedW + 8L * mergedR <= MAX_SLOT_PAYLOAD) {
+                    allocW = mergedW;
+                    allocR = mergedR;
+                }
+            }
+            fresh = allocate(allocW, allocR);
             frame = fresh;
         }
         Frame[] stack = active;

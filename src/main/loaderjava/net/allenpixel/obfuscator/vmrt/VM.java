@@ -74,7 +74,6 @@ public final class VM {
         int[] code = program.enter();
         Object[] cp = program.constants();
         int[] pcs = p.pcMap(codeId);
-        boolean debug = Boolean.getBoolean("fvm.debug");
         long[] w = f.w;
         Object[] r = f.r;
         int xk = program.opcodeKey;
@@ -93,7 +92,6 @@ public final class VM {
                     throw new IllegalStateException("lira-vm: truncated typed instruction");
                 typedIndex = program.dispatchIndex(vpc, op, code[vpc + 1]);
             }
-            if (debug) System.err.println("  exec codeId=" + codeId + " vpc=" + vpc + " canon=" + op);
             try {
                 switch (op) {
                     case Isa.TRAP: throw new IllegalStateException("corrupt vm program");
@@ -291,8 +289,6 @@ public final class VM {
                             int rg = code[base + k];
                             args[k] = (rg & 1) != 0 ? boxPrim(w[rg >>> 1], pks[k]) : r[rg >>> 1];
                         }
-                        if (debug) System.err.println("    invoke cp=" + i + " n=" + n + " args=" + java.util.Arrays.toString(args)
-                                + " spec=" + s[1] + "." + s[2] + s[3]);
                         Object res = mh.invoke(args);
                         if (op == Isa.INVOKE_A) r[dst] = res;
                         else if (op == Isa.INVOKE_W) w[dst] = unboxKind(res, ukind);
@@ -666,7 +662,7 @@ public final class VM {
 
     private static Object boxPrim(long raw, int kind) {
         switch (kind) {
-            case 1: return Boolean.valueOf(raw != 0);
+            case 1: return Boolean.valueOf((raw & 1L) != 0L);
             case 2: return Byte.valueOf((byte) raw);
             case 3: return Character.valueOf((char) raw);
             case 4: return Short.valueOf((short) raw);
