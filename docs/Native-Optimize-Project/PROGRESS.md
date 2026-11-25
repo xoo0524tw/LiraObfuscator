@@ -418,3 +418,25 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
   - 聚焦六案例（`lifter-edge-semantics`、`vm-value-semantics`、`native-value-semantics`、`typed-fields`、`typed-protected-receiver`、`arena-recursion-depth`）× 三模式於 `fresh/legacy` 與 `arena/typed-auto` 兩組皆 **6/6 match**，雙組 Java 8 重播皆 match（證據位於 `.evidence/native-optimize/urgent-fixes-20261125/`）。
 - **長期架構與路線文件**：新增 [10-Security-Performance-Architecture-and-Roadmap.md](10-Security-Performance-Architecture-and-Roadmap.md) 並於 [README.md](README.md) 建立索引，整理三層分級保護、跨層能力信封與靜默金鑰毒化、`OpenArchive/Obfuscator` 反混淆事後解剖及 S1～S5 落地順序。
 - **限制**：本次僅為聚焦單元／合約／六案例雙 JDK 驗證，尚未執行乾淨來源重建凍結工具、完整 53-fixture 三模式矩陣、Tenacity 整包場景、正式 JMH 效能或 P7 防護實測；不授予全域 promotion 資格。
+
+### 2026-11-25 S2 階段：Java VM 零分配優化與 Native 真 AEAD／加密字串表／-O2 Strip
+
+- 獨立分支 `codex/s2-vm-perf-and-aead-20261125` 由 `f4f09a6` 建立（既有未提交之 `.gitignore` 與三份 `P3-*.md` 維持不動）。
+- **S2-1（Java VM 零分配與分派效能）**：
+  - `VmRewriter.java`：`addLookupBridge()` 新增 `private static volatile synthetic Lookup v$lkp` 快取欄位與延遲快取 `v$lookup()`（含 `cf.major >= 50` 精確 6 位元組 `StackMapTable`），消除每次 VM 呼叫的 `MethodHandles.lookup()` 分配。
+  - `VM.java`：`LSWITCH` 改為 `O(log N)` 二分搜尋；`Unsafe.allocateInstance` 改以快取 `MethodHandle.invokeExact` 消除反射 varargs `Object[]` 分配。
+- **S2-2（Native 升級 RFC 8439 ChaCha20-Poly1305 AEAD 與抗指紋）**：
+  - `ChaCha20.java`、`BlobPacker.java`、`NativeLoader.java`、`jnic_interp.h`、`jnic_interp.c`：外層 `.bin` 升級為 `FNJ2`（56 位元組標頭作 AAD ＋ 密文 ＋ 16 位元組 Poly1305 tag，常數時間驗 tag 後始解密／解壓），並將 `unpack` 置於既有 `NativeLoader$ChaCha20` 內方便隔離驗證；DLL 內部 bytecode（`FNJC`）與整張字串表（`FNJS`）皆採獨立衍生金鑰＋遮罩＋AEAD 認證加密，於 `fnj_init` 驗簽解密並在解密後清零堆疊金鑰，於 `fnj_dispose` 釋放。
+  - `ProtectionProcessor.java`、`CEmitter.java`：移除未使用的明文 `META-INF/lira/seed.bin` 寫出；移除 `.rdata` 明文 `fnj_strs[]` 與 `fnj_reg_names[]`，改為經 `fnj_str_at()` 讀取解密後字串表；刪除無引用的死碼 `Keystream.java`。
+  - 驗證過程中，新增的 `:verifyAeadPacker` 零位元組 roundtrip 測試抓出 `Inflater(true)`（raw DEFLATE `nowrap=true`）缺少尾端 dummy byte 導致空串流報 `truncated blob`；已於 `NativeLoader.java` 與 `BlobPacker.java` 一併補齊並保留原失敗紀錄。
+- **S2-3（Native 建置與解譯器效能）**：
+  - `Serializer.java`：`scanClassRef`／`scanLdc`／`scanLdc2`／`scanField`／`scanMethod` 依 `remap.get(cpIndex) != -1` 去重，減少常數池與 `g_mids`/`g_fids` 冗餘槽位。
+  - `jnic_interp.c`：`0xAB lookupswitch` 改為 `O(log N)` 二分搜尋。
+  - `Toolchain.java`：修復 `findZigInHome` 第二段 `Files.list` 串流未關閉洩漏；編譯參數由 `-O1` 升級為 `-O2` 並加入符號剝離（Windows／Linux `-Wl,-s`、macOS `-Wl,-x`）。
+- **聚焦驗證與二進位安全檢核**：
+  - 探索凍結工具 `.evidence/native-optimize/s2-20261125/lira.jar`（SHA-256 `229f7445d3ce4c8b19899fe0fbcf1f1029a8eaa20f8513b94ff8a40c9b9e6a78`，建於未提交工作樹）。
+  - Java 單元／合約／雙 JDK：`verifyContracts` 75、`verifyAeadPacker` 30（含 RFC 8439 §2.8.2 KAT、9 種竄改／畸形拒載、AAD 綁定、`CEmitter` 零明文檢核）、`verifyFrameArena` 雙 JDK 各 598、`verifyProgramState` 雙 JDK 各 290、`verifyRuntimeLifecycle` 雙 JDK 各 12/12、`verifyRuntimeInjection` 192、`verifyCodeRemapper` 700、`verifyStubEmitter` 1,361、`verifyBridgePlan` 7、`verifyVmBytecode` 131,329、`verifyTypedAdapter` 7、`verifyModeOptions` 全過；`check-correctness-guards.py` 於 Java 8 與 17 全過。
+  - C／Zig 驗證（`check-native-reference-table.py`）：66,602 項全過（含 C11 RFC 8439 §2.8.2 KAT、密文／AAD／tag 竄改不解密拒載與 key unmask 核對）。
+  - 聚焦 8 案例（`loader-lifecycle`、`constructor-access`、`arena-recursion-depth`、`typed-protected-receiver`、`typed-fields`、`vm-value-semantics`、`native-value-semantics`、`lifter-edge-semantics`）× 3 模式於 `fresh/legacy` 與 `arena/typed-auto` 加 `-Xverify:all` 皆 **8/8 match**，兩組 Java 8 replay 全數 match（`vm-value-semantics` 的 `native`/`vm-native` 為預期 skip）。
+  - 實機二進位檢核（`diff-fresh/lifter-edge-semantics/native.jar` 與其 `-O2 -Wl,-s` `native.dll`，55,808 bytes）：確認無 `META-INF/lira/seed.bin`、外層標頭為 `FNJ2`、`native.dll` 內含 0 筆 `LifterEdge`/`fnj_strs`/`fnj_reg_names`/`fnj_exec`/`fnj_chacha20` 明文洩漏，且翻轉 1 bit 密文於 Java 8 實機立即以 `blob authentication failed` 拒載。
+- **限制**：本次為 S2 聚焦功能與安全驗證，尚未執行乾淨 commit 重建凍結工具、完整 53-fixture 三模式矩陣、Tenacity 整包驗證、正式 JMH／JFR 效能對照或 P7 防護實測；不授予全域 promotion 資格。
