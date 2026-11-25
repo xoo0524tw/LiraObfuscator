@@ -400,3 +400,21 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
 - Gradle 8.14.6 根 `check` exit 0，31 個必要 verify task 全部執行。Windows x64 的 Temurin 8u504 與 17.0.20.1，分別以各自執行的明包為 oracle，採 `-Xverify:all` 跑 `fresh/legacy/legacy` 及 `arena/typed-auto/typed-auto` 的三後端矩陣。每套 52 fixture × 三模式為 156 格，其中 **124 執行相符、14 預期拒絕、18 未選取、0 失敗**，四套皆 exit 0。與 11 月 2 日對應矩陣的原 50 fixture 逐格比較，共 600 格的狀態與已執行格的選取數相同。新增兩個 fixture 用舊凍結工具重跑，保留浮點陣列拒絕與三種模式的字串比對差異。
 - 首輪 C 參照表因 sandbox 內 Zig cache 寫入 `Unexpected` 失敗，另次共用快取驗證停止於 Zig 程序等待。原日誌保留。正式重跑使用同一 Zig 0.15.2，各驗證組有獨立的本機及全域快取，驗證用編譯器轉接程式原樣傳遞編譯參數，兩個執行檔與轉接程式來源的 hash 均在收據。
 - 此批為限定 Windows x64 功能驗收。完整建構子別名及逐版本轉換仍未實作。產品、效能、防護強度、其他平台 runtime 及發佈資格未評估。需撤回此批時，依序回滾交付紀錄、`1100ff8` 測試、`8681142` provenance、`48c0c92` Native 語意、`9d746ef` 多版本拒絕、`303fd56` VM 語意。最後撤回 `c181f5f` 會恢復 `ba29739` 的 Native 建置阻斷。需要回退既有產品時，使用該產品先前驗收過的凍結產物。
+
+### 2026-11-25 遠端同步、緊急 VM／Native 語意與安全修復、以及長期架構路線文件
+
+- `git fetch --all --prune` 確認 `origin/main` 維持 `ba29739`，無新增遠端提交。依使用者指示將本機 `main` 以 `--ff-only` 快轉併入已完成限定驗證的 `codex/vm-native-correctness-fixes`（`c13f42d`），恢復 `main` 的 Native 建置能力，再另開獨立實作分支 `codex/urgent-vm-native-fixes-20261125`。既有工作樹未提交之 `.gitignore` 與三份 `P3-*.md` 草案保持原樣、不混入提交。
+- **VM 編譯器與執行期緊急修復**：
+  - `Lifter.java`：修復 `dconst_1`（`0x0F`）誤寫原始位元 `1L`（`Double.MIN_VALUE`）而非 `Double.doubleToRawLongBits(1.0d)`；修復 `ldc` int 常數在 `pushNew` 前呼叫 `markFold` 導致讀錯暫存器；修復立即值折疊在 `dup`/`pop` 或跨基本塊時刪除活常數指令；重寫 `emitJoinMoves` 平行搬移演算法以單一 scratch 逐環解開 cycle（並分 `w`/`r` 銀行）；修復 `branch1`/`branch2` 在條件跳躍前先發射 join moves 破壞操作數與 fallthrough 的問題（改以反轉條件跳過 trampoline 並註冊合成 block 以相容 `shuffleRanges`）；修復 `switchOp` 遭 join moves 覆寫判別值；修復 `swap`/`dup_x*` 後 temp register 順序不變量遭破壞。
+  - `VM.java`：移除生產執行期每次呼叫的 `Boolean.getBoolean("fvm.debug")`（消除 `-Dfvm.debug=true` 追蹤後門與 Java 8 全域 `Properties` 鎖爭用）；修正 `boxPrim` 布林遮罩為 `(raw & 1L) != 0L`。
+  - `FrameArena.java`：同深度交替不相容形狀改以 `max(w)` × `max(r)`（不超過 `MAX_SLOT_PAYLOAD`）收斂，避免反覆淘汰重配。
+- **Native 執行期、C 產生器與載入器緊急修復**：
+  - `jnic_interp.c`：`g_inited` 改為 `_Atomic(jint)` 搭配 spinlock 與 partial OOM 清理；未初始化時先拋 `InternalError` 再回傳 `res.threw=1`；修復 `fnj_class` 過期 `WeakGlobalRef` 無法替換與洩漏問題（CAS + 退役鏈表於 `fnj_dispose` 回收）；修正 `fnj_put_field` 與 `fnj_pop_args` 對 `boolean` 欄位／參數之 `& 1` 遮罩。
+  - `CEmitter.java`：修正 `Integer.MIN_VALUE`／`Long.MIN_VALUE` C11 字面值、空陣列 `{0}` 標準相容、`registerNatives1` 空指標檢查與回傳值錯誤拋出，以及 `jboolean` 回傳 `& 1` 遮罩。
+  - `NativeLoader.java`：改用 `try-with-resources`、`unpack` 緩衝區容量溢位防護與 128 MiB 解壓縮上限。
+- **聚焦驗證與原始失敗保留**：
+  - 首輪探索凍結工具 `18b7b000…`（`.evidence/native-optimize/urgent-fixes-20261125/diff-fresh/`）於新增 `lifter-edge-semantics` 抓出 `swapBranch` fallthrough 覆寫與 Native `fnj_pop_args` 布林未遮罩兩處 mismatch，原始目錄保留不刪。
+  - 補齊修復後重建探索工具 `lira-v2.jar`（SHA-256 `498b75638e35945ca1f89cede7b8fb60146c3420cf36fa8a801a481d1cb1c229`，建於未提交工作樹）：合約 75、FrameArena 雙 JDK 各 598、ProgramState 雙 JDK 各 290、RuntimeLifecycle 雙 JDK 各 12/12、RuntimeInjection 192、CodeRemapper 700、StubEmitter 1,361、BridgePlan 7、Bytecode 131,329、TypedAdapter 7、ModeOptions 與 Native C 參照表 66,594 全過。
+  - 聚焦六案例（`lifter-edge-semantics`、`vm-value-semantics`、`native-value-semantics`、`typed-fields`、`typed-protected-receiver`、`arena-recursion-depth`）× 三模式於 `fresh/legacy` 與 `arena/typed-auto` 兩組皆 **6/6 match**，雙組 Java 8 重播皆 match（證據位於 `.evidence/native-optimize/urgent-fixes-20261125/`）。
+- **長期架構與路線文件**：新增 [10-Security-Performance-Architecture-and-Roadmap.md](10-Security-Performance-Architecture-and-Roadmap.md) 並於 [README.md](README.md) 建立索引，整理三層分級保護、跨層能力信封與靜默金鑰毒化、`OpenArchive/Obfuscator` 反混淆事後解剖及 S1～S5 落地順序。
+- **限制**：本次僅為聚焦單元／合約／六案例雙 JDK 驗證，尚未執行乾淨來源重建凍結工具、完整 53-fixture 三模式矩陣、Tenacity 整包場景、正式 JMH 效能或 P7 防護實測；不授予全域 promotion 資格。

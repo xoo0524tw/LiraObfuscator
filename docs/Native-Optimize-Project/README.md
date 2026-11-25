@@ -46,6 +46,7 @@ Tenacity／ProtectedLaunch 的產品與基線決策見 ADR-012；[日期化 inve
 | [07-Verification-and-Benchmarks.md](07-Verification-and-Benchmarks.md) | 語意、效能、防護、平台驗收及證據格式 |
 | [08-Roadmap-and-Tasks.md](08-Roadmap-and-Tasks.md) | P0～P10 任務、依賴、完成條件、回滾單位 |
 | [09-Handoff.md](09-Handoff.md) | 接手步驟、決策紀錄、交接與報告範本 |
+| [10-Security-Performance-Architecture-and-Roadmap.md](10-Security-Performance-Architecture-and-Roadmap.md) | 安全與效能並重之三層架構建議、OpenArchive 反混淆對照與分階段落地路線 |
 | [adr/ADR-001-baseline-and-budgets.md](adr/ADR-001-baseline-and-budgets.md) | 已固定的基線 SHA、代理產品清單、ns 與配置預算、防護測試預算與 blocked 缺口 |
 | [PROGRESS.md](PROGRESS.md) | 本計劃當前進度，持續更新的交接入口 |
 
