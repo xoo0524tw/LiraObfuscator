@@ -199,6 +199,12 @@ tasks.register('verifyContracts', JavaExec) {
     mainClass = 'net.allenpixel.obfuscator.nativetool.ContractCheck'
 }
 tasks.named('check') { dependsOn 'verifyContracts' }
+tasks.register('verifyAeadPacker', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.nativetool.pack.AeadPackerCheck'
+}
+tasks.named('check') { dependsOn 'verifyAeadPacker' }
 tasks.register('verifyFrameArena', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
