@@ -495,3 +495,22 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
     - 16 個核心語意 fixtures × `--native-mode native-vm-required`（`super-call`, `super-bridge-collision`, `super-retarget`, `pop-reference`, `new-object-args`, `overflow-wrap`, `wide-params`, `deep-array`, `local-refs`, `reference-roots`, `exception-fields`, `class-initialization`, `resolution-order`, `loader-lifecycle`, `native-value-semantics`, `lifter-edge-semantics`）：**JDK 17 16/16 match + Java 8 replay 16/16 match**（`.evidence/native-optimize/s4-20261127-v4/diff-nvm16` 及 `diff-nvm16-java8`）。
     - 4 個核心語意 fixtures × `vm,vm-native`（驗證跨層耦合與 `CodePool` 隨機指紋無回歸）：**JDK 17 4/4 match + Java 8 replay 4/4 match**（`.evidence/native-optimize/s4-20261127-v4/diff-coupled4` 及 `diff-coupled4-java8`）。
 - **限制**：本次為 S4 開發分支驗證，尚未於乾淨提交後重跑完整 53-fixture × 3-mode 矩陣、Linux／macOS 實機執行、Tenacity 整包與正式 JMH／JFR 效能評測；前端 `core/` 的控制流視窗化／`invokedynamic` 耦合與預設模式切換留待後續階段；`--native-mode` 預設仍維持 `legacy`，不授予全域 promotion 資格。
+
+### 2026-11-27 S5 階段：混合 Tier 1+2 單 DLL、編譯器 Profile、安全快取與三維驗收評估
+
+- 獨立分支 `codex/s5-tiered-mix-opt-and-qual-20261127` 由 S4 `e1ac9c3` 建立（既有未提交之 `.gitignore` 與三份 `P3-*.md` 維持不動）。詳盡數據與回滾步驟見 [11-S5-Qualification-and-Promotion-Report.md](11-S5-Qualification-and-Promotion-Report.md)。
+- **S5-1（混合分流、編譯器 Profile 與安全 Zig 快取）**：
+  - `ProtectionRequest`、`Main`、`ProtectionProcessor`、`JarRewriter` 新增 `--native-vm-select`（與 `--select` 共存於單一原生庫，重疊即 fail-closed 拒絕）、`--native-opt-profile balanced|speed|size`（`NativeOptProfile`）與 `--native-cache-dir`／`LIRA_ZIG_CACHE_DIR`（`Toolchain.resolveZigCacheDir` 依 compiler 身分雜湊隔離 Zig 基礎庫快取，輸出原生庫永不快取）；新增 `:verifyCompilerProfile`（18 項檢查）納入 `build.gradle` `check`。
+- **S5-2（三平台交叉編譯、編譯器 Profile 與快取失效實測）**：
+  - 凍結工具 `.evidence/native-optimize/s5-20261127-v1/lira.jar`（SHA-256 `8d1afe7e2b8b4c2da2936cd6624f95315883d1ee1cf10edc8e5f72cc3c85672f`）。
+  - `scripts/check-s5-profiles-and-crossplatform.py` 全過：`windows-x64`（91,648 B PE32+）、`linux-x64`（79,600 B ELF64）、`macos-x64`（68,022 B Mach-O 64）三平台一次交叉編譯均 0 明文業務／`FNJ*` 殘留；單 DLL 混合 Tier 1 + Tier 2 於雙 JDK 皆 `reflective=true` 且 `-javaagent` 成功靜默毒化。
+  - 三組 Profile 實測：安全暖快取將單次 `balanced` 建置壓至 **`1.02 s`**（提速 ~35×）；`size`（`-Os --gc-sections`）將 DLL 縮減 31.3% 至 **`62,976 B`** 且在 Tier 2 Native VM 跑出全場最快 `2.260 ms`（優於 `speed` `-O3` 的 `2.655 ms`）；快取失效負例確認換 seed／換 profile 均產出不同 DLL 雜湊。
+- **S5-3（全 53-Fixture 雙 JDK 矩陣與上下文隔離）**：
+  - 全 53 fixtures × `--native-mode direct-auto`：JDK 17 **53/53 match**、Java 8 replay **52/52 match**（1 項 `error-observation` 為 Java 8 vs JDK 17 `plain` 訊息差異之 `plain oracle-mismatch`）、`check-native-loader-context.py` 雙 JDK **6/6 passed**。
+  - 全 53 fixtures × `--native-mode native-vm-auto`：JDK 17 **53/53 match**、Java 8 replay **52/52 match**（同上）、`check-native-loader-context.py` 雙 JDK **6/6 passed**。
+- **S5-4（正式 JMH 1.37 雙 JDK 7-Workload 5-Backend 基準與 Tenacity 158 MB 整包只讀驗證）**：
+  - `scripts/run-s5-jmh-and-tenacity.py`（7,168 案例 SHA-256 `110f6ee2...` 全部 10/10 一致，`-prof gc`）：
+    - JDK 17 `loop`：Plain `121.69 ns` | **Tier 1 Direct Native `139.12 ns`（`1.14×` Plain，0 B/op，比 Legacy 快 36.8×、比 Java VM 快 57.7×）** | **Tier 2 Native VM `2,069.15 ns`（`17.0×` Plain，比 Java VM 快 3.88×）** | Legacy Native `5,125.65 ns` | Java VM `8,023.78 ns`。`tiny` Direct Native `7.42 ns`（0 B/op）；`authorization` Native VM `9.44 μs`。
+    - Java 8 `loop`：Plain `120.51 ns` | **Tier 1 Direct Native `139.83 ns`（`1.16×`）** | **Tier 2 Native VM `1,985.54 ns`（`16.5×`）** | Legacy Native `5,003.89 ns` | Java VM `8,006.73 ns`。`tiny` Direct Native `8.50 ns`。
+  - Tenacity 158 MB（23k+ classes）只讀整包驗證（現存 11 方法，不含已移除之 `downloadDiscordImages`）：① 單 DLL 混合 Tier 1（5 戰鬥方法）＋ Tier 2（6 安全／金鑰方法）`11/11` `validated-candidate`（`170 KB` DLL、`40.04 s`）；② 跨層耦合 9 Java VM + 2 Tier 2 Native VM `11/11` `validated-candidate`（`53.14 s`）。
+- **Promotion 決策與限制**：維持 `--native-mode legacy` 為預設值（opt-in 啟用新後端）；Linux／macOS 實體機執行、第二台機器／第二 session JMH 重現、Tenacity 實機遊戲幀時間／長時 GC 與乾淨無 dirty 工作樹建置完成前，不授予全域 promotion 資格。
