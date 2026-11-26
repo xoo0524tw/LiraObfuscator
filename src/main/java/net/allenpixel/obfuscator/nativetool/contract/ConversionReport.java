@@ -51,8 +51,10 @@ public final class ConversionReport {
         root.put("protectionProfileSha256", hash(Files.readAllBytes(path))); root.put("profileContractStatus", "passed");
     }
     public void rejection(CapabilityRejected error) {
+        String reqMode = (String) root.get("nativeModeRequested");
         String backend = error.backend.equals("vm") ? "java-vm"
-                : ("direct-required".equals(root.get("nativeModeRequested")) ? "direct-native" : "legacy-native");
+                : ("direct-required".equals(reqMode) ? "direct-native"
+                : ("native-vm-required".equals(reqMode) ? "native-vm" : "legacy-native"));
         Map<String,Object> target = methods.stream().filter(row -> error.identity.equals(row.get("resolved"))
                 && backend.equals(row.get("requestedBackend"))).findFirst().orElse(null);
         if (target == null) { target = row(error.identity,error.identity,backend,false); methods.add(target); }
@@ -111,10 +113,13 @@ public final class ConversionReport {
         }
         Set<String> auto = new HashSet<>();
         if (nativePass != null) for (Map<String,Object> row : nativePass.autoMethods()) auto.add((String)row.get("resolved"));
-        String nativeBackendLabel = (nativePass != null && nativePass.nativeMode() == net.allenpixel.obfuscator.nativeaot.DirectNativeMode.DIRECT_REQUIRED)
-                ? "direct-native" : "legacy-native";
+        String nativeBackendLabel = nativePass == null ? "legacy-native"
+                : (nativePass.nativeMode() == net.allenpixel.obfuscator.nativeaot.DirectNativeMode.DIRECT_REQUIRED ? "direct-native"
+                : (nativePass.nativeMode() == net.allenpixel.obfuscator.nativeaot.DirectNativeMode.NATIVE_VM_REQUIRED ? "native-vm" : "legacy-native"));
         for (String id : natives) if (methods.stream().noneMatch(m -> id.equals(m.get("resolved"))
-                && (m.get("requestedBackend").equals("legacy-native") || m.get("requestedBackend").equals("direct-native")))) {
+                && (m.get("requestedBackend").equals("legacy-native")
+                || m.get("requestedBackend").equals("direct-native")
+                || m.get("requestedBackend").equals("native-vm")))) {
             Map<String,Object> row = row(id,id,nativeBackendLabel,false);
             if (auto.contains(id)) row.put("selection","auto-runtime");
             methods.add(row);
@@ -142,13 +147,17 @@ public final class ConversionReport {
                         && m.attributes.stream().noneMatch(a -> a.name.equals("Code"));
                 String backend = (String)row.get("requestedBackend");
                 String effectiveBackend = backend;
-                if (backend.equals("legacy-native") || backend.equals("direct-native")) {
+                if (backend.equals("legacy-native") || backend.equals("direct-native") || backend.equals("native-vm")) {
                     if (!natives.contains(resolved) || !isNative) throw new IllegalStateException("Missing actual Native conversion: " + resolved);
                     boolean isDirect = nativePass != null && nativePass.directMethods().contains(resolved);
+                    boolean isNativeVm = nativePass != null && nativePass.nativeVmMethods().contains(resolved);
                     if (backend.equals("direct-native") && !isDirect)
                         throw new IllegalStateException("Missing direct-native lowering: " + resolved);
-                    effectiveBackend = isDirect ? "direct-native" : "legacy-native";
-                    row.put("evidence", isDirect ? "ACC_NATIVE/no-Code/direct-c-aot/registration" : "ACC_NATIVE/no-Code/registration");
+                    if (backend.equals("native-vm") && !isNativeVm)
+                        throw new IllegalStateException("Missing native-vm lowering: " + resolved);
+                    effectiveBackend = isNativeVm ? "native-vm" : (isDirect ? "direct-native" : "legacy-native");
+                    row.put("evidence", isNativeVm ? "ACC_NATIVE/no-Code/native-vm/registration"
+                            : (isDirect ? "ACC_NATIVE/no-Code/direct-c-aot/registration" : "ACC_NATIVE/no-Code/registration"));
                     row.put("originalBodySha256", hash(nativePass.originalBodies().get(resolved)));
                     row.put("serializedBodySha256", hash(nativePass.loweredBodies().get(resolved)));
                     row.put("originalInputClassSha256",row.get("inputClassSha256"));
@@ -245,7 +254,8 @@ public final class ConversionReport {
         if (stage == null) return;
         root.put("nativeMode", stage.nativeMode().label());
         root.put("nativeDirectMethodCount", stage.directMethods().size());
-        root.put("nativeLegacyMethodCount", stage.converted().size() - stage.directMethods().size());
+        root.put("nativeVmMethodCount", stage.nativeVmMethods().size());
+        root.put("nativeLegacyMethodCount", stage.converted().size() - stage.directMethods().size() - stage.nativeVmMethods().size());
         root.put("nativePassInputSha256",stage.inputSha256());
         root.put("nativePassInputClasses",stage.inputClassHashes());
         List<Map<String,Object>> rows = new ArrayList<>();

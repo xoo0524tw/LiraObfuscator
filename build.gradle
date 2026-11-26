@@ -211,6 +211,12 @@ tasks.register('verifyProtectIr', JavaExec) {
     mainClass = 'net.allenpixel.protectir.ProtectIrCheck'
 }
 tasks.named('check') { dependsOn 'verifyProtectIr' }
+tasks.register('verifyNativeVm', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.nativevm.NativeVmCheck'
+}
+tasks.named('check') { dependsOn 'verifyNativeVm' }
 tasks.register('verifyFrameArena', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

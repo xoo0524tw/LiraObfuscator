@@ -30,18 +30,42 @@ public final class CEmitter {
     private final int strKeyMask;
     private final byte[] strNonce;
     private final java.util.Map<Integer, String> directFunctions;
+    private final int nvmCount;
+    private final BlobPacker.SealedBlob nvmBlob;
+    private final byte[] nvmKeyMasked;
+    private final int nvmKeyMask;
+    private final byte[] nvmNonce;
+
+    /** Bit-identical expected clean integrity token shared with jnic_interp.c fnj_init(). */
+    public static long expectedIntegrityToken(int codeKeyMask, int strKeyMask, int nvmKeyMask) {
+        long c = Integer.toUnsignedLong(codeKeyMask);
+        long s = Integer.toUnsignedLong(strKeyMask);
+        long v = Integer.toUnsignedLong(nvmKeyMask);
+        return (c << 32) ^ s ^ ((v << 16) | (v >>> 16)) ^ 0x4C49524153344F4BL;
+    }
 
     public CEmitter(Conversion conv, List<ClassRec> classRecs,
                     BlobPacker.SealedBlob codeBlob, byte[] codeKeyMasked, int codeKeyMask, byte[] codeNonce,
                     BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce) {
         this(conv, classRecs, codeBlob, codeKeyMasked, codeKeyMask, codeNonce,
-                strBlob, strKeyMasked, strKeyMask, strNonce, java.util.Collections.emptyMap());
+                strBlob, strKeyMasked, strKeyMask, strNonce, java.util.Collections.emptyMap(),
+                0, null, null, 0, null);
     }
 
     public CEmitter(Conversion conv, List<ClassRec> classRecs,
                     BlobPacker.SealedBlob codeBlob, byte[] codeKeyMasked, int codeKeyMask, byte[] codeNonce,
                     BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce,
                     java.util.Map<Integer, String> directFunctions) {
+        this(conv, classRecs, codeBlob, codeKeyMasked, codeKeyMask, codeNonce,
+                strBlob, strKeyMasked, strKeyMask, strNonce, directFunctions,
+                0, null, null, 0, null);
+    }
+
+    public CEmitter(Conversion conv, List<ClassRec> classRecs,
+                    BlobPacker.SealedBlob codeBlob, byte[] codeKeyMasked, int codeKeyMask, byte[] codeNonce,
+                    BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce,
+                    java.util.Map<Integer, String> directFunctions,
+                    int nvmCount, BlobPacker.SealedBlob nvmBlob, byte[] nvmKeyMasked, int nvmKeyMask, byte[] nvmNonce) {
         this.conv = conv;
         this.classRecs = classRecs;
         this.codeBlob = codeBlob;
@@ -53,6 +77,11 @@ public final class CEmitter {
         this.strKeyMask = strKeyMask;
         this.strNonce = strNonce;
         this.directFunctions = directFunctions == null ? java.util.Collections.emptyMap() : directFunctions;
+        this.nvmCount = nvmCount;
+        this.nvmBlob = nvmBlob;
+        this.nvmKeyMasked = nvmKeyMasked != null ? nvmKeyMasked : new byte[32];
+        this.nvmKeyMask = nvmKeyMask;
+        this.nvmNonce = nvmNonce != null ? nvmNonce : new byte[12];
     }
 
     public String emit() {
@@ -181,6 +210,29 @@ public final class CEmitter {
         emitBytes(b, codeBlob.tag);
         b.append("};\n\n");
 
+        // ---- Tier 2 Native Register VM (FNJV) AEAD blob & expected clean integrity token ----
+        b.append("const jint fnj_nvm_count = ").append(nvmCount).append(";\n");
+        if (nvmBlob != null && nvmBlob.ciphertext.length > 0) {
+            b.append("const unsigned char fnj_nvm_blob[] = {\n");
+            emitBytes(b, nvmBlob.ciphertext);
+            b.append("};\nconst jint fnj_nvm_blob_len = ").append(nvmBlob.ciphertext.length).append(";\n");
+            b.append("const unsigned char fnj_nvm_tag[16] = {\n");
+            emitBytes(b, nvmBlob.tag);
+            b.append("};\n");
+        } else {
+            b.append("const unsigned char fnj_nvm_blob[] = {0};\nconst jint fnj_nvm_blob_len = 0;\n");
+            b.append("const unsigned char fnj_nvm_tag[16] = {0};\n");
+        }
+        b.append("const unsigned char fnj_nvm_key[32] = {\n");
+        emitBytes(b, nvmKeyMasked);
+        b.append("};\nconst uint32_t fnj_nvm_key_mask = ").append(Integer.toUnsignedString(nvmKeyMask)).append("u;\n");
+        b.append("const unsigned char fnj_nvm_nonce[12] = {\n");
+        emitBytes(b, nvmNonce);
+        b.append("};\n");
+        long expectedTok = expectedIntegrityToken(codeKeyMask, strKeyMask, nvmKeyMask);
+        b.append("const uint64_t fnj_expected_integrity_token = ")
+         .append(Long.toUnsignedString(expectedTok)).append("ULL;\n\n");
+
         // ---- stubs / Tier 1 Direct Native functions ----
         for (int i = 0; i < conv.methodDefs.size(); i++) {
             String direct = directFunctions.get(i);
@@ -223,6 +275,13 @@ public final class CEmitter {
         b.append("JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* reserved) {\n")
          .append("    JNIEnv* env; (void)reserved;\n")
          .append("    if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_8) == JNI_OK) fnj_dispose(env);\n")
+         .append("}\n\n");
+
+        b.append("JNIEXPORT jlong JNICALL Java_")
+         .append(LOADER_CLASS.replace('/', '_'))
+         .append("_envelope0(JNIEnv* env, jclass clazz) {\n")
+         .append("    (void)env; (void)clazz;\n")
+         .append("    return (jlong)fnj_integrity_state();\n")
          .append("}\n\n");
 
         b.append("JNIEXPORT void JNICALL Java_")

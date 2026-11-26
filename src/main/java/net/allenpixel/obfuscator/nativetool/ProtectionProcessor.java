@@ -7,6 +7,7 @@ import net.allenpixel.obfuscator.nativetool.rewrite.JarRewriter;
 import net.allenpixel.obfuscator.vmtool.StubEmitter;
 import net.allenpixel.obfuscator.vmtool.VmRewriter;
 import net.allenpixel.obfuscator.nativeaot.DirectNativeMode;
+import net.allenpixel.obfuscator.nativevm.NativeVmSerializer;
 import net.allenpixel.obfuscator.nativetool.contract.ConversionReport;
 import net.allenpixel.obfuscator.nativetool.classfile.BytecodeGuard;
 import java.nio.file.*;
@@ -73,10 +74,19 @@ public final class ProtectionProcessor {
   Path candidate=Files.createTempFile(output.getParent(),"lira-native-",".tmp");
   try {
   if(opts.containsKey("vm-select"))capability.requestFile(Paths.get(opts.get("vm-select")),"java-vm");
-  String nativeReqBackend = nativeMode == DirectNativeMode.DIRECT_REQUIRED ? "direct-native" : "legacy-native";
+  String nativeReqBackend = nativeMode == DirectNativeMode.DIRECT_REQUIRED ? "direct-native"
+          : (nativeMode == DirectNativeMode.NATIVE_VM_REQUIRED ? "native-vm" : "legacy-native");
   if(opts.containsKey("select"))capability.requestFile(Paths.get(opts.get("select")),nativeReqBackend);
   if(opts.containsKey("policy"))capability.policy(Paths.get(opts.get("policy")));
   if(opts.containsKey("profile"))capability.profile(Paths.get(opts.get("profile")));
+  byte[] buildSeed=BuildSeed.generate();
+  SecureRandom buildRng=new SecureRandom();
+  int codeMask=buildRng.nextInt();
+  int strMask=buildRng.nextInt();
+  int nvmMask=buildRng.nextInt();
+  long expectedEnvelope=CEmitter.expectedIntegrityToken(codeMask,strMask,nvmMask);
+  boolean coupleEnvelope=vmMode&&opts.containsKey("select")&&!opts.containsKey("merge");
+  capability.root.put("crossLayerEnvelopeCoupled",coupleEnvelope);
   VmRewriter.Result vmResult=null;
   Path current=input;
   Set<String> vmInjected=Collections.emptySet();
@@ -88,6 +98,7 @@ public final class ProtectionProcessor {
    Path vmOut=work.resolve("vm-stage.jar");
    VmRewriter.Result r=new VmRewriter(new LinkedHashSet<>(vmSel.resolved.values()),opts.get("vm-annotation"),false,seed,
            !opts.containsKey("vm-no-shuffle"), !opts.containsKey("vm-no-fold"), opts.containsKey("vm-nativeize-runtime"), frameMode, invokeMode, fieldMode)
+           .coupleNativeEnvelope(coupleEnvelope, expectedEnvelope)
            .onRejection(capability::rejection).run(current.toString(),vmOut.toString());
    vmResult=r;
    for(String s:r.skipped)System.out.println("[lira-vm] skipped "+s);
@@ -124,27 +135,36 @@ public final class ProtectionProcessor {
    capability.nativeStage(rw,vmResult);
    rw.run(current.toString(),candidate.toString());
    Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
-   byte[] buildSeed=BuildSeed.generate();
    if(!opts.containsKey("merge")) {
     compiler=Toolchain.find(opts.getOrDefault("cc","auto"));if(compiler==null)throw new IllegalStateException("No C compiler found");
-    SecureRandom rng=new SecureRandom();
     int size=4;for(byte[] b:rw.conversion().codeBlobs)size+=b.length;
     byte[] stream=new byte[size];stream[0]='F';stream[1]='N';stream[2]='J';stream[3]='C';
     int pos=4;for(byte[] b:rw.conversion().codeBlobs){System.arraycopy(b,0,stream,pos,b.length);pos+=b.length;}
     byte[] codeKey=BuildSeed.deriveKey(buildSeed,"lira-native-bytecode-v2");
-    byte[] codeNonce=new byte[12];rng.nextBytes(codeNonce);
-    int codeMask=rng.nextInt();
+    byte[] codeNonce=new byte[12];buildRng.nextBytes(codeNonce);
     BlobPacker.SealedBlob codeSealed=BlobPacker.packBytecode(stream,rw.conversion().methodDefs.size(),codeKey,codeNonce);
 
     byte[] strKey=BuildSeed.deriveKey(buildSeed,"lira-native-strings-v2");
-    byte[] strNonce=new byte[12];rng.nextBytes(strNonce);
-    int strMask=rng.nextInt();
+    byte[] strNonce=new byte[12];buildRng.nextBytes(strNonce);
     BlobPacker.SealedBlob strSealed=BlobPacker.packStrings(rw.conversion().str.strings,strKey,strNonce);
+
+    BlobPacker.SealedBlob nvmSealed=null;
+    byte[] nvmKeyMasked=new byte[32];
+    byte[] nvmNonce=new byte[12];
+    int nvmCount=rw.nativeVmPrograms().size();
+    if(nvmCount>0) {
+     byte[] plainNvm=NativeVmSerializer.serialize(rw.nativeVmPrograms(),nativeSeed);
+     byte[] nvmKey=BuildSeed.deriveKey(buildSeed,"lira-native-vm-v1");
+     buildRng.nextBytes(nvmNonce);
+     nvmSealed=NativeVmSerializer.pack(plainNvm,nvmCount,nvmKey,nvmNonce);
+     nvmKeyMasked=BlobPacker.maskKey(nvmKey,nvmMask);
+    }
 
     generated=new CEmitter(rw.conversion(),rw.classRecs(),
             codeSealed,BlobPacker.maskKey(codeKey,codeMask),codeMask,codeNonce,
             strSealed,BlobPacker.maskKey(strKey,strMask),strMask,strNonce,
-            rw.directFunctions()).emit();
+            rw.directFunctions(),
+            nvmCount,nvmSealed,nvmKeyMasked,nvmMask,nvmNonce).emit();
    }
    for(String target:targets) {
     Path dir=opts.containsKey("merge")?Paths.get(opts.get("merge")).resolve(target):work.resolve(target);byte[] packed;
@@ -174,7 +194,7 @@ public final class ProtectionProcessor {
    validateJar(candidate);
    capability.verify(candidate,vmResult,rw);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-   System.out.println("[lira-native] converted "+rw.stats().methodsConverted+" methods (mode "+nativeMode.label()+", direct "+rw.directMethods().size()+") -> "+output);
+   System.out.println("[lira-native] converted "+rw.stats().methodsConverted+" methods (mode "+nativeMode.label()+", direct "+rw.directMethods().size()+", native-vm "+rw.nativeVmMethods().size()+") -> "+output);
    return new ProtectionResult(output, reportPath, work, List.of());
   } catch(Exception failure) {
    try {capability.failure(failure);}catch(Exception reportFailure){failure.addSuppressed(reportFailure);}

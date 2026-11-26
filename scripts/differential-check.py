@@ -369,7 +369,8 @@ def coverage(mode, out, identities, work, native_identities=None, artifact=None)
                     stages = list(work.glob("run-*/vm-stage.jar"))
                     if len(stages) != 1: raise ValueError("native intermediate input missing")
                     native_input = stages[0]
-                native_backend = "direct-native" if NATIVE_MODE == "direct-required" else "legacy-native"
+                native_backend = ("direct-native" if NATIVE_MODE == "direct-required"
+                                  else ("native-vm" if NATIVE_MODE == "native-vm-required" else "legacy-native"))
                 problems.extend(verify_receipt(artifact, receipts[0], native_backend, identities if mode == "native" else native_identities,
                                                native_input=native_input))
         except (ValueError, KeyError, OSError) as error:
@@ -478,7 +479,8 @@ def main():
     ap.add_argument("--vm-invoke-mode", default="legacy",
                     help="invoke dispatch passed to the tool: legacy, typed-auto or typed-required")
     ap.add_argument("--vm-field-mode", default="legacy", choices=("legacy", "typed-auto", "typed-required"))
-    ap.add_argument("--native-mode", default="legacy", choices=("legacy", "direct-auto", "direct-required"))
+    ap.add_argument("--native-mode", default="legacy",
+                    choices=("legacy", "direct-auto", "direct-required", "native-vm-auto", "native-vm-required"))
     ap.add_argument("--jvm-arg", action="append", default=[], help="additional payload JVM flag, also frozen for replay")
     ap.add_argument("--runtime-java", default="", help="payload JVM; tool/compiler remain JAVA_HOME")
     ap.add_argument("--tool-jar", default="", help="exact archived tool for reproducing failures")

@@ -11,6 +11,8 @@ import net.allenpixel.obfuscator.nativetool.classfile.BytecodeGuard;
 import net.allenpixel.obfuscator.nativetool.classfile.MultiReleaseClasses;
 import net.allenpixel.obfuscator.nativeaot.DirectCBackend;
 import net.allenpixel.obfuscator.nativeaot.DirectNativeMode;
+import net.allenpixel.obfuscator.nativevm.NativeVmBackend;
+import net.allenpixel.obfuscator.nativevm.NativeVmProgram;
 import net.allenpixel.protectir.analysis.IrVerifier;
 import net.allenpixel.protectir.backend.CompiledMethod;
 import net.allenpixel.protectir.backend.VerifiedIr;
@@ -63,6 +65,8 @@ public final class JarRewriter {
     private final long diversificationSeed;
     private final Map<Integer, String> directFunctions = new LinkedHashMap<>();
     private final java.util.Set<String> directMethods = new java.util.LinkedHashSet<>();
+    private final List<NativeVmProgram> nativeVmPrograms = new ArrayList<>();
+    private final java.util.Set<String> nativeVmMethods = new java.util.LinkedHashSet<>();
     private String inputSha256;
 
     public JarRewriter(java.util.Collection<String> selected) { this(selected, java.util.Collections.emptySet()); }
@@ -95,6 +99,8 @@ public final class JarRewriter {
     }
     public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
     public java.util.Set<String> directMethods() { return java.util.Collections.unmodifiableSet(directMethods); }
+    public java.util.Set<String> nativeVmMethods() { return java.util.Collections.unmodifiableSet(nativeVmMethods); }
+    public List<NativeVmProgram> nativeVmPrograms() { return java.util.Collections.unmodifiableList(nativeVmPrograms); }
     public Map<Integer, String> directFunctions() { return java.util.Collections.unmodifiableMap(directFunctions); }
     public DirectNativeMode nativeMode() { return nativeMode; }
     public Map<String,byte[]> originalBodies() { return java.util.Collections.unmodifiableMap(originalBodies); }
@@ -236,13 +242,22 @@ public final class JarRewriter {
                 autoState(identity,false,e.code);
                 continue;
             }
-            boolean loweredDirect = false;
+            boolean loweredViaIr = false;
             if (nativeMode != DirectNativeMode.LEGACY) {
                 try {
                     IrMethod ir = BytecodeToIr.lift(cf, m);
                     VerifiedIr verified = IrVerifier.verify(ir);
-                    DirectCBackend backend = new DirectCBackend(conv, def, diversificationSeed);
-                    CompiledMethod compiled = backend.lower(verified);
+                    CompiledMethod compiled;
+                    if (nativeMode.isNativeVm()) {
+                        NativeVmBackend vmBackend = new NativeVmBackend(conv, def, diversificationSeed);
+                        compiled = vmBackend.lower(verified);
+                        nativeVmPrograms.add(vmBackend.lastProgram());
+                        nativeVmMethods.add(identity);
+                    } else {
+                        DirectCBackend backend = new DirectCBackend(conv, def, diversificationSeed);
+                        compiled = backend.lower(verified);
+                        directMethods.add(identity);
+                    }
                     int emptyBlobIdx = conv.codeBlobs.size();
                     conv.codeBlobs.add(new byte[0]);
                     int isStaticFlag = (m.access & ClassFile.ACC_STATIC) != 0 ? 1 : 0;
@@ -253,17 +268,17 @@ public final class JarRewriter {
                             isStaticFlag, emptyBlobIdx, 0, 0, 0, 0, 0
                     });
                     directFunctions.put(def, compiled.generatedCode);
-                    directMethods.add(identity);
-                    loweredDirect = true;
+                    loweredViaIr = true;
                 } catch (CapabilityRejected e) {
-                    if (nativeMode == DirectNativeMode.DIRECT_REQUIRED && selected.contains(identity)) throw e;
+                    if (nativeMode.isRequired() && selected.contains(identity)) throw e;
                 } catch (RuntimeException e) {
-                    if (nativeMode == DirectNativeMode.DIRECT_REQUIRED && selected.contains(identity)) {
-                        throw new CapabilityRejected("native", identity, "DIRECT_NATIVE_UNSUPPORTED", e.getMessage());
+                    if (nativeMode.isRequired() && selected.contains(identity)) {
+                        String code = nativeMode.isNativeVm() ? "NATIVE_VM_UNSUPPORTED" : "DIRECT_NATIVE_UNSUPPORTED";
+                        throw new CapabilityRejected("native", identity, code, e.getMessage());
                     }
                 }
             }
-            if (!loweredDirect) {
+            if (!loweredViaIr) {
                 String reason = ser.scan(cf, m, m.code);
                 if (reason != null) {
                     if (selected.contains(identity)) throw new CapabilityRejected("native", identity, CapabilityRejected.codeFor(reason), reason);

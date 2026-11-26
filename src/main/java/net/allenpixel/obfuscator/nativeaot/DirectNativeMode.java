@@ -7,7 +7,9 @@ package net.allenpixel.obfuscator.nativeaot;
 public enum DirectNativeMode {
     LEGACY("legacy"),
     DIRECT_AUTO("direct-auto"),
-    DIRECT_REQUIRED("direct-required");
+    DIRECT_REQUIRED("direct-required"),
+    NATIVE_VM_AUTO("native-vm-auto"),
+    NATIVE_VM_REQUIRED("native-vm-required");
 
     private final String label;
 
@@ -19,10 +21,25 @@ public enum DirectNativeMode {
         return label;
     }
 
+    public boolean isDirect() {
+        return this == DIRECT_AUTO || this == DIRECT_REQUIRED;
+    }
+
+    public boolean isNativeVm() {
+        return this == NATIVE_VM_AUTO || this == NATIVE_VM_REQUIRED;
+    }
+
+    public boolean isRequired() {
+        return this == DIRECT_REQUIRED || this == NATIVE_VM_REQUIRED;
+    }
+
     public static DirectNativeMode fromOption(String value) {
         if ("legacy".equals(value)) return LEGACY;
         if ("direct-auto".equals(value)) return DIRECT_AUTO;
         if ("direct-required".equals(value)) return DIRECT_REQUIRED;
-        throw new IllegalArgumentException("--native-mode must be legacy, direct-auto or direct-required: " + value);
+        if ("native-vm-auto".equals(value)) return NATIVE_VM_AUTO;
+        if ("native-vm-required".equals(value)) return NATIVE_VM_REQUIRED;
+        throw new IllegalArgumentException(
+                "--native-mode must be legacy, direct-auto, direct-required, native-vm-auto or native-vm-required: " + value);
     }
 }

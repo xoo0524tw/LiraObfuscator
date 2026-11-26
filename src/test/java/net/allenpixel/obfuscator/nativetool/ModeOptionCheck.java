@@ -10,7 +10,7 @@ public final class ModeOptionCheck {
             if (!VmRewriter.InvokeMode.fromOption(mode).label().equals(mode))
                 throw new AssertionError("invoke mode round trip: " + mode);
         }
-        for (String mode : new String[]{"legacy", "direct-auto", "direct-required"}) {
+        for (String mode : new String[]{"legacy", "direct-auto", "direct-required", "native-vm-auto", "native-vm-required"}) {
             if (!net.allenpixel.obfuscator.nativeaot.DirectNativeMode.fromOption(mode).label().equals(mode))
                 throw new AssertionError("native mode round trip: " + mode);
         }
