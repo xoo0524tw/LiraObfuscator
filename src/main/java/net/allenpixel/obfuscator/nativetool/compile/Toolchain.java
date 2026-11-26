@@ -84,6 +84,35 @@ public final class Toolchain {
         validateTarget(target);
         return "native_x64_" + target.substring(0,target.indexOf('-')) + ".bin";
     }
+    public static String reflectResourceFor(String target) {
+        validateTarget(target);
+        return target.startsWith("windows") ? "native_x64_windows_boot.bin" : null;
+    }
+    public byte[] compileReflectBootstrap(Path workDir, byte[] reflectC) throws Exception {
+        String host = System.getProperty("os.name").toLowerCase();
+        String arch = System.getProperty("os.arch");
+        if (!isZig && (!host.contains("win") || !(arch.equals("amd64") || arch.equals("x86_64"))))
+            throw new IllegalArgumentException("Cross compilation requires zig");
+        Files.createDirectories(workDir);
+        Files.write(workDir.resolve("lira_reflect.c"), reflectC);
+        String md = "#ifndef LIRA_JNI_MD_H\n#define LIRA_JNI_MD_H\n"
+                + "#define JNIEXPORT __declspec(dllexport)\n#define JNIIMPORT __declspec(dllimport)\n"
+                + "#define JNICALL\ntypedef int jint;\ntypedef long long jlong;\ntypedef signed char jbyte;\n#endif\n";
+        Files.write(workDir.resolve("jni_md.h"), md.getBytes(StandardCharsets.UTF_8));
+        String output = "reflect.dll";
+        List<String> cmd = new ArrayList<>();
+        cmd.add(ccPath); if (isZig) cmd.add("cc");
+        if (isZig) { cmd.add("-target"); cmd.add("x86_64-windows-gnu"); }
+        cmd.add("-shared"); cmd.add("-O2"); cmd.add("-std=c11"); cmd.add("-fvisibility=hidden"); cmd.add("-Wl,-s");
+        cmd.add("-I."); cmd.add("-I" + Paths.get(System.getProperty("java.home"), "include"));
+        cmd.add("lira_reflect.c"); cmd.add("-o"); cmd.add(output);
+        ProcessBuilder pb = new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
+        pb.environment().put("ZIG_GLOBAL_CACHE_DIR", workDir.resolve("zig-cache").toAbsolutePath().toString());
+        Process proc = pb.start(); byte[] log = readAll(proc.getInputStream()); int rc = proc.waitFor();
+        Files.write(workDir.resolve("reflect-compiler.log"), log);
+        if (rc != 0) throw new IllegalStateException("Reflective loader compiler failed: " + new String(log, StandardCharsets.UTF_8));
+        return Files.readAllBytes(workDir.resolve(output));
+    }
     public byte[] compileTarget(Path workDir, String generated, byte[] interpC, byte[] interpH, String platform) throws Exception {
         validateTarget(platform);
         boolean windows=platform.startsWith("windows"), mac=platform.startsWith("macos");

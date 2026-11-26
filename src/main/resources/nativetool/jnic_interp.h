@@ -6,6 +6,7 @@
 
 #include <jni.h>
 #include <stdint.h>
+#include <string.h>
 
 typedef struct { jint clsStr, nameStr, descStr, kind, itf; } fnj_mref;
 typedef struct { jint clsStr, nameStr, descStr, kind; } fnj_fref;
@@ -39,10 +40,85 @@ extern const unsigned char fnj_blob_tag[16];
 typedef union { jobject l; jint i; jfloat f; jlong j; jdouble d; } fnj_slot;
 typedef struct { fnj_slot v; jint threw; } fnj_result;
 
+/* Core runtime lifecycle & resolution */
 jint fnj_init(JNIEnv* env);
 void fnj_dispose(JNIEnv* env);
 const char* fnj_str_at(jint idx);
 fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv);
 jclass fnj_class(JNIEnv* env, jint strIdx);
+void fnj_bind_owner_class(JNIEnv* env, jclass cls);
+jint fnj_register_natives(JNIEnv* env, jclass cls, const JNINativeMethod* methods, jint n);
+
+/* Native agent detection & capability integrity state (bitmask: 1=instrument, 2=jdwp, 4=attach, 8=transport, 16=debugger) */
+uint32_t fnj_detect_agents(void);
+uint64_t fnj_integrity_state(void);
+
+/* Tier 1 Direct Native AOT runtime helpers */
+uint32_t fnj_aot_mba_zero(void);
+jint fnj_aot_push_frame(JNIEnv* env, jint cap);
+jobject fnj_aot_pop_frame(JNIEnv* env, jobject ret);
+void fnj_aot_sweep(JNIEnv* env, jobject* owned, jint* ownedCount, jobject** liveSlots, jint liveCount);
+
+jint fnj_aot_ishr(jint value, jint shift);
+jlong fnj_aot_lshr(jlong value, jint shift);
+jint fnj_aot_idiv(jint a, jint b);
+jint fnj_aot_irem(jint a, jint b);
+jlong fnj_aot_ldiv(jlong a, jlong b);
+jlong fnj_aot_lrem(jlong a, jlong b);
+jint fnj_aot_f2i(jfloat v);
+jlong fnj_aot_f2l(jfloat v);
+jint fnj_aot_d2i(jdouble v);
+jlong fnj_aot_d2l(jdouble v);
+jfloat fnj_aot_frem(jfloat a, jfloat b);
+jdouble fnj_aot_drem(jdouble a, jdouble b);
+
+static inline jfloat fnj_bits_to_f32(uint32_t bits) {
+    jfloat f; memcpy(&f, &bits, sizeof(f)); return f;
+}
+static inline jdouble fnj_bits_to_f64(uint64_t bits) {
+    jdouble d; memcpy(&d, &bits, sizeof(d)); return d;
+}
+
+jboolean fnj_aot_exc_check(JNIEnv* env);
+jobject fnj_aot_exc_take(JNIEnv* env);
+void fnj_aot_rethrow(JNIEnv* env, jobject ex);
+void fnj_aot_throw_arith(JNIEnv* env);
+void fnj_aot_throw_npe(JNIEnv* env);
+void fnj_aot_throw_obj(JNIEnv* env, jobject ex);
+jint fnj_aot_catch_match(JNIEnv* env, jobject ex, jint catchStrIdx, jint callerStrIdx);
+jboolean fnj_aot_is_same_obj(JNIEnv* env, jobject a, jobject b);
+
+jstring fnj_aot_str(JNIEnv* env, jint strIdx);
+jobject fnj_aot_cls(JNIEnv* env, jint strIdx);
+jobject fnj_aot_new_obj(JNIEnv* env, jint strIdx, jint callerStrIdx);
+jobject fnj_aot_checkcast(JNIEnv* env, jobject obj, jint strIdx);
+jint fnj_aot_instanceof(JNIEnv* env, jobject obj, jint strIdx);
+
+jint fnj_aot_arrlen(JNIEnv* env, jobject arr);
+jobject fnj_aot_new_prim_arr(JNIEnv* env, jint atype, jint len);
+jobject fnj_aot_new_ref_arr(JNIEnv* env, jint strIdx, jint len);
+jobject fnj_aot_multi_new_arr(JNIEnv* env, jint strIdx, jint ndims, const jint* dims);
+
+jint fnj_aot_baload(JNIEnv* env, jobject arr, jint idx);
+jint fnj_aot_caload(JNIEnv* env, jobject arr, jint idx);
+jint fnj_aot_saload(JNIEnv* env, jobject arr, jint idx);
+jint fnj_aot_iaload(JNIEnv* env, jobject arr, jint idx);
+jlong fnj_aot_laload(JNIEnv* env, jobject arr, jint idx);
+jfloat fnj_aot_faload(JNIEnv* env, jobject arr, jint idx);
+jdouble fnj_aot_daload(JNIEnv* env, jobject arr, jint idx);
+jobject fnj_aot_aaload(JNIEnv* env, jobject arr, jint idx);
+
+void fnj_aot_bastore(JNIEnv* env, jobject arr, jint idx, jint v);
+void fnj_aot_castore(JNIEnv* env, jobject arr, jint idx, jint v);
+void fnj_aot_sastore(JNIEnv* env, jobject arr, jint idx, jint v);
+void fnj_aot_iastore(JNIEnv* env, jobject arr, jint idx, jint v);
+void fnj_aot_lastore(JNIEnv* env, jobject arr, jint idx, jlong v);
+void fnj_aot_fastore(JNIEnv* env, jobject arr, jint idx, jfloat v);
+void fnj_aot_dastore(JNIEnv* env, jobject arr, jint idx, jdouble v);
+void fnj_aot_aastore(JNIEnv* env, jobject arr, jint idx, jobject v);
+
+fnj_slot fnj_aot_getfield(JNIEnv* env, jint fslot, jobject obj, jint isStatic);
+void fnj_aot_putfield(JNIEnv* env, jint fslot, jobject obj, fnj_slot v, jint isStatic);
+fnj_slot fnj_aot_call(JNIEnv* env, jint mslot, jobject self, jint mode, jvalue* args);
 
 #endif

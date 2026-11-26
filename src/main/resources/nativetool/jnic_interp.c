@@ -9,6 +9,20 @@
 #include <math.h>
 #include <stdatomic.h>
 
+#ifdef _WIN32
+__declspec(dllimport) void* __stdcall GetModuleHandleA(const char* lpModuleName);
+__declspec(dllimport) int __stdcall IsDebuggerPresent(void);
+__declspec(dllimport) unsigned long __stdcall TlsAlloc(void);
+__declspec(dllimport) void* __stdcall TlsGetValue(unsigned long dwTlsIndex);
+__declspec(dllimport) int __stdcall TlsSetValue(unsigned long dwTlsIndex, void* lpTlsValue);
+__declspec(dllimport) int __stdcall TlsFree(unsigned long dwTlsIndex);
+#elif defined(__APPLE__)
+extern uint32_t _dyld_image_count(void);
+extern const char* _dyld_get_image_name(uint32_t image_index);
+#elif defined(__linux__)
+#include <stdio.h>
+#endif
+
 /* ---------------- caches ---------------- */
 
 static unsigned char* g_code;
@@ -18,22 +32,145 @@ static _Atomic(jclass)* g_classes;      /* weak globals, per StrTab index */
 static _Atomic(jmethodID)* g_mids;      /* per method-ref slot */
 static _Atomic(jfieldID)* g_fids;       /* per field-ref slot */
 static _Atomic(jstring)* g_strings;     /* per StrTab index */
+static _Atomic(jobject) g_owner_loader; /* weak global ref to owner ClassLoader for FindClass fallback */
+static _Atomic(uint32_t) g_mba_zero;    /* opaque runtime zero preventing -O2 MBA constant folding */
+static _Atomic(uint32_t) g_agent_flags;
+static _Atomic(uint64_t) g_integrity_token;
 static jclass g_boolArray;     /* [Z */
 static jclass g_reflectArray;  /* java/lang/reflect/Array */
 static jmethodID g_multiNew;
 static jclass g_classClass;    /* java/lang/Class, for getComponentType */
 static jmethodID g_getComponentType;
+static jmethodID g_getClassLoader;
+static jmethodID g_forName3;
 static _Atomic(jint) g_inited;
 static atomic_flag g_init_lock = ATOMIC_FLAG_INIT;
 typedef struct fnj_retired_weak { jclass weak; struct fnj_retired_weak* next; } fnj_retired_weak;
 static fnj_retired_weak* g_retired_weaks;
 static atomic_flag g_retired_lock = ATOMIC_FLAG_INIT;
 
+/* Indirect masked JNIEnv dispatch table: defeats static fixed-offset JNIEnv lifter signatures. */
+enum {
+    FNJ_J_FIND_CLASS = 0,
+    FNJ_J_GET_METHOD_ID,
+    FNJ_J_GET_STATIC_METHOD_ID,
+    FNJ_J_GET_FIELD_ID,
+    FNJ_J_GET_STATIC_FIELD_ID,
+    FNJ_J_REGISTER_NATIVES,
+    FNJ_J_EXCEPTION_CHECK,
+    FNJ_J_EXCEPTION_OCCURRED,
+    FNJ_J_EXCEPTION_CLEAR,
+    FNJ_J_THROW,
+    FNJ_J_THROW_NEW,
+    FNJ_J_IS_INSTANCE_OF,
+    FNJ_J_IS_SAME_OBJECT,
+    FNJ_J_ALLOC_OBJECT,
+    FNJ_J_PUSH_LOCAL_FRAME,
+    FNJ_J_POP_LOCAL_FRAME,
+    FNJ_J_GET_ARRAY_LENGTH,
+    FNJ_J_COUNT
+};
+static _Atomic(uintptr_t) g_jtbl[FNJ_J_COUNT];
+static _Atomic(uintptr_t) g_jmask;
+static _Atomic(jint) g_jtbl_ready;
+
+static void fnj_jtbl_init(JNIEnv* env) {
+    if (!env || !*env) return;
+    const struct JNINativeInterface_* f = *env;
+    uintptr_t seed = ((uintptr_t)(const void*)f) ^ ((uintptr_t)(const void*)&g_jtbl) ^ (uintptr_t)0x9E3779B97F4A7C15ULL;
+    seed ^= seed >> 29; seed *= (uintptr_t)0xBF58476D1CE4E5B9ULL; seed ^= seed >> 32;
+    if (seed == 0) seed = (uintptr_t)0xA5A55A5AF0F00F0FULL;
+    atomic_store_explicit(&g_jmask, seed, memory_order_relaxed);
+    #define FNJ_STORE_J(slot, fn) atomic_store_explicit(&g_jtbl[(slot)], (fn) ? ((uintptr_t)(const void*)(fn) ^ seed) : 0u, memory_order_relaxed)
+    FNJ_STORE_J(FNJ_J_FIND_CLASS, f->FindClass);
+    FNJ_STORE_J(FNJ_J_GET_METHOD_ID, f->GetMethodID);
+    FNJ_STORE_J(FNJ_J_GET_STATIC_METHOD_ID, f->GetStaticMethodID);
+    FNJ_STORE_J(FNJ_J_GET_FIELD_ID, f->GetFieldID);
+    FNJ_STORE_J(FNJ_J_GET_STATIC_FIELD_ID, f->GetStaticFieldID);
+    FNJ_STORE_J(FNJ_J_REGISTER_NATIVES, f->RegisterNatives);
+    FNJ_STORE_J(FNJ_J_EXCEPTION_CHECK, f->ExceptionCheck);
+    FNJ_STORE_J(FNJ_J_EXCEPTION_OCCURRED, f->ExceptionOccurred);
+    FNJ_STORE_J(FNJ_J_EXCEPTION_CLEAR, f->ExceptionClear);
+    FNJ_STORE_J(FNJ_J_THROW, f->Throw);
+    FNJ_STORE_J(FNJ_J_THROW_NEW, f->ThrowNew);
+    FNJ_STORE_J(FNJ_J_IS_INSTANCE_OF, f->IsInstanceOf);
+    FNJ_STORE_J(FNJ_J_IS_SAME_OBJECT, f->IsSameObject);
+    FNJ_STORE_J(FNJ_J_ALLOC_OBJECT, f->AllocObject);
+    FNJ_STORE_J(FNJ_J_PUSH_LOCAL_FRAME, f->PushLocalFrame);
+    FNJ_STORE_J(FNJ_J_POP_LOCAL_FRAME, f->PopLocalFrame);
+    FNJ_STORE_J(FNJ_J_GET_ARRAY_LENGTH, f->GetArrayLength);
+    #undef FNJ_STORE_J
+    atomic_store_explicit(&g_jtbl_ready, 1, memory_order_release);
+}
+
+static void* fnj_jfn(int slot) {
+    if (!atomic_load_explicit(&g_jtbl_ready, memory_order_acquire)) return NULL;
+    uintptr_t enc = atomic_load_explicit(&g_jtbl[slot], memory_order_relaxed);
+    if (!enc) return NULL;
+    uintptr_t mask = atomic_load_explicit(&g_jmask, memory_order_relaxed);
+    return (void*)(enc ^ mask);
+}
+
+uint32_t fnj_detect_agents(void) {
+    uint32_t flags = 0u;
+#ifdef _WIN32
+    if (GetModuleHandleA("instrument.dll") != NULL) flags |= 1u;
+    if (GetModuleHandleA("jdwp.dll") != NULL)       flags |= 2u;
+    if (GetModuleHandleA("attach.dll") != NULL)     flags |= 4u;
+    if (GetModuleHandleA("dt_socket.dll") != NULL || GetModuleHandleA("dt_shmem.dll") != NULL) flags |= 8u;
+    if (IsDebuggerPresent() != 0)                   flags |= 16u;
+#elif defined(__APPLE__)
+    uint32_t count = _dyld_image_count();
+    for (uint32_t i = 0; i < count; i++) {
+        const char* name = _dyld_get_image_name(i);
+        if (!name) continue;
+        if (strstr(name, "libinstrument.dylib")) flags |= 1u;
+        if (strstr(name, "libjdwp.dylib"))       flags |= 2u;
+        if (strstr(name, "libattach.dylib"))     flags |= 4u;
+        if (strstr(name, "libdt_socket.dylib"))  flags |= 8u;
+    }
+#elif defined(__linux__)
+    FILE* fp = fopen("/proc/self/maps", "r");
+    if (fp) {
+        char line[512];
+        while (fgets(line, sizeof(line), fp)) {
+            if (strstr(line, "libinstrument.so")) flags |= 1u;
+            if (strstr(line, "libjdwp.so"))       flags |= 2u;
+            if (strstr(line, "libattach.so"))     flags |= 4u;
+            if (strstr(line, "libdt_socket.so"))  flags |= 8u;
+        }
+        fclose(fp);
+    }
+#endif
+    return flags;
+}
+
+uint64_t fnj_integrity_state(void) {
+    return atomic_load_explicit(&g_integrity_token, memory_order_acquire);
+}
+
 /* Each native invocation owns strong local class roots until its local frame is popped.
    Stack-linked contexts preserve callback/reentrant roots and never retain Java loaders
-   after return. Weak global cache entries cannot pin the DLL's initiating loader. */
+   after return. Weak global cache entries cannot pin the DLL's initiating loader.
+   On Windows, use explicit Win32 TLS (TlsAlloc/TlsGetValue/TlsSetValue) instead of
+   implicit PE _Thread_local so reflective in-memory PE loading requires no LdrLoadDll TLS slot. */
 typedef struct fnj_context { struct fnj_context* previous; jclass* classes; } fnj_context;
+#ifdef _WIN32
+#define FNJ_TLS_INVALID 0xFFFFFFFFUL
+static _Atomic(unsigned long) g_ctx_tls = FNJ_TLS_INVALID;
+static inline fnj_context* fnj_get_ctx(void) {
+    unsigned long idx = atomic_load_explicit(&g_ctx_tls, memory_order_acquire);
+    return idx == FNJ_TLS_INVALID ? NULL : (fnj_context*)TlsGetValue(idx);
+}
+static inline void fnj_set_ctx(fnj_context* c) {
+    unsigned long idx = atomic_load_explicit(&g_ctx_tls, memory_order_acquire);
+    if (idx != FNJ_TLS_INVALID) TlsSetValue(idx, c);
+}
+#else
 static _Thread_local fnj_context* g_context;
+static inline fnj_context* fnj_get_ctx(void) { return g_context; }
+static inline void fnj_set_ctx(fnj_context* c) { g_context = c; }
+#endif
 
 /* A Java method has at most 255 parameters and an array at most 255 dimensions, so these are
    provably sufficient rather than guessed headroom. The bounds are still checked at runtime:
@@ -375,11 +512,57 @@ jint fnj_init(JNIEnv* env) {
               g_getComponentType = (*env)->GetMethodID(env, g_classClass, "getComponentType",
                       "()Ljava/lang/Class;");
               if (!g_getComponentType) (*env)->ExceptionClear(env);
+              g_getClassLoader = (*env)->GetMethodID(env, g_classClass, "getClassLoader",
+                      "()Ljava/lang/ClassLoader;");
+              if (!g_getClassLoader) (*env)->ExceptionClear(env);
+              g_forName3 = (*env)->GetStaticMethodID(env, g_classClass, "forName",
+                      "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;");
+              if (!g_forName3) (*env)->ExceptionClear(env);
           }
       } }
+    fnj_jtbl_init(env);
+    atomic_store_explicit(&g_mba_zero, 0u, memory_order_relaxed);
+#ifdef _WIN32
+    if (atomic_load_explicit(&g_ctx_tls, memory_order_acquire) == FNJ_TLS_INVALID) {
+        unsigned long tlsIdx = TlsAlloc();
+        if (tlsIdx == FNJ_TLS_INVALID) {
+            atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+            return -4;
+        }
+        atomic_store_explicit(&g_ctx_tls, tlsIdx, memory_order_release);
+    }
+#endif
+    {
+        uint32_t af = fnj_detect_agents();
+        atomic_store_explicit(&g_agent_flags, af, memory_order_relaxed);
+        uint64_t tok = ((uint64_t)fnj_key_mask << 32) ^ (uint64_t)fnj_str_key_mask ^ 0x4C49524153334F4BULL;
+        tok ^= ((uint64_t)af << 48) ^ ((uint64_t)af * 0x9E3779B97F4A7C15ULL);
+        atomic_store_explicit(&g_integrity_token, tok, memory_order_release);
+    }
     atomic_store_explicit(&g_inited, 1, memory_order_release);
     atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
     return 0;
+}
+
+void fnj_bind_owner_class(JNIEnv* env, jclass cls) {
+    if (!env || !cls || !g_classClass || !g_getClassLoader) return;
+    if (atomic_load_explicit(&g_owner_loader, memory_order_acquire) != NULL) return;
+    jobject loader = (*env)->CallObjectMethod(env, cls, g_getClassLoader);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return; }
+    if (!loader) return;
+    jobject weak = (*env)->NewWeakGlobalRef(env, loader);
+    (*env)->DeleteLocalRef(env, loader);
+    if (!weak) return;
+    jobject expected = NULL;
+    if (!atomic_compare_exchange_strong(&g_owner_loader, &expected, weak)) {
+        (*env)->DeleteWeakGlobalRef(env, weak);
+    }
+}
+
+jint fnj_register_natives(JNIEnv* env, jclass cls, const JNINativeMethod* methods, jint n) {
+    typedef jint (JNICALL *fn_t)(JNIEnv*, jclass, const JNINativeMethod*, jint);
+    fn_t fn = (fn_t)fnj_jfn(FNJ_J_REGISTER_NATIVES);
+    return fn ? fn(env, cls, methods, n) : (*env)->RegisterNatives(env, cls, methods, n);
 }
 
 /* Resolve+cache a class by StrTab index. On failure the JNI exception is left PENDING. */
@@ -392,15 +575,16 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
         fnj_throw_by_name(env, "java/lang/InternalError", "fnj: class index out of range");
         return NULL;
     }
-    if (g_context && !g_context->classes) {
-        g_context->classes = calloc((size_t)fnj_str_count, sizeof(jclass));
-        if (!g_context->classes) { fnj_throw_by_name(env,"java/lang/OutOfMemoryError","fnj class roots"); return NULL; }
+    fnj_context* ctx = fnj_get_ctx();
+    if (ctx && !ctx->classes) {
+        ctx->classes = calloc((size_t)fnj_str_count, sizeof(jclass));
+        if (!ctx->classes) { fnj_throw_by_name(env,"java/lang/OutOfMemoryError","fnj class roots"); return NULL; }
     }
-    if (g_context && g_context->classes[strIdx]) return g_context->classes[strIdx];
+    if (ctx && ctx->classes[strIdx]) return ctx->classes[strIdx];
     jclass oldWeak = atomic_load(&g_classes[strIdx]);
     if (oldWeak) {
         c = (*env)->NewLocalRef(env, oldWeak);
-        if (c) { if (g_context) g_context->classes[strIdx]=c; return c; }
+        if (c) { if (ctx) ctx->classes[strIdx]=c; return c; }
         if ((*env)->ExceptionCheck(env)) return NULL;
     }
     {
@@ -420,8 +604,54 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
             (*env)->DeleteLocalRef(env, box);
             if (!c) return NULL;
         } else {
-            c = (*env)->FindClass(env, n);
-            if (!c) return NULL;
+            typedef jclass (JNICALL *fc_t)(JNIEnv*, const char*);
+            fc_t fc = (fc_t)fnj_jfn(FNJ_J_FIND_CLASS);
+            c = fc ? fc(env, n) : (*env)->FindClass(env, n);
+            if (!c) {
+                /* Owner-ClassLoader fallback for custom/isolated loaders without pinning the loader.
+                   Only fallback on class-not-found / NoClassDefFoundError, never on ExceptionInInitializerError. */
+                jobject ownerWeak = atomic_load_explicit(&g_owner_loader, memory_order_acquire);
+                if (ownerWeak && g_classClass && g_forName3) {
+                    jthrowable origEx = (*env)->ExceptionOccurred(env);
+                    (*env)->ExceptionClear(env);
+                    int tryFallback = 0;
+                    if (origEx) {
+                        jclass ncdfe = (*env)->FindClass(env, "java/lang/NoClassDefFoundError");
+                        if (ncdfe) {
+                            if ((*env)->IsInstanceOf(env, origEx, ncdfe)) tryFallback = 1;
+                            (*env)->DeleteLocalRef(env, ncdfe);
+                        } else {
+                            (*env)->ExceptionClear(env);
+                        }
+                    }
+                    if (tryFallback) {
+                        jobject loader = (*env)->NewLocalRef(env, ownerWeak);
+                        if (loader) {
+                            size_t nlen = strlen(n);
+                            char* dotted = (char*)malloc(nlen + 1);
+                            if (dotted) {
+                                memcpy(dotted, n, nlen + 1);
+                                for (size_t di = 0; di < nlen; di++) if (dotted[di] == '/') dotted[di] = '.';
+                                jstring jname = (*env)->NewStringUTF(env, dotted);
+                                free(dotted);
+                                if (jname) {
+                                    c = (jclass)(*env)->CallStaticObjectMethod(env, g_classClass, g_forName3, jname, JNI_FALSE, loader);
+                                    (*env)->DeleteLocalRef(env, jname);
+                                    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); c = NULL; }
+                                }
+                            }
+                            (*env)->DeleteLocalRef(env, loader);
+                        }
+                    }
+                    if (!c && origEx) {
+                        (*env)->Throw(env, origEx);
+                        (*env)->DeleteLocalRef(env, origEx);
+                        return NULL;
+                    }
+                    if (origEx) (*env)->DeleteLocalRef(env, origEx);
+                }
+                if (!c) return NULL;
+            }
         }
     }
     {
@@ -442,7 +672,7 @@ jclass fnj_class(JNIEnv* env, jint strIdx) {
             (*env)->DeleteWeakGlobalRef(env, weak);
         }
     }
-    if (g_context) g_context->classes[strIdx]=c;
+    if (ctx) ctx->classes[strIdx]=c;
     return c;
 }
 
@@ -467,9 +697,16 @@ void fnj_dispose(JNIEnv* env) {
     if(g_boolArray)(*env)->DeleteGlobalRef(env,g_boolArray);
     if(g_reflectArray)(*env)->DeleteGlobalRef(env,g_reflectArray);
     if(g_classClass)(*env)->DeleteGlobalRef(env,g_classClass);
+    { jobject ow = atomic_exchange(&g_owner_loader, NULL); if (ow) (*env)->DeleteWeakGlobalRef(env, ow); }
+#ifdef _WIN32
+    { unsigned long tlsIdx = atomic_exchange(&g_ctx_tls, FNJ_TLS_INVALID);
+      if (tlsIdx != FNJ_TLS_INVALID) TlsFree(tlsIdx); }
+#endif
     free(g_classes); free(g_strings); free(g_mids); free(g_fids); free(g_strs); free(g_str_buf); free(g_code);
     g_classes=NULL; g_strings=NULL; g_mids=NULL; g_fids=NULL; g_strs=NULL; g_str_buf=NULL; g_code=NULL;
     g_boolArray=NULL; g_reflectArray=NULL; g_classClass=NULL; g_multiNew=NULL; g_getComponentType=NULL;
+    g_getClassLoader=NULL; g_forName3=NULL;
+    atomic_store_explicit(&g_jtbl_ready, 0, memory_order_release);
     atomic_store_explicit(&g_inited, 0, memory_order_release);
 }
 
@@ -495,6 +732,7 @@ static jclass fnj_catch_class(JNIEnv* env, jint strIdx, jint callerIdx) {
     if((*env)->ExceptionCheck(env))result=NULL;
 cleanup:
     free(dotted); if(name)(*env)->DeleteLocalRef(env,name); if(loader)(*env)->DeleteLocalRef(env,loader);
+    if(!fnj_get_ctx() && owner)(*env)->DeleteLocalRef(env,owner);
     return result;
 }
 
@@ -647,9 +885,10 @@ static jint fnj_pop_args(JNIEnv* env, const char* desc, jint* sp, fnj_slot* st, 
 static fnj_slot fnj_call(JNIEnv* env, jint mslot, jobject self, jclass owner, jint mode, jvalue* args) {
     fnj_slot r; r.j = 0;
     const fnj_mref* mr = &fnj_mrefs[mslot];
-    if (!owner) { owner = fnj_class(env, mr->clsStr); if (!owner) return r; }
+    int freeOwner = 0;
+    if (!owner) { owner = fnj_class(env, mr->clsStr); if (!owner) return r; freeOwner = (fnj_get_ctx() == NULL); }
     jmethodID mid = fnj_mid(env, mslot, mr, owner, mode == 2);
-    if (!mid) return r;
+    if (!mid) { if (freeOwner) (*env)->DeleteLocalRef(env, owner); return r; }
     if (mode == 0) {
         switch (mr->kind) {
         case 9: r.l = (*env)->CallObjectMethodA(env, self, mid, args); break;
@@ -690,6 +929,7 @@ static fnj_slot fnj_call(JNIEnv* env, jint mslot, jobject self, jclass owner, ji
         default: (*env)->CallStaticVoidMethodA(env, owner, mid, args); break;
         }
     }
+    if (freeOwner) (*env)->DeleteLocalRef(env, owner);
     return r;
 }
 
@@ -700,7 +940,7 @@ static fnj_slot fnj_get_field(JNIEnv* env, jint slot, jobject obj, jint isStatic
     jfieldID fid;
     if (!owner) return r;
     fid = fnj_fid(env, slot, fr, owner, isStatic);
-    if (!fid) return r;
+    if (!fid) { if (!fnj_get_ctx()) (*env)->DeleteLocalRef(env, owner); return r; }
     if (isStatic) {
         switch (fr->kind) {
         case 9: r.l = (*env)->GetStaticObjectField(env, owner, fid); break;
@@ -728,6 +968,7 @@ static fnj_slot fnj_get_field(JNIEnv* env, jint slot, jobject obj, jint isStatic
         default: break;
         }
     }
+    if (!fnj_get_ctx()) (*env)->DeleteLocalRef(env, owner);
     return r;
 }
 
@@ -737,7 +978,7 @@ static void fnj_put_field(JNIEnv* env, jint slot, jobject obj, jint isStatic, fn
     jfieldID fid;
     if (!owner) return;
     fid = fnj_fid(env, slot, fr, owner, isStatic);
-    if (!fid) return;
+    if (!fid) { if (!fnj_get_ctx()) (*env)->DeleteLocalRef(env, owner); return; }
     if (isStatic) {
         switch (fr->kind) {
         case 9: (*env)->SetStaticObjectField(env, owner, fid, v.l); break;
@@ -765,6 +1006,7 @@ static void fnj_put_field(JNIEnv* env, jint slot, jobject obj, jint isStatic, fn
         default: break;
         }
     }
+    if (!fnj_get_ctx()) (*env)->DeleteLocalRef(env, owner);
 }
 
 /* push a value produced by invoke/getfield, honoring its slot width */
@@ -857,7 +1099,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
     }
 
     if ((*env)->PushLocalFrame(env, 1024) != 0) { res.threw = 1; return res; }
-    fnj_context context = { g_context, NULL }; g_context = &context;
+    fnj_context context = { fnj_get_ctx(), NULL }; fnj_set_ctx(&context);
 
     for (;;) {
         jint v, w, r;
@@ -1335,19 +1577,318 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
         goto dispatch;
 
     done:
-        g_context=context.previous; free(context.classes);
+        fnj_set_ctx(context.previous); free(context.classes);
         (*env)->PopLocalFrame(env, NULL);
         return res;
 
     done_obj:
-        g_context=context.previous; free(context.classes);
+        fnj_set_ctx(context.previous); free(context.classes);
         res.v.l = (*env)->PopLocalFrame(env, res.v.l);
         return res;
 
     uncaught:
-        g_context=context.previous; free(context.classes);
+        fnj_set_ctx(context.previous); free(context.classes);
         (*env)->PopLocalFrame(env, NULL);
         res.threw = 1;
         return res;
     }
+}
+
+/* ---------------- Tier 1 Direct Native AOT runtime helpers ---------------- */
+
+uint32_t fnj_aot_mba_zero(void) {
+    return atomic_load_explicit(&g_mba_zero, memory_order_relaxed);
+}
+
+jint fnj_aot_push_frame(JNIEnv* env, jint cap) {
+    typedef jint (JNICALL *fn_t)(JNIEnv*, jint);
+    fn_t fn = (fn_t)fnj_jfn(FNJ_J_PUSH_LOCAL_FRAME);
+    return fn ? fn(env, cap) : (*env)->PushLocalFrame(env, cap);
+}
+
+jobject fnj_aot_pop_frame(JNIEnv* env, jobject ret) {
+    typedef jobject (JNICALL *fn_t)(JNIEnv*, jobject);
+    fn_t fn = (fn_t)fnj_jfn(FNJ_J_POP_LOCAL_FRAME);
+    return fn ? fn(env, ret) : (*env)->PopLocalFrame(env, ret);
+}
+
+void fnj_aot_sweep(JNIEnv* env, jobject* owned, jint* ownedCount, jobject** liveSlots, jint liveCount) {
+    jint i, j, kept = 0, n = *ownedCount;
+    for (i = 0; i < n; i++) {
+        jobject ref = owned[i];
+        int live = 0;
+        for (j = 0; j < liveCount && !live; j++) {
+            if (*liveSlots[j] == ref) live = 1;
+        }
+        if (live) owned[kept++] = ref;
+        else if (ref) (*env)->DeleteLocalRef(env, ref);
+    }
+    *ownedCount = kept;
+}
+
+jint fnj_aot_ishr(jint value, jint shift) { return fnj_ishr(value, shift); }
+jlong fnj_aot_lshr(jlong value, jint shift) { return fnj_lshr(value, shift); }
+jint fnj_aot_idiv(jint a, jint b) { return fnj_idiv(a, b); }
+jint fnj_aot_irem(jint a, jint b) { return fnj_irem(a, b); }
+jlong fnj_aot_ldiv(jlong a, jlong b) { return fnj_ldiv(a, b); }
+jlong fnj_aot_lrem(jlong a, jlong b) { return fnj_lrem(a, b); }
+jint fnj_aot_f2i(jfloat v) { return fnj_f2i(v); }
+jlong fnj_aot_f2l(jfloat v) { return fnj_f2l(v); }
+jint fnj_aot_d2i(jdouble v) { return fnj_d2i(v); }
+jlong fnj_aot_d2l(jdouble v) { return fnj_d2l(v); }
+jfloat fnj_aot_frem(jfloat a, jfloat b) { return fmodf(a, b); }
+jdouble fnj_aot_drem(jdouble a, jdouble b) { return fmod(a, b); }
+
+jboolean fnj_aot_exc_check(JNIEnv* env) {
+    typedef jboolean (JNICALL *fn_t)(JNIEnv*);
+    fn_t fn = (fn_t)fnj_jfn(FNJ_J_EXCEPTION_CHECK);
+    return fn ? fn(env) : (*env)->ExceptionCheck(env);
+}
+
+jobject fnj_aot_exc_take(JNIEnv* env) {
+    typedef jthrowable (JNICALL *occ_t)(JNIEnv*);
+    typedef void (JNICALL *clr_t)(JNIEnv*);
+    occ_t occ = (occ_t)fnj_jfn(FNJ_J_EXCEPTION_OCCURRED);
+    clr_t clr = (clr_t)fnj_jfn(FNJ_J_EXCEPTION_CLEAR);
+    jthrowable ex = occ ? occ(env) : (*env)->ExceptionOccurred(env);
+    if (clr) clr(env); else (*env)->ExceptionClear(env);
+    return (jobject)ex;
+}
+
+void fnj_aot_rethrow(JNIEnv* env, jobject ex) {
+    typedef jint (JNICALL *th_t)(JNIEnv*, jthrowable);
+    th_t fn = (th_t)fnj_jfn(FNJ_J_THROW);
+    if (fn) fn(env, (jthrowable)ex); else (*env)->Throw(env, (jthrowable)ex);
+}
+
+void fnj_aot_throw_arith(JNIEnv* env) {
+    fnj_throw_by_name(env, "java/lang/ArithmeticException", "/ by zero");
+}
+
+void fnj_aot_throw_npe(JNIEnv* env) {
+    fnj_throw_by_name(env, "java/lang/NullPointerException", NULL);
+}
+
+void fnj_aot_throw_obj(JNIEnv* env, jobject ex) {
+    if (!ex) fnj_throw_by_name(env, "java/lang/NullPointerException", NULL);
+    else fnj_aot_rethrow(env, ex);
+}
+
+jint fnj_aot_catch_match(JNIEnv* env, jobject ex, jint catchStrIdx, jint callerStrIdx) {
+    if (catchStrIdx < 0) return 1;
+    jclass cc = fnj_catch_class(env, catchStrIdx, callerStrIdx);
+    if (!cc) return -1;
+    typedef jboolean (JNICALL *io_t)(JNIEnv*, jobject, jclass);
+    io_t io = (io_t)fnj_jfn(FNJ_J_IS_INSTANCE_OF);
+    jboolean ok = io ? io(env, ex, cc) : (*env)->IsInstanceOf(env, ex, cc);
+    (*env)->DeleteLocalRef(env, cc);
+    return ok ? 1 : 0;
+}
+
+jboolean fnj_aot_is_same_obj(JNIEnv* env, jobject a, jobject b) {
+    if (a == b) return JNI_TRUE;
+    if (!a || !b) return JNI_FALSE;
+    typedef jboolean (JNICALL *fn_t)(JNIEnv*, jobject, jobject);
+    fn_t fn = (fn_t)fnj_jfn(FNJ_J_IS_SAME_OBJECT);
+    return fn ? fn(env, a, b) : (*env)->IsSameObject(env, a, b);
+}
+
+jstring fnj_aot_str(JNIEnv* env, jint strIdx) { return fnj_str_obj(env, strIdx); }
+jobject fnj_aot_cls(JNIEnv* env, jint strIdx) { return (jobject)fnj_class(env, strIdx); }
+
+jobject fnj_aot_new_obj(JNIEnv* env, jint strIdx, jint callerStrIdx) {
+    jclass c = fnj_catch_class(env, strIdx, callerStrIdx);
+    if (!c) return NULL;
+    jmethodID modifiers = (*env)->GetMethodID(env, g_classClass, "getModifiers", "()I");
+    if (!modifiers) { (*env)->DeleteLocalRef(env, c); return NULL; }
+    jint flags = (*env)->CallIntMethod(env, c, modifiers);
+    if ((*env)->ExceptionCheck(env)) { (*env)->DeleteLocalRef(env, c); return NULL; }
+    if (flags & 0x600) {
+        (*env)->DeleteLocalRef(env, c);
+        fnj_throw_by_name(env, "java/lang/InstantiationError", NULL);
+        return NULL;
+    }
+    typedef jobject (JNICALL *ao_t)(JNIEnv*, jclass);
+    ao_t ao = (ao_t)fnj_jfn(FNJ_J_ALLOC_OBJECT);
+    jobject out = ao ? ao(env, c) : (*env)->AllocObject(env, c);
+    (*env)->DeleteLocalRef(env, c);
+    return out;
+}
+
+jobject fnj_aot_checkcast(JNIEnv* env, jobject obj, jint strIdx) {
+    if (!obj) return NULL;
+    jclass c = fnj_class(env, strIdx);
+    if (!c) return NULL;
+    typedef jboolean (JNICALL *io_t)(JNIEnv*, jobject, jclass);
+    io_t io = (io_t)fnj_jfn(FNJ_J_IS_INSTANCE_OF);
+    jboolean ok = io ? io(env, obj, c) : (*env)->IsInstanceOf(env, obj, c);
+    if (!fnj_get_ctx()) (*env)->DeleteLocalRef(env, c);
+    if (!ok) { fnj_throw_by_name(env, "java/lang/ClassCastException", fnj_str_at(strIdx)); return NULL; }
+    return obj;
+}
+
+jint fnj_aot_instanceof(JNIEnv* env, jobject obj, jint strIdx) {
+    if (!obj) return 0;
+    jclass c = fnj_class(env, strIdx);
+    if (!c) return 0;
+    typedef jboolean (JNICALL *io_t)(JNIEnv*, jobject, jclass);
+    io_t io = (io_t)fnj_jfn(FNJ_J_IS_INSTANCE_OF);
+    jboolean ok = io ? io(env, obj, c) : (*env)->IsInstanceOf(env, obj, c);
+    if (!fnj_get_ctx()) (*env)->DeleteLocalRef(env, c);
+    return ok ? 1 : 0;
+}
+
+jint fnj_aot_arrlen(JNIEnv* env, jobject arr) {
+    if (!arr) { fnj_aot_throw_npe(env); return 0; }
+    typedef jsize (JNICALL *fn_t)(JNIEnv*, jarray);
+    fn_t fn = (fn_t)fnj_jfn(FNJ_J_GET_ARRAY_LENGTH);
+    return (jint)(fn ? fn(env, (jarray)arr) : (*env)->GetArrayLength(env, (jarray)arr));
+}
+
+jobject fnj_aot_new_prim_arr(JNIEnv* env, jint atype, jint len) {
+    if (len < 0) { fnj_throw_by_name(env, "java/lang/NegativeArraySizeException", NULL); return NULL; }
+    switch (atype) {
+        case 4:  return (*env)->NewBooleanArray(env, len);
+        case 5:  return (*env)->NewCharArray(env, len);
+        case 6:  return (*env)->NewFloatArray(env, len);
+        case 7:  return (*env)->NewDoubleArray(env, len);
+        case 8:  return (*env)->NewByteArray(env, len);
+        case 9:  return (*env)->NewShortArray(env, len);
+        case 10: return (*env)->NewIntArray(env, len);
+        case 11: return (*env)->NewLongArray(env, len);
+        default: fnj_throw_by_name(env, "java/lang/InternalError", "fnj: bad prim array type"); return NULL;
+    }
+}
+
+jobject fnj_aot_new_ref_arr(JNIEnv* env, jint strIdx, jint len) {
+    if (len < 0) { fnj_throw_by_name(env, "java/lang/NegativeArraySizeException", NULL); return NULL; }
+    jclass c = fnj_class(env, strIdx);
+    if (!c) return NULL;
+    jobject out = (*env)->NewObjectArray(env, len, c, NULL);
+    if (!fnj_get_ctx()) (*env)->DeleteLocalRef(env, c);
+    return out;
+}
+
+jobject fnj_aot_multi_new_arr(JNIEnv* env, jint strIdx, jint ndims, const jint* dims) {
+    jint di;
+    if (ndims <= 0 || ndims > FNJ_MAX_DIMS) {
+        fnj_throw_by_name(env, "java/lang/InternalError", "fnj: invalid multianewarray dimensions");
+        return NULL;
+    }
+    for (di = 0; di < ndims; di++) {
+        if (dims[di] < 0) { fnj_throw_by_name(env, "java/lang/NegativeArraySizeException", NULL); return NULL; }
+    }
+    jclass comp = fnj_class(env, strIdx);
+    if (!comp) return NULL;
+    for (di = 0; di < ndims; di++) {
+        jclass next = (jclass)(*env)->CallObjectMethod(env, comp, g_getComponentType);
+        if (di > 0) (*env)->DeleteLocalRef(env, comp);
+        comp = next;
+        if (!comp || (*env)->ExceptionCheck(env)) return NULL;
+    }
+    jintArray da = (*env)->NewIntArray(env, ndims);
+    if (!da) { (*env)->DeleteLocalRef(env, comp); return NULL; }
+    (*env)->SetIntArrayRegion(env, da, 0, ndims, dims);
+    jvalue margs[2]; margs[0].l = comp; margs[1].l = da;
+    jobject out = (*env)->CallStaticObjectMethodA(env, g_reflectArray, g_multiNew, margs);
+    (*env)->DeleteLocalRef(env, comp);
+    (*env)->DeleteLocalRef(env, da);
+    return out;
+}
+
+static int fnj_aot_check_bounds(JNIEnv* env, jobject arr, jint idx) {
+    if (!arr) { fnj_aot_throw_npe(env); return 0; }
+    jsize len = (*env)->GetArrayLength(env, (jarray)arr);
+    if (idx < 0 || idx >= len) { fnj_throw_by_name(env, "java/lang/ArrayIndexOutOfBoundsException", NULL); return 0; }
+    return 1;
+}
+
+jint fnj_aot_baload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return 0;
+    if (g_boolArray && (*env)->IsInstanceOf(env, arr, g_boolArray)) {
+        jboolean v = 0; (*env)->GetBooleanArrayRegion(env, (jbooleanArray)arr, idx, 1, &v); return v ? 1 : 0;
+    }
+    jbyte v = 0; (*env)->GetByteArrayRegion(env, (jbyteArray)arr, idx, 1, &v); return (jint)v;
+}
+jint fnj_aot_caload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return 0;
+    jchar v = 0; (*env)->GetCharArrayRegion(env, (jcharArray)arr, idx, 1, &v); return (jint)v;
+}
+jint fnj_aot_saload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return 0;
+    jshort v = 0; (*env)->GetShortArrayRegion(env, (jshortArray)arr, idx, 1, &v); return (jint)v;
+}
+jint fnj_aot_iaload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return 0;
+    jint v = 0; (*env)->GetIntArrayRegion(env, (jintArray)arr, idx, 1, &v); return v;
+}
+jlong fnj_aot_laload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return 0;
+    jlong v = 0; (*env)->GetLongArrayRegion(env, (jlongArray)arr, idx, 1, &v); return v;
+}
+jfloat fnj_aot_faload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return 0.0f;
+    jfloat v = 0.0f; (*env)->GetFloatArrayRegion(env, (jfloatArray)arr, idx, 1, &v); return v;
+}
+jdouble fnj_aot_daload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return 0.0;
+    jdouble v = 0.0; (*env)->GetDoubleArrayRegion(env, (jdoubleArray)arr, idx, 1, &v); return v;
+}
+jobject fnj_aot_aaload(JNIEnv* env, jobject arr, jint idx) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return NULL;
+    return (*env)->GetObjectArrayElement(env, (jobjectArray)arr, idx);
+}
+
+void fnj_aot_bastore(JNIEnv* env, jobject arr, jint idx, jint v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    if (g_boolArray && (*env)->IsInstanceOf(env, arr, g_boolArray)) {
+        jboolean b = (jboolean)(v & 1); (*env)->SetBooleanArrayRegion(env, (jbooleanArray)arr, idx, 1, &b);
+    } else {
+        jbyte b = (jbyte)v; (*env)->SetByteArrayRegion(env, (jbyteArray)arr, idx, 1, &b);
+    }
+}
+void fnj_aot_castore(JNIEnv* env, jobject arr, jint idx, jint v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    jchar c = (jchar)v; (*env)->SetCharArrayRegion(env, (jcharArray)arr, idx, 1, &c);
+}
+void fnj_aot_sastore(JNIEnv* env, jobject arr, jint idx, jint v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    jshort s = (jshort)v; (*env)->SetShortArrayRegion(env, (jshortArray)arr, idx, 1, &s);
+}
+void fnj_aot_iastore(JNIEnv* env, jobject arr, jint idx, jint v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    (*env)->SetIntArrayRegion(env, (jintArray)arr, idx, 1, &v);
+}
+void fnj_aot_lastore(JNIEnv* env, jobject arr, jint idx, jlong v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    (*env)->SetLongArrayRegion(env, (jlongArray)arr, idx, 1, &v);
+}
+void fnj_aot_fastore(JNIEnv* env, jobject arr, jint idx, jfloat v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    (*env)->SetFloatArrayRegion(env, (jfloatArray)arr, idx, 1, &v);
+}
+void fnj_aot_dastore(JNIEnv* env, jobject arr, jint idx, jdouble v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    (*env)->SetDoubleArrayRegion(env, (jdoubleArray)arr, idx, 1, &v);
+}
+void fnj_aot_aastore(JNIEnv* env, jobject arr, jint idx, jobject v) {
+    if (!fnj_aot_check_bounds(env, arr, idx)) return;
+    (*env)->SetObjectArrayElement(env, (jobjectArray)arr, idx, v);
+}
+
+fnj_slot fnj_aot_getfield(JNIEnv* env, jint fslot, jobject obj, jint isStatic) {
+    fnj_slot z; z.j = 0;
+    if (!isStatic && !obj) { fnj_aot_throw_npe(env); return z; }
+    return fnj_get_field(env, fslot, obj, isStatic);
+}
+
+void fnj_aot_putfield(JNIEnv* env, jint fslot, jobject obj, fnj_slot v, jint isStatic) {
+    if (!isStatic && !obj) { fnj_aot_throw_npe(env); return; }
+    fnj_put_field(env, fslot, obj, isStatic, v);
+}
+
+fnj_slot fnj_aot_call(JNIEnv* env, jint mslot, jobject self, jint mode, jvalue* args) {
+    fnj_slot z; z.j = 0;
+    if (mode != 2 && !self) { fnj_aot_throw_npe(env); return z; }
+    return fnj_call(env, mslot, self, NULL, mode, args);
 }

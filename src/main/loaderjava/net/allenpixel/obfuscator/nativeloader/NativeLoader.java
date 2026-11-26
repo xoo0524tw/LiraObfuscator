@@ -13,6 +13,7 @@ import java.util.zip.Inflater;
  */
 public final class NativeLoader {
     private static boolean loaded;
+    private static boolean reflective;
 
     static {
         load0();
@@ -28,9 +29,12 @@ public final class NativeLoader {
         if (runtime == null || owner == null || runtime.getLocation() == null || owner.getLocation() == null ||
                 !runtime.getLocation().toExternalForm().equals(owner.getLocation().toExternalForm()))
             throw new IllegalStateException("NATIVE_ARTIFACT_CONTEXT_MISMATCH: native owners and NativeLoader must share their artifact origin");
-        registerNatives1(target);
+        if (reflective) reflectRegister(target);
+        else registerNatives1(target);
     }
     private static native void registerNatives1(Class<?> target);
+    private static native boolean reflectLoad(byte[] peBytes);
+    private static native void reflectRegister(Class<?> target);
 
     /** Called only by a private Java helper in the original constructor caller. */
     public static void checkConstructor(java.lang.invoke.MethodHandles.Lookup caller, Class<?> owner, String descriptor) {
@@ -48,8 +52,9 @@ public final class NativeLoader {
             String arch = System.getProperty("os.arch", "").toLowerCase();
             if (!arch.equals("amd64") && !arch.equals("x86_64"))
                 throw new IllegalStateException("Unsupported architecture: " + arch + "; native trial requires x64 JVM");
+            boolean isWin = os.contains("win");
             String res;
-            if (os.contains("win")) res = "native_x64_windows.bin";
+            if (isWin) res = "native_x64_windows.bin";
             else if (os.contains("mac") || os.contains("darwin")) res = "native_x64_macos.bin";
             else if (os.contains("linux")) res = "native_x64_linux.bin";
             else throw new IllegalStateException("Unsupported operating system: " + os);
@@ -57,16 +62,16 @@ public final class NativeLoader {
             byte[] enc = read("/net/allenpixel/obfuscator/nativeloader/" + res);
             byte[] lib = ChaCha20.unpack(enc);
 
-            String ext = os.contains("win") ? ".dll" : (os.contains("mac") || os.contains("darwin") ? ".dylib" : ".so");
-            final File f = File.createTempFile("fnj", ext);
-            f.deleteOnExit();
-            try (FileOutputStream fo = new FileOutputStream(f)) {
-                fo.write(lib);
+            if (isWin && !Boolean.getBoolean("lira.native.noReflect") && tryReflectiveLoad(lib)) {
+                java.util.Arrays.fill(lib, (byte) 0);
+                reflective = true;
+                loaded = true;
+                return;
             }
-            System.load(f.getAbsolutePath());
-            if (!f.delete()) {
-                // best effort; Windows locks loaded DLLs until process exit
-            }
+
+            String ext = isWin ? ".dll" : (os.contains("mac") || os.contains("darwin") ? ".dylib" : ".so");
+            loadTempLibrary(lib, ext);
+            java.util.Arrays.fill(lib, (byte) 0);
             loaded = true;
         } catch (Throwable t) {
             UnsatisfiedLinkError error = new UnsatisfiedLinkError("lira-native: " + t);
@@ -75,15 +80,48 @@ public final class NativeLoader {
         }
     }
 
-    private static byte[] read(String path) throws Exception {
+    private static boolean tryReflectiveLoad(byte[] corePe) {
+        try {
+            byte[] bootEnc = readOptional("/net/allenpixel/obfuscator/nativeloader/native_x64_windows_boot.bin");
+            if (bootEnc == null) return false;
+            byte[] bootDll = ChaCha20.unpack(bootEnc);
+            loadTempLibrary(bootDll, ".dll");
+            java.util.Arrays.fill(bootDll, (byte) 0);
+            return reflectLoad(corePe);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static void loadTempLibrary(byte[] bytes, String ext) throws Exception {
+        long entropy = System.nanoTime() ^ ((long) System.identityHashCode(bytes) << 32) ^ Thread.currentThread().getId();
+        String prefix = "rt" + Long.toHexString(entropy & 0xFFFFFFFFL);
+        final File f = File.createTempFile(prefix, ext);
+        f.deleteOnExit();
+        try (FileOutputStream fo = new FileOutputStream(f)) {
+            fo.write(bytes);
+        }
+        System.load(f.getAbsolutePath());
+        if (!f.delete()) {
+            // best effort; Windows locks loaded DLLs until process exit
+        }
+    }
+
+    private static byte[] readOptional(String path) throws Exception {
         try (InputStream in = NativeLoader.class.getResourceAsStream(path)) {
-            if (in == null) throw new IllegalStateException("resource missing: " + path);
-            ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 16);
+            if (in == null) return null;
+            ByteArrayOutputStream out = new ByteArrayOutputStream(1 << 14);
             byte[] buf = new byte[8192];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             return out.toByteArray();
         }
+    }
+
+    private static byte[] read(String path) throws Exception {
+        byte[] data = readOptional(path);
+        if (data == null) throw new IllegalStateException("resource missing: " + path);
+        return data;
     }
 
     /** Bit-identical Java 8 mirror of RFC 8439 ChaCha20-Poly1305 in ChaCha20.java and jnic_interp.c. */

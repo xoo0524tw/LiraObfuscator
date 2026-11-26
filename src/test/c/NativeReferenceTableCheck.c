@@ -112,7 +112,7 @@ int main(void) {
     fflush(stdout);
     check(tiny < 11000, "tiny native entry stack budget");
     check(maximum > tiny + 3500 && maximum < 16000, "declared maximum frame retains full slot capacity");
-    check(pushes == 2 && pops == 2 && !g_context, "native entry cleanup restores context");
+    check(pushes == 2 && pops == 2 && !fnj_get_ctx(), "native entry cleanup restores context");
     for (jint index = 2; index < 6; index++) {
         fnj_result rejected = fnj_exec(&env, index, NULL, NULL);
         check(rejected.threw && pushes == 2, "invalid shape rejected before variable allocation/JNI frame");
@@ -185,7 +185,36 @@ int main(void) {
         check(memcmp(unmasked, rfc_key, 32) == 0, "masked key unmasking matches Java BlobPacker.maskKey");
     }
 
-    printf("Native reference/frame/AEAD checks passed: %d; max live=%d, threshold=%d, capacity=%d; tiny=%llu, maximum=%llu bytes\n",
+    /* S3 indirect JNIEnv table, agent detector, and Tier 1 AOT helper checks */
+    {
+        fnj_jtbl_init(&env);
+        check(atomic_load_explicit(&g_jtbl_ready, memory_order_acquire) == 1, "indirect JNIEnv table initialized");
+        check(fnj_jfn(FNJ_J_FIND_CLASS) == (void*)find_error, "indirect FindClass unmask matches");
+        check(fnj_jfn(FNJ_J_PUSH_LOCAL_FRAME) == (void*)push_frame, "indirect PushLocalFrame unmask matches");
+        check(fnj_jfn(FNJ_J_ALLOC_OBJECT) == NULL, "unset indirect JNI slot returns NULL");
+        check(fnj_aot_mba_zero() == 0u, "MBA runtime zero is 0");
+        (void)fnj_detect_agents();
+        check(fnj_aot_idiv(INT32_MIN, -1) == INT32_MIN, "AOT idiv MIN_VALUE/-1 wraps");
+        check(fnj_aot_irem(INT32_MIN, -1) == 0, "AOT irem MIN_VALUE%-1 is 0");
+        check(fnj_aot_ldiv(INT64_MIN, -1) == INT64_MIN, "AOT ldiv MIN_VALUE/-1 wraps");
+        check(fnj_aot_lrem(INT64_MIN, -1) == 0, "AOT lrem MIN_VALUE%-1 is 0");
+        check(fnj_aot_ishr(-16, 2) == -4, "AOT ishr arithmetic right shift");
+        check(fnj_aot_lshr(-16LL, 2) == -4LL, "AOT lshr arithmetic right shift");
+        check(fnj_aot_f2i(NAN) == 0 && fnj_aot_d2i(NAN) == 0, "AOT NaN to int is 0");
+        check(fnj_aot_f2l(NAN) == 0 && fnj_aot_d2l(NAN) == 0, "AOT NaN to long is 0");
+        check(fnj_aot_d2i(1e30) == INT32_MAX && fnj_aot_d2i(-1e30) == INT32_MIN, "AOT d2i clamps");
+        check(fnj_aot_d2l(1e30) == INT64_MAX && fnj_aot_d2l(-1e30) == INT64_MIN, "AOT d2l clamps");
+
+        jobject aot_live_a = handle(500), aot_live_b = handle(501);
+        jobject* live_slots[2] = { &aot_live_a, &aot_live_b };
+        jobject owned[4] = { handle(500), handle(502), handle(501), handle(503) };
+        jint owned_n = 4;
+        deleted = 0;
+        fnj_aot_sweep(&env, owned, &owned_n, live_slots, 2);
+        check(owned_n == 2 && deleted == 2, "AOT sweep deletes only dead local refs");
+    }
+
+    printf("Native reference/frame/AEAD/S3 checks passed: %d; max live=%d, threshold=%d, capacity=%d; tiny=%llu, maximum=%llu bytes\n",
            checks, live, FNJ_REF_LIMIT, FNJ_REF_LIMIT + 2, (unsigned long long)tiny, (unsigned long long)maximum);
     return 0;
 }
