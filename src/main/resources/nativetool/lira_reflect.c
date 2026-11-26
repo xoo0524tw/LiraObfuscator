@@ -15,6 +15,7 @@
 typedef jint (JNICALL *fnj_onload_t)(JavaVM*, void*);
 typedef void (JNICALL *fnj_onunload_t)(JavaVM*, void*);
 typedef void (JNICALL *fnj_reg1_t)(JNIEnv*, jclass, jobject);
+typedef jlong (JNICALL *fnj_env0_t)(JNIEnv*, jclass);
 typedef BOOL (WINAPI *fnj_dllmain_t)(HINSTANCE, DWORD, LPVOID);
 
 static JavaVM* g_vm;
@@ -23,6 +24,7 @@ static SIZE_T g_image_size;
 static fnj_dllmain_t g_core_dllmain;
 static fnj_onunload_t g_core_onunload;
 static _Atomic(uintptr_t) g_core_reg;
+static _Atomic(uintptr_t) g_core_env;
 static atomic_flag g_load_lock = ATOMIC_FLAG_INIT;
 
 static DWORD section_protect(DWORD ch) {
@@ -75,6 +77,7 @@ JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* reserved) {
     (void)reserved;
     if (g_core_onunload && vm) g_core_onunload(vm, NULL);
     atomic_store_explicit(&g_core_reg, 0u, memory_order_release);
+    atomic_store_explicit(&g_core_env, 0u, memory_order_release);
     g_core_onunload = NULL;
     if (g_image) {
         cleanup_image(g_image, g_core_dllmain, 1);
@@ -222,6 +225,8 @@ JNIEXPORT jboolean JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoa
         fnj_onunload_t coreOnUnload = (fnj_onunload_t)find_export(base, imageSize, opt, "JNI_OnUnload");
         fnj_reg1_t coreReg1 = (fnj_reg1_t)find_export(base, imageSize, opt,
                 "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_registerNatives1");
+        fnj_env0_t coreEnv0 = (fnj_env0_t)find_export(base, imageSize, opt,
+                "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_envelope0");
         if (!coreOnLoad || !coreReg1) break;
 
         /* Apply W^X section protections */
@@ -250,6 +255,7 @@ JNIEXPORT jboolean JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoa
         g_image_size = imageSize;
         g_core_dllmain = dllmain;
         g_core_onunload = coreOnUnload;
+        atomic_store_explicit(&g_core_env, (uintptr_t)(const void*)coreEnv0, memory_order_release);
         atomic_store_explicit(&g_core_reg, (uintptr_t)(const void*)coreReg1, memory_order_release);
         ok = JNI_TRUE;
     } while (0);
@@ -270,5 +276,11 @@ JNIEXPORT void JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_
         jclass err = (*env)->FindClass(env, "java/lang/UnsatisfiedLinkError");
         if (err) (*env)->ThrowNew(env, err, "reflective core not loaded");
     }
+}
+
+JNIEXPORT jlong JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_reflectEnvelope(
+        JNIEnv* env, jclass clazz) {
+    fnj_env0_t fn = (fnj_env0_t)(void*)atomic_load_explicit(&g_core_env, memory_order_acquire);
+    return fn ? fn(env, clazz) : 0LL;
 }
 #endif

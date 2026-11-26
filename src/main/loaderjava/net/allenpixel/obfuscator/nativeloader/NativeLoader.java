@@ -14,12 +14,18 @@ import java.util.zip.Inflater;
 public final class NativeLoader {
     private static boolean loaded;
     private static boolean reflective;
+    private static volatile long envelope;
 
     static {
         load0();
     }
 
     private NativeLoader() {}
+
+    /** Cross-layer capability envelope published once at native init (zero JNI overhead on hot reads). */
+    public static long capabilityEnvelope() {
+        return envelope;
+    }
 
     public static void registerNatives0(Class<?> target) {
         if (target.getClassLoader() != NativeLoader.class.getClassLoader())
@@ -33,8 +39,10 @@ public final class NativeLoader {
         else registerNatives1(target);
     }
     private static native void registerNatives1(Class<?> target);
+    private static native long envelope0();
     private static native boolean reflectLoad(byte[] peBytes);
     private static native void reflectRegister(Class<?> target);
+    private static native long reflectEnvelope();
 
     /** Called only by a private Java helper in the original constructor caller. */
     public static void checkConstructor(java.lang.invoke.MethodHandles.Lookup caller, Class<?> owner, String descriptor) {
@@ -65,6 +73,7 @@ public final class NativeLoader {
             if (isWin && !Boolean.getBoolean("lira.native.noReflect") && tryReflectiveLoad(lib)) {
                 java.util.Arrays.fill(lib, (byte) 0);
                 reflective = true;
+                envelope = reflectEnvelope();
                 loaded = true;
                 return;
             }
@@ -72,6 +81,7 @@ public final class NativeLoader {
             String ext = isWin ? ".dll" : (os.contains("mac") || os.contains("darwin") ? ".dylib" : ".so");
             loadTempLibrary(lib, ext);
             java.util.Arrays.fill(lib, (byte) 0);
+            envelope = envelope0();
             loaded = true;
         } catch (Throwable t) {
             UnsatisfiedLinkError error = new UnsatisfiedLinkError("lira-native: " + t);

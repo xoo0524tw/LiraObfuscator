@@ -16,6 +16,11 @@ public final class CodePoolGen {
 
     public static byte[] generate(String selfName, List<VmMethod> methods, Renamer ren,
                                   VmEncoder enc, Random rnd) {
+        return generate(selfName, methods, ren, enc, rnd, false, 0L);
+    }
+
+    public static byte[] generate(String selfName, List<VmMethod> methods, Renamer ren,
+                                  VmEncoder enc, Random rnd, boolean coupleNativeEnvelope, long expectedEnvelope) {
         ClassFile cf = new ClassFile();
         cf.minor = 0;
         cf.major = 52;
@@ -25,35 +30,55 @@ public final class CodePoolGen {
         int poolCls = cf.addClassRef(cf.addUtf8(ren.name("net/allenpixel/obfuscator/vmrt/Pool")));
         cf.interfaces = new int[]{poolCls};
 
-        String selfDesc = "L" + selfName + ";";
-        addField(cf, "INSTANCE", selfDesc);
-        addField(cf, "CODE", "[[I");
-        addField(cf, "CONSTS", "[[Ljava/lang/Object;");
-        addField(cf, "HANDLERS", "[[I");
-        addField(cf, "PCMAPS", "[[I");
-        addField(cf, "KEYS", "[I");
-        addField(cf, "EXCREG", "[I");
-        addField(cf, "CHECKSUMS", "[I");
-        addField(cf, "WCOUNTS", "[I");
-        addField(cf, "RCOUNTS", "[I");
-        addField(cf, "SITES", "[[I");
-        addField(cf, "ADPTS", "[[Ljava/lang/String;");
+        // Per-build randomized internal field & helper names (removes static CodePool fingerprints).
+        java.util.Set<String> usedNames = new java.util.HashSet<>();
+        usedNames.add("INSTANCE");
+        usedNames.add("install$");
+        String fCode = uniqueIdent(rnd, usedNames);
+        String fConsts = uniqueIdent(rnd, usedNames);
+        String fHandlers = uniqueIdent(rnd, usedNames);
+        String fPcmaps = uniqueIdent(rnd, usedNames);
+        String fKeys = uniqueIdent(rnd, usedNames);
+        String fExcreg = uniqueIdent(rnd, usedNames);
+        String fChecksums = uniqueIdent(rnd, usedNames);
+        String fWcounts = uniqueIdent(rnd, usedNames);
+        String fRcounts = uniqueIdent(rnd, usedNames);
+        String fSites = uniqueIdent(rnd, usedNames);
+        String fAdpts = uniqueIdent(rnd, usedNames);
+        String initPrefix = uniqueIdent(rnd, usedNames);
 
-        String vmName = ren.name("net/allenpixel/obfuscator/vmrt/VM");
+        String selfDesc = "L" + selfName + ";";
+        addField(cf, "INSTANCE", selfDesc, true);
+        addField(cf, fCode, "[[I", false);
+        addField(cf, fConsts, "[[Ljava/lang/Object;", false);
+        addField(cf, fHandlers, "[[I", false);
+        addField(cf, fPcmaps, "[[I", false);
+        addField(cf, fKeys, "[I", false);
+        addField(cf, fExcreg, "[I", false);
+        addField(cf, fChecksums, "[I", false);
+        addField(cf, fWcounts, "[I", false);
+        addField(cf, fRcounts, "[I", false);
+        addField(cf, fSites, "[[I", false);
+        addField(cf, fAdpts, "[[Ljava/lang/String;", false);
+
         int unpack = cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8(ren.name("net/allenpixel/obfuscator/vmrt/Isa"))),
                 cf.addUtf8("unpack"), cf.addUtf8("([Ljava/lang/String;II)[I"));
+        int envRef = coupleNativeEnvelope
+                ? cf.addMemberRef(Cp.METHODREF, cf.addClassRef(cf.addUtf8("net/allenpixel/obfuscator/nativeloader/NativeLoader")),
+                        cf.addUtf8("capabilityEnvelope"), cf.addUtf8("()J"))
+                : -1;
+        int envMix = coupleNativeEnvelope ? (int) (expectedEnvelope ^ (expectedEnvelope >>> 32)) : 0;
 
         int n = methods.size();
 
         // ---- helper methods that fill the tables, split to respect the 64KB method limit
-        int perHelper = 0;
         List<Integer[]> batches = new java.util.ArrayList<>();
         int start = 0;
         int est = 0;
         for (int i = 0; i < n; i++) {
             VmMethod m = methods.get(i);
             int cost = m.program.length * 2 + m.consts.size() * 40 + m.pcMap.length * 2
-                    + siteRow(m).length * 2 + 200;
+                    + siteRow(m).length * 2 + 240;
             if (est + cost > 24000 && i > start) { batches.add(new Integer[]{start, i}); start = i; est = 0; }
             est += cost;
         }
@@ -67,16 +92,16 @@ public final class CodePoolGen {
                 cf.addUtf8("<init>"), cf.addUtf8("()V")));
         cl.putstatic(cf.addMemberRef(Cp.FIELDREF, cf.thisClass,
                 cf.addUtf8("INSTANCE"), cf.addUtf8(selfDesc)));
-        emitIntArray(cl, cf, "KEYS", keyArray(methods));
-        emitIntArray(cl, cf, "EXCREG", excArray(methods));
-        emitIntArray(cl, cf, "CHECKSUMS", checksumArray(methods, enc));
-        emitIntArray(cl, cf, "WCOUNTS", countArray(methods, true));
-        emitIntArray(cl, cf, "RCOUNTS", countArray(methods, false));
-        emitOuterArrays(cl, cf, n);
+        emitIntArray(cl, cf, fKeys, keyArray(methods));
+        emitIntArray(cl, cf, fExcreg, excArray(methods));
+        emitIntArray(cl, cf, fChecksums, checksumArray(methods, enc));
+        emitIntArray(cl, cf, fWcounts, countArray(methods, true));
+        emitIntArray(cl, cf, fRcounts, countArray(methods, false));
+        emitOuterArrays(cl, cf, n, fCode, fConsts, fHandlers, fPcmaps, fSites, fAdpts);
         int k = 0;
         for (Integer[] b : batches) {
             cl.invokestatic(cf.addMemberRef(Cp.METHODREF, cf.thisClass,
-                    cf.addUtf8("init" + k++), cf.addUtf8("()V")));
+                    cf.addUtf8(initPrefix + k++), cf.addUtf8("()V")));
         }
         cl.op(Asm.VRETURN);
         addMethod(cf, "<clinit>", "()V", ClassFile.ACC_STATIC, cl, 12, 3);
@@ -85,9 +110,12 @@ public final class CodePoolGen {
         k = 0;
         for (Integer[] b : batches) {
             Asm h = new Asm(cf);
-            for (int i = b[0]; i < b[1]; i++) emitMethodData(h, cf, methods.get(i), i, enc, unpack, rnd);
+            for (int i = b[0]; i < b[1]; i++) {
+                emitMethodData(h, cf, methods.get(i), i, enc, unpack, envRef, envMix,
+                        fCode, fConsts, fHandlers, fPcmaps, fSites, fAdpts, rnd);
+            }
             h.op(Asm.VRETURN);
-            addMethod(cf, "init" + k, "()V", ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC, h, 8, 2);
+            addMethod(cf, initPrefix + k, "()V", ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC, h, 12, 2);
             k++;
         }
 
@@ -104,17 +132,17 @@ public final class CodePoolGen {
         addMethod(cf, "install$", "()V", ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, boot, 1, 0);
 
         // ---- Pool implementation
-        addPoolMethod(cf, "wCount", "(I)I", "WCOUNTS", "[I", 1);
-        addPoolMethod(cf, "rCount", "(I)I", "RCOUNTS", "[I", 1);
-        addPoolMethod(cf, "sites", "(I)[I", "SITES", "[[I", 0);
-        addPoolMethod(cf, "adapters", "(I)[Ljava/lang/String;", "ADPTS", "[[Ljava/lang/String;", 0);
-        addPoolMethod(cf, "code", "(I)[I", "CODE", "[[I", 0);
-        addPoolMethod(cf, "consts", "(I)[Ljava/lang/Object;", "CONSTS", "[[Ljava/lang/Object;", 0);
-        addPoolMethod(cf, "handlers", "(I)[I", "HANDLERS", "[[I", 0);
-        addPoolMethod(cf, "pcMap", "(I)[I", "PCMAPS", "[[I", 0);
-        addPoolMethod(cf, "excReg", "(I)I", "EXCREG", "[I", 1);
-        addPoolMethod(cf, "key", "(I)I", "KEYS", "[I", 1);
-        addPoolMethod(cf, "checksum", "(I)I", "CHECKSUMS", "[I", 1);
+        addPoolMethod(cf, "wCount", "(I)I", fWcounts, "[I", 1);
+        addPoolMethod(cf, "rCount", "(I)I", fRcounts, "[I", 1);
+        addPoolMethod(cf, "sites", "(I)[I", fSites, "[[I", 0);
+        addPoolMethod(cf, "adapters", "(I)[Ljava/lang/String;", fAdpts, "[[Ljava/lang/String;", 0);
+        addPoolMethod(cf, "code", "(I)[I", fCode, "[[I", 0);
+        addPoolMethod(cf, "consts", "(I)[Ljava/lang/Object;", fConsts, "[[Ljava/lang/Object;", 0);
+        addPoolMethod(cf, "handlers", "(I)[I", fHandlers, "[[I", 0);
+        addPoolMethod(cf, "pcMap", "(I)[I", fPcmaps, "[[I", 0);
+        addPoolMethod(cf, "excReg", "(I)I", fExcreg, "[I", 1);
+        addPoolMethod(cf, "key", "(I)I", fKeys, "[I", 1);
+        addPoolMethod(cf, "checksum", "(I)I", fChecksums, "[I", 1);
         Asm opcodeKey = new Asm(cf);
         opcodeKey.pushInt(enc.xorKey()); opcodeKey.op(Asm.IRETURN);
         addMethod(cf, "opcodeKey", "()I", ClassFile.ACC_PUBLIC, opcodeKey, 1, 1);
@@ -216,13 +244,15 @@ public final class CodePoolGen {
     }
 
     /** static Object[][] CONSTS = new Object[n][]; etc. */
-    private static void emitOuterArrays(Asm a, ClassFile cf, int n) {
-        outer(a, cf, "CODE", "[[I", "[I", n);
-        outer(a, cf, "CONSTS", "[[Ljava/lang/Object;", "[Ljava/lang/Object;", n);
-        outer(a, cf, "HANDLERS", "[[I", "[I", n);
-        outer(a, cf, "PCMAPS", "[[I", "[I", n);
-        outer(a, cf, "SITES", "[[I", "[I", n);
-        outer(a, cf, "ADPTS", "[[Ljava/lang/String;", "[Ljava/lang/String;", n);
+    private static void emitOuterArrays(Asm a, ClassFile cf, int n,
+                                        String fCode, String fConsts, String fHandlers,
+                                        String fPcmaps, String fSites, String fAdpts) {
+        outer(a, cf, fCode, "[[I", "[I", n);
+        outer(a, cf, fConsts, "[[Ljava/lang/Object;", "[Ljava/lang/Object;", n);
+        outer(a, cf, fHandlers, "[[I", "[I", n);
+        outer(a, cf, fPcmaps, "[[I", "[I", n);
+        outer(a, cf, fSites, "[[I", "[I", n);
+        outer(a, cf, fAdpts, "[[Ljava/lang/String;", "[Ljava/lang/String;", n);
     }
 
     private static void outer(Asm a, ClassFile cf, String field, String fieldDesc, String rowDesc, int n) {
@@ -232,21 +262,23 @@ public final class CodePoolGen {
     }
 
     private static void emitMethodData(Asm h, ClassFile cf, VmMethod m, int index, VmEncoder enc,
-                                       int unpack, Random rnd) {
-        // CODE[index] = VM.unpack(chunks, len, key)
-        int[] encProgram = enc.encode(m.program, m.opcodeWords, m.key);
-        storeStream(h, cf, index, "CODE", encProgram, m.key, unpack);
+                                       int unpack, int envRef, int envMix,
+                                       String fCode, String fConsts, String fHandlers,
+                                       String fPcmaps, String fSites, String fAdpts, Random rnd) {
+        // CODE[index] = Isa.unpack(chunks, len, key [^ envelopeMix])
+        int[] encProgram = enc.encode(m.program, m.opcodeWords, m.key ^ envMix);
+        storeStream(h, cf, index, fCode, encProgram, m.key, unpack, envRef);
         // HANDLERS[index]
-        storeStream(h, cf, index, "HANDLERS", VmEncoder.encryptIntArray(m.handlers, m.key + 1), m.key + 1, unpack);
+        storeStream(h, cf, index, fHandlers, VmEncoder.encryptIntArray(m.handlers, (m.key + 1) ^ envMix), m.key + 1, unpack, envRef);
         // PCMAPS[index]
-        storeStream(h, cf, index, "PCMAPS", VmEncoder.encryptIntArray(m.pcMap, m.key + 2), m.key + 2, unpack);
+        storeStream(h, cf, index, fPcmaps, VmEncoder.encryptIntArray(m.pcMap, (m.key + 2) ^ envMix), m.key + 2, unpack, envRef);
         // SITES[index]
-        storeStream(h, cf, index, "SITES", VmEncoder.encryptIntArray(siteRow(m), m.key + 3), m.key + 3, unpack);
+        storeStream(h, cf, index, fSites, VmEncoder.encryptIntArray(siteRow(m), (m.key + 3) ^ envMix), m.key + 3, unpack, envRef);
         // ADPTS[index] — one (encrypted) adapter name per site row; empty for legacy sites.
-        storeStringRow(h, cf, index, "ADPTS", adapterNames(m));
+        storeStringRow(h, cf, index, fAdpts, adapterNames(m));
         // CONSTS[index] = new Object[n]{...}
         int rowLocal = 0;
-        int cpRow = cf.addMemberRef(Cp.FIELDREF, cf.thisClass, cf.addUtf8("CONSTS"), cf.addUtf8("[[Ljava/lang/Object;"));
+        int cpRow = cf.addMemberRef(Cp.FIELDREF, cf.thisClass, cf.addUtf8(fConsts), cf.addUtf8("[[Ljava/lang/Object;"));
         h.pushInt(m.consts.size());
         h.anewarray(h.cpClass("java/lang/Object"));
         h.astore(rowLocal);
@@ -287,11 +319,22 @@ public final class CodePoolGen {
         h.op(Asm.AASTORE);
     }
 
-    private static void storeStream(Asm h, ClassFile cf, int index, String field, int[] data, int key, int unpack) {
+    private static void storeStream(Asm h, ClassFile cf, int index, String field, int[] data,
+                                    int key, int unpack, int envRef) {
         String[] chunks = VmEncoder.pack(data);
         emitStringArray(h, cf, chunks);
         h.pushInt(data.length);
         h.pushInt(key);
+        if (envRef >= 0) {
+            // Fold live 64-bit native capability envelope into decryption key (silent poisoning on tamper).
+            h.invokestatic(envRef);
+            h.op(0x5C);          // dup2
+            h.pushInt(32);
+            h.op(0x7D);          // lushr
+            h.op(0x83);          // lxor
+            h.op(0x88);          // l2i
+            h.op(0x82);          // ixor
+        }
         h.invokestatic(unpack);                        // -> int[]
         int local = 0;
         h.astore(local);
@@ -348,12 +391,25 @@ public final class CodePoolGen {
         }
     }
 
-    private static void addField(ClassFile cf, String name, String desc) {
+    private static void addField(ClassFile cf, String name, String desc, boolean isPublic) {
         ClassFile.Member f = new ClassFile.Member();
-        f.access = ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC;
+        f.access = (isPublic ? ClassFile.ACC_PUBLIC : ClassFile.ACC_PRIVATE) | ClassFile.ACC_STATIC;
         f.nameIdx = cf.addUtf8(name);
         f.descIdx = cf.addUtf8(desc);
         cf.fields.add(f);
+    }
+
+    private static String uniqueIdent(Random rnd, java.util.Set<String> used) {
+        for (;;) {
+            int len = 3 + rnd.nextInt(5);
+            StringBuilder sb = new StringBuilder(len);
+            for (int i = 0; i < len; i++) {
+                int c = rnd.nextInt(i == 0 ? 26 : 52);
+                sb.append(c < 26 ? (char) ('a' + c) : (char) ('A' + c - 26));
+            }
+            String s = sb.toString();
+            if (used.add(s)) return s;
+        }
     }
 
     private static void addMethod(ClassFile cf, String name, String desc, int access, Asm body,

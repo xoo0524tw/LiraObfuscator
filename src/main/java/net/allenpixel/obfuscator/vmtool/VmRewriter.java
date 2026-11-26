@@ -110,8 +110,15 @@ public final class VmRewriter {
     private final Set<String> matched = new LinkedHashSet<>();
     private String poolName;
     private java.util.function.Consumer<CapabilityRejected> rejectionObserver = e -> {};
+    private boolean coupleNativeEnvelope;
+    private long expectedNativeEnvelope;
     public VmRewriter onRejection(java.util.function.Consumer<CapabilityRejected> observer) {
         rejectionObserver = observer; return this;
+    }
+    public VmRewriter coupleNativeEnvelope(boolean enabled, long expectedEnvelope) {
+        this.coupleNativeEnvelope = enabled;
+        this.expectedNativeEnvelope = expectedEnvelope;
+        return this;
     }
 
     public VmRewriter(Set<String> selected, String annotationFqcn, boolean suggestOnly, long seed) {
@@ -360,7 +367,7 @@ public final class VmRewriter {
 
         for (VmMethod vm : all) collectSites(result, vm);
         VmEncoder enc = new VmEncoder(rnd);
-        result.poolBytes = CodePoolGen.generate(poolName, all, ren, enc, rnd);
+        result.poolBytes = CodePoolGen.generate(poolName, all, ren, enc, rnd, coupleNativeEnvelope, expectedNativeEnvelope);
         // The report names the features the generated pool actually requires, not the
         // Result's initializer: a typed conversion must record FEATURE_TYPED_INVOKE, and
         // the capability checker treats a stale 1 as a false statement in the evidence.
