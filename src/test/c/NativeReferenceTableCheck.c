@@ -214,7 +214,97 @@ int main(void) {
         check(owned_n == 2 && deleted == 2, "AOT sweep deletes only dead local refs");
     }
 
-    printf("Native reference/frame/AEAD/S3 checks passed: %d; max live=%d, threshold=%d, capacity=%d; tiny=%llu, maximum=%llu bytes\n",
+    /* S4 Tier 2 Native Register VM (FNJV ABI v1) loader bounds, superinstructions, and silent poisoning */
+    {
+        /* Reject malformed / truncated / bad-magic FNJV buffers */
+        unsigned char bad[16] = { 'B', 'A', 'D', '!', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        check(fnj_nvm_load_buffer(bad, 16, 0) != 0, "FNJV rejects short/bad-magic buffer");
+
+        /* Build a valid 1-method FNJV buffer with permuted opcodes + rolling keystream:
+         * int sumTo(int n):
+         *   w0 = param n, w1 = acc (0), w2 = i (0)
+         *   pc=0:  CONST_I32 w1, 0           (2 words: 0..1)
+         *   pc=2:  CONST_I32 w2, 0           (2 words: 2..3)
+         *   pc=4:  IADD w1, w1, w2           (2 words: 4..5)
+         *   pc=6:  IINC_IFLT w2, w2, w0, +1, -> pc=4  (4 words: 6..9)
+         *   pc=10: IADD_IMM w1, w1, 7        (3 words: 10..12)
+         *   pc=13: RET_W w1                  (1 word: 13)
+         */
+        uint32_t opMask = 0x5A3C1975u;
+        uint32_t mkey = 0x13579BDFu;
+        uint8_t perm[256], inv[256];
+        for (int i = 0; i < 256; i++) { perm[i] = (uint8_t)((i * 37 + 19) & 0xFF); inv[i] = 0xFFu; }
+        for (int op = 0; op < (int)FNJ_NVM_OP_COUNT; op++) inv[perm[op]] = (uint8_t)op;
+
+        uint32_t raw[14];
+        raw[0]  = (uint32_t)perm[3]  | (1u << 16);                 /* CONST_I32 w1 */
+        raw[1]  = 0u;
+        raw[2]  = (uint32_t)perm[3]  | (2u << 16);                 /* CONST_I32 w2 */
+        raw[3]  = 0u;
+        raw[4]  = (uint32_t)perm[9]  | (1u << 16);                 /* IADD w1 */
+        raw[5]  = 1u | (2u << 16);                                 /* w1 + w2 */
+        raw[6]  = (uint32_t)perm[84] | (2u << 16);                 /* IINC_IFLT w2 */
+        raw[7]  = 2u | (0u << 16);                                 /* src=w2, bound=w0 */
+        raw[8]  = 1u;                                              /* imm=+1 */
+        raw[9]  = 4u;                                              /* targetPc=4 */
+        raw[10] = (uint32_t)perm[69] | (1u << 16);                 /* IADD_IMM w1 */
+        raw[11] = 1u;                                              /* src=w1 */
+        raw[12] = 7u;                                              /* imm=+7 */
+        raw[13] = (uint32_t)perm[66] | (1u << 16);                 /* RET_W w1 */
+
+        unsigned char fnjv[512];
+        size_t pos = 0;
+        fnjv[pos++] = 'F'; fnjv[pos++] = 'N'; fnjv[pos++] = 'J'; fnjv[pos++] = 'V';
+        fnj_put_le32(fnjv + pos, 1u); pos += 4;
+        fnj_put_le32(fnjv + pos, 1u); pos += 4;
+        fnj_put_le32(fnjv + pos, opMask); pos += 4;
+        for (uint32_t i = 0; i < 256u; i++) fnjv[pos++] = (unsigned char)(inv[i] ^ ((opMask + i * 31u) & 0xFFu));
+        fnj_put_le32(fnjv + pos, 0u); pos += 4;   /* defIdx */
+        fnj_put_le32(fnjv + pos, 0u); pos += 4;   /* callerStrIdx */
+        fnj_put_le32(fnjv + pos, 5u); pos += 4;   /* retKind=I */
+        fnj_put_le32(fnjv + pos, FNJ_NVM_FLAG_STATIC); pos += 4;
+        fnj_put_le32(fnjv + pos, 4u); pos += 4;   /* wCount */
+        fnj_put_le32(fnjv + pos, 1u); pos += 4;   /* rCount */
+        fnj_put_le32(fnjv + pos, mkey); pos += 4;
+        fnj_put_le32(fnjv + pos, 1u); pos += 4;   /* paramCount */
+        fnj_put_le32(fnjv + pos, 14u); pos += 4;  /* codeLen */
+        fnj_put_le32(fnjv + pos, 0u); pos += 4;   /* const64Count */
+        fnj_put_le32(fnjv + pos, 0u); pos += 4;   /* handlerCount */
+        fnj_put_le32(fnjv + pos, (0u << 16) | 5u); pos += 4; /* param 0 -> w0, kind=I */
+        size_t codeOff = pos;
+        for (uint32_t pc = 0; pc < 14u; pc++) {
+            fnj_put_le32(fnjv + pos, raw[pc] ^ fnj_nvm_ks(mkey, pc));
+            pos += 4;
+        }
+
+        /* Bad jump target (mid-instruction pc=5) must be rejected before execution */
+        unsigned char badJump[512];
+        memcpy(badJump, fnjv, pos);
+        fnj_put_le32(badJump + codeOff + 9u * 4u, 5u ^ fnj_nvm_ks(mkey, 9u));
+        check(fnj_nvm_load_buffer(badJump, (jint)pos, 1) != 0, "FNJV rejects mid-instruction branch target");
+
+        /* Out-of-bounds register index (w[99] with wCount=4) must be rejected at load time */
+        unsigned char badReg[512];
+        memcpy(badReg, fnjv, pos);
+        fnj_put_le32(badReg + codeOff + 0u, ((uint32_t)perm[3] | (99u << 16)) ^ fnj_nvm_ks(mkey, 0u));
+        check(fnj_nvm_load_buffer(badReg, (jint)pos, 1) != 0, "FNJV rejects out-of-bounds register index");
+
+        /* Valid FNJV loads cleanly and executes exact sum(0..99) + 7 = 4957 */
+        check(fnj_nvm_load_buffer(fnjv, (jint)pos, 1) == 0, "FNJV accepts valid permuted superinstruction program");
+        atomic_store_explicit(&g_integrity_token, fnj_expected_integrity_token, memory_order_release);
+        jvalue av[1]; av[0].i = 100;
+        fnj_result clean = fnj_nvm_exec(&env, 0, NULL, av);
+        check(!clean.threw && clean.v.i == 4957, "Native VM executes IINC_IFLT + IADD_IMM accurately (4957)");
+
+        /* Silent key poisoning: 1-bit flip in g_integrity_token corrupts result without crashing */
+        atomic_store_explicit(&g_integrity_token, fnj_expected_integrity_token ^ 1ULL, memory_order_release);
+        fnj_result poisoned = fnj_nvm_exec(&env, 0, NULL, av);
+        check(!poisoned.threw && poisoned.v.i != 4957, "Native VM silently poisons output on tampered integrity token");
+        atomic_store_explicit(&g_integrity_token, fnj_expected_integrity_token, memory_order_release);
+        fnj_nvm_dispose();
+    }
+
+    printf("Native reference/frame/AEAD/S3/S4 checks passed: %d; max live=%d, threshold=%d, capacity=%d; tiny=%llu, maximum=%llu bytes\n",
            checks, live, FNJ_REF_LIMIT, FNJ_REF_LIMIT + 2, (unsigned long long)tiny, (unsigned long long)maximum);
     return 0;
 }

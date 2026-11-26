@@ -37,6 +37,14 @@ extern const unsigned char fnj_key[32];  extern const uint32_t fnj_key_mask;
 extern const unsigned char fnj_nonce[12];
 extern const unsigned char fnj_blob_tag[16];
 
+/* Tier 2 Native Register VM (FNJV ABI v1) AEAD blob & expected clean integrity token */
+extern const jint          fnj_nvm_count;
+extern const unsigned char fnj_nvm_blob[];  extern const jint fnj_nvm_blob_len;
+extern const unsigned char fnj_nvm_key[32]; extern const uint32_t fnj_nvm_key_mask;
+extern const unsigned char fnj_nvm_nonce[12];
+extern const unsigned char fnj_nvm_tag[16];
+extern const uint64_t      fnj_expected_integrity_token;
+
 typedef union { jobject l; jint i; jfloat f; jlong j; jdouble d; } fnj_slot;
 typedef struct { fnj_slot v; jint threw; } fnj_result;
 
@@ -78,6 +86,18 @@ static inline jfloat fnj_bits_to_f32(uint32_t bits) {
 static inline jdouble fnj_bits_to_f64(uint64_t bits) {
     jdouble d; memcpy(&d, &bits, sizeof(d)); return d;
 }
+static inline uint32_t fnj_f32_to_bits(jfloat f) {
+    uint32_t bits; memcpy(&bits, &f, sizeof(bits)); return bits;
+}
+static inline uint64_t fnj_f64_to_bits(jdouble d) {
+    uint64_t bits; memcpy(&bits, &d, sizeof(bits)); return bits;
+}
+
+/* Tier 2 Native Register VM runtime */
+uint32_t fnj_nvm_ks(uint32_t methodKey, uint32_t pc);
+jint fnj_nvm_load_buffer(const unsigned char* plain, jint plainLen, jint expectedCount);
+void fnj_nvm_dispose(void);
+fnj_result fnj_nvm_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv);
 
 jboolean fnj_aot_exc_check(JNIEnv* env);
 jobject fnj_aot_exc_take(JNIEnv* env);

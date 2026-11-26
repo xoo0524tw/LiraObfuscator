@@ -33,7 +33,7 @@ static _Atomic(jmethodID)* g_mids;      /* per method-ref slot */
 static _Atomic(jfieldID)* g_fids;       /* per field-ref slot */
 static _Atomic(jstring)* g_strings;     /* per StrTab index */
 static _Atomic(jobject) g_owner_loader; /* weak global ref to owner ClassLoader for FindClass fallback */
-static _Atomic(uint32_t) g_mba_zero;    /* opaque runtime zero preventing -O2 MBA constant folding */
+static volatile uint32_t g_mba_zero = 0u; /* volatile opaque runtime zero defeating LLVM GlobalOpt constant folding */
 static _Atomic(uint32_t) g_agent_flags;
 static _Atomic(uint64_t) g_integrity_token;
 static jclass g_boolArray;     /* [Z */
@@ -414,25 +414,28 @@ jint fnj_init(JNIEnv* env) {
     {
         uint8_t key[32];
         uint8_t aad[12];
+        uint32_t mz = g_mba_zero;
+        uint32_t magic_c = (0x434A4E46u ^ 0xA55A3C69u) ^ (mz + 0xA55A3C69u);
+        uint32_t magic_s = (0x534A4E46u ^ 0x5AA5C396u) ^ (mz + 0x5AA5C396u);
         fnj_unmask_key(key, fnj_key, fnj_key_mask);
-        aad[0] = 'F'; aad[1] = 'N'; aad[2] = 'J'; aad[3] = 'C';
+        fnj_put_le32(aad, magic_c);
         fnj_put_le32(aad + 4, (uint32_t)fnj_blob_len);
         fnj_put_le32(aad + 8, (uint32_t)fnj_mdef_count);
         int code_ok = fnj_aead_open(blob, (size_t)fnj_blob_len, aad, sizeof(aad), fnj_blob_tag, key, fnj_nonce);
         fnj_wipe(key, sizeof(key));
-        if (code_ok != 0 || blob[0] != 'F' || blob[1] != 'N' || blob[2] != 'J' || blob[3] != 'C') {
+        if (code_ok != 0 || fnj_le32(blob) != magic_c) {
             free(blob); free(str_buf);
             atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
             return -2;
         }
 
         fnj_unmask_key(key, fnj_str_key, fnj_str_key_mask);
-        aad[0] = 'F'; aad[1] = 'N'; aad[2] = 'J'; aad[3] = 'S';
+        fnj_put_le32(aad, magic_s);
         fnj_put_le32(aad + 4, (uint32_t)fnj_str_blob_len);
         fnj_put_le32(aad + 8, (uint32_t)fnj_str_count);
         int str_ok = fnj_aead_open(str_buf, (size_t)fnj_str_blob_len, aad, sizeof(aad), fnj_str_tag, key, fnj_str_nonce);
         fnj_wipe(key, sizeof(key));
-        if (str_ok != 0 || str_buf[0] != 'F' || str_buf[1] != 'N' || str_buf[2] != 'J' || str_buf[3] != 'S') {
+        if (str_ok != 0 || fnj_le32(str_buf) != magic_s) {
             free(blob); free(str_buf);
             atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
             return -2;
@@ -521,7 +524,7 @@ jint fnj_init(JNIEnv* env) {
           }
       } }
     fnj_jtbl_init(env);
-    atomic_store_explicit(&g_mba_zero, 0u, memory_order_relaxed);
+    g_mba_zero = 0u;
 #ifdef _WIN32
     if (atomic_load_explicit(&g_ctx_tls, memory_order_acquire) == FNJ_TLS_INVALID) {
         unsigned long tlsIdx = TlsAlloc();
@@ -535,9 +538,41 @@ jint fnj_init(JNIEnv* env) {
     {
         uint32_t af = fnj_detect_agents();
         atomic_store_explicit(&g_agent_flags, af, memory_order_relaxed);
-        uint64_t tok = ((uint64_t)fnj_key_mask << 32) ^ (uint64_t)fnj_str_key_mask ^ 0x4C49524153334F4BULL;
+        uint64_t tok = ((uint64_t)fnj_key_mask << 32) ^ (uint64_t)fnj_str_key_mask
+                     ^ (((uint64_t)fnj_nvm_key_mask << 16) | ((uint64_t)fnj_nvm_key_mask >> 16))
+                     ^ 0x4C49524153344F4BULL;
         tok ^= ((uint64_t)af << 48) ^ ((uint64_t)af * 0x9E3779B97F4A7C15ULL);
         atomic_store_explicit(&g_integrity_token, tok, memory_order_release);
+    }
+    if (fnj_nvm_count > 0 || fnj_nvm_blob_len > 0) {
+        if (fnj_nvm_blob_len < 16 || fnj_nvm_count < 0) {
+            atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+            return -5;
+        }
+        unsigned char* vm_plain = (unsigned char*)malloc((size_t)fnj_nvm_blob_len);
+        if (!vm_plain) {
+            atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+            return -5;
+        }
+        memcpy(vm_plain, fnj_nvm_blob, (size_t)fnj_nvm_blob_len);
+        uint8_t vkey[32];
+        uint8_t vaad[12];
+        uint32_t mz = g_mba_zero;
+        uint32_t magic_v = (0x564A4E46u ^ 0x3C69A55Au) ^ (mz + 0x3C69A55Au);
+        fnj_unmask_key(vkey, fnj_nvm_key, fnj_nvm_key_mask);
+        fnj_put_le32(vaad, magic_v);
+        fnj_put_le32(vaad + 4, (uint32_t)fnj_nvm_blob_len);
+        fnj_put_le32(vaad + 8, (uint32_t)fnj_nvm_count);
+        int vm_ok = fnj_aead_open(vm_plain, (size_t)fnj_nvm_blob_len, vaad, sizeof(vaad), fnj_nvm_tag, vkey, fnj_nvm_nonce);
+        fnj_wipe(vkey, sizeof(vkey));
+        if (vm_ok != 0 || fnj_nvm_load_buffer(vm_plain, fnj_nvm_blob_len, fnj_nvm_count) != 0) {
+            fnj_wipe(vm_plain, (size_t)fnj_nvm_blob_len);
+            free(vm_plain);
+            atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
+            return -5;
+        }
+        fnj_wipe(vm_plain, (size_t)fnj_nvm_blob_len);
+        free(vm_plain);
     }
     atomic_store_explicit(&g_inited, 1, memory_order_release);
     atomic_flag_clear_explicit(&g_init_lock, memory_order_release);
@@ -702,6 +737,7 @@ void fnj_dispose(JNIEnv* env) {
     { unsigned long tlsIdx = atomic_exchange(&g_ctx_tls, FNJ_TLS_INVALID);
       if (tlsIdx != FNJ_TLS_INVALID) TlsFree(tlsIdx); }
 #endif
+    fnj_nvm_dispose();
     free(g_classes); free(g_strings); free(g_mids); free(g_fids); free(g_strs); free(g_str_buf); free(g_code);
     g_classes=NULL; g_strings=NULL; g_mids=NULL; g_fids=NULL; g_strs=NULL; g_str_buf=NULL; g_code=NULL;
     g_boolArray=NULL; g_reflectArray=NULL; g_classClass=NULL; g_multiNew=NULL; g_getComponentType=NULL;
@@ -1597,7 +1633,7 @@ fnj_result fnj_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
 /* ---------------- Tier 1 Direct Native AOT runtime helpers ---------------- */
 
 uint32_t fnj_aot_mba_zero(void) {
-    return atomic_load_explicit(&g_mba_zero, memory_order_relaxed);
+    return g_mba_zero;
 }
 
 jint fnj_aot_push_frame(JNIEnv* env, jint cap) {
@@ -1891,4 +1927,1053 @@ fnj_slot fnj_aot_call(JNIEnv* env, jint mslot, jobject self, jint mode, jvalue* 
     fnj_slot z; z.j = 0;
     if (mode != 2 && !self) { fnj_aot_throw_npe(env); return z; }
     return fnj_call(env, mslot, self, NULL, mode, args);
+}
+
+/* ============================================================================
+ * Tier 2 Native Register VM (FNJV ABI v1)
+ * - Native uint64_t w[] / jobject r[] register banks (zero Java heap frame)
+ * - Per-build 256-entry opcode bijection + 16 fused superinstructions
+ * - Rolling per-method keystream decryption with silent integrity poisoning
+ * - Computed-goto threaded dispatch (GCC/Clang/Zig) + portable switch fallback
+ * ============================================================================ */
+
+#define FNJ_NVM_OP_COUNT 85u
+#define FNJ_NVM_FLAG_STATIC    1u
+#define FNJ_NVM_FLAG_JNI_FRAME 2u
+#define FNJ_NVM_FLAG_SWEEP     4u
+
+typedef struct {
+    uint32_t startPc;
+    uint32_t endPc;
+    uint32_t handlerPc;
+    int32_t  catchStrIdx;
+    uint32_t excReg;
+} fnj_nvm_handler;
+
+typedef struct {
+    uint32_t defIdx;
+    int32_t  callerStrIdx;
+    uint32_t retKind;
+    uint32_t flags;
+    uint32_t wCount;
+    uint32_t rCount;
+    uint32_t methodKey;
+    uint32_t paramCount;
+    uint32_t codeLen;
+    uint32_t const64Count;
+    uint32_t handlerCount;
+    uint32_t* paramSpecs;
+    uint32_t* code;          /* stays rolling-encrypted in memory */
+    uint64_t* const64;       /* stays rolling-encrypted in memory */
+    fnj_nvm_handler* handlers;
+} fnj_nvm_prog;
+
+static uint8_t g_nvm_inv_perm[256];
+static fnj_nvm_prog* g_nvm_progs;
+static uint32_t g_nvm_prog_count;
+static fnj_nvm_prog** g_nvm_by_def;
+static uint32_t g_nvm_by_def_len;
+
+uint32_t fnj_nvm_ks(uint32_t methodKey, uint32_t pc) {
+    uint32_t t = methodKey ^ (pc * 0x9E3779B9u);
+    t *= 0x01000193u;
+    t ^= (t >> 15);
+    t *= 0x85EBCA6Bu;
+    t ^= (t >> 13);
+    return t;
+}
+
+static uint64_t fnj_nvm_ks64(uint32_t methodKey, uint32_t idx) {
+    uint32_t k = methodKey ^ 0x517CC1B7u;
+    uint64_t hi = (uint64_t)fnj_nvm_ks(k, idx * 2u);
+    uint64_t lo = (uint64_t)fnj_nvm_ks(k, idx * 2u + 1u);
+    return (hi << 32) | lo;
+}
+
+static int fnj_nvm_read_u32(const unsigned char* buf, size_t len, size_t* pos, uint32_t* out) {
+    if (*pos + 4u > len) return -1;
+    *out = fnj_le32(buf + *pos);
+    *pos += 4u;
+    return 0;
+}
+
+static int fnj_nvm_read_u64(const unsigned char* buf, size_t len, size_t* pos, uint64_t* out) {
+    uint32_t lo = 0, hi = 0;
+    if (fnj_nvm_read_u32(buf, len, pos, &lo) != 0 || fnj_nvm_read_u32(buf, len, pos, &hi) != 0) return -1;
+    *out = ((uint64_t)hi << 32) | (uint64_t)lo;
+    return 0;
+}
+
+static int fnj_nvm_insn_len(uint8_t op, uint8_t sub, const uint32_t* encCode, uint32_t codeLen, uint32_t mkey, uint32_t pc) {
+    switch (op) {
+    case 0: case 6: case 65: case 66: case 67: case 68:
+        return 1;
+    case 1: case 2: case 3: case 4: case 5: case 7: case 8:
+    case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16: case 17: case 18: case 19: case 20:
+    case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32:
+    case 33: case 34: case 35: case 36: case 37: case 38:
+    case 39: case 40: case 41: case 42: case 43: case 44:
+    case 45: case 46: case 47: case 48: case 51: case 52: case 53: case 59: case 60: case 63:
+        return 2;
+    case 49: case 54: case 55: case 56: case 57: case 61: case 62:
+    case 69: case 70: case 71: case 72: case 73: case 74: case 75: case 76: case 77:
+    case 78: case 79: case 80: case 81: case 82: case 83:
+        return 3;
+    case 84:
+        return 4;
+    case 50: /* MULTI_NEW_ARR: w0 + strIdx + ndims */
+        if (sub == 0 || sub > FNJ_MAX_DIMS) return -1;
+        return 2 + (int)sub;
+    case 58: { /* CALL: w0 + mslot + (nArgs|selfR<<16) + nArgs */
+        if (pc + 3u > codeLen) return -1;
+        uint32_t w2 = encCode[pc + 2u] ^ fnj_nvm_ks(mkey, pc + 2u);
+        uint32_t nArgs = w2 & 0xFFFFu;
+        if (nArgs > FNJ_MAX_ARGS) return -1;
+        return 3 + (int)nArgs;
+    }
+    case 64: { /* SWITCH: w0 + defaultPc + nCases + 2*nCases */
+        if (pc + 3u > codeLen) return -1;
+        uint32_t nCases = encCode[pc + 2u] ^ fnj_nvm_ks(mkey, pc + 2u);
+        if (nCases > 65536u) return -1;
+        return 3 + (int)(nCases * 2u);
+    }
+    default:
+        return -1;
+    }
+}
+
+void fnj_nvm_dispose(void) {
+    if (g_nvm_progs) {
+        for (uint32_t i = 0; i < g_nvm_prog_count; i++) {
+            free(g_nvm_progs[i].paramSpecs);
+            free(g_nvm_progs[i].code);
+            free(g_nvm_progs[i].const64);
+            free(g_nvm_progs[i].handlers);
+        }
+        free(g_nvm_progs);
+        g_nvm_progs = NULL;
+    }
+    free(g_nvm_by_def);
+    g_nvm_by_def = NULL;
+    g_nvm_prog_count = 0;
+    g_nvm_by_def_len = 0;
+}
+
+jint fnj_nvm_load_buffer(const unsigned char* plain, jint plainLen, jint expectedCount) {
+    fnj_nvm_dispose();
+    if (!plain || plainLen < 272 || expectedCount < 0) return -1;
+    size_t len = (size_t)plainLen;
+    uint32_t mz = g_mba_zero;
+    uint32_t magic_v = (0x564A4E46u ^ 0x3C69A55Au) ^ (mz + 0x3C69A55Au);
+    if (fnj_le32(plain) != magic_v) return -2;
+    size_t pos = 4u;
+    uint32_t version = 0, progCount = 0, opMask = 0;
+    if (fnj_nvm_read_u32(plain, len, &pos, &version) != 0
+            || fnj_nvm_read_u32(plain, len, &pos, &progCount) != 0
+            || fnj_nvm_read_u32(plain, len, &pos, &opMask) != 0) return -2;
+    if (version != 1u || progCount != (uint32_t)expectedCount || progCount > 65536u) return -3;
+    if (pos + 256u > len) return -2;
+    for (uint32_t i = 0; i < 256u; i++) {
+        g_nvm_inv_perm[i] = (uint8_t)(plain[pos + i] ^ ((opMask + i * 31u) & 0xFFu));
+    }
+    pos += 256u;
+    if (progCount == 0u) return (pos == len) ? 0 : -4;
+
+    fnj_nvm_prog* progs = (fnj_nvm_prog*)calloc(progCount, sizeof(fnj_nvm_prog));
+    if (!progs) return -5;
+    uint32_t maxDef = 0;
+
+    for (uint32_t i = 0; i < progCount; i++) {
+        fnj_nvm_prog* p = &progs[i];
+        uint32_t callerU = 0;
+        if (fnj_nvm_read_u32(plain, len, &pos, &p->defIdx) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &callerU) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->retKind) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->flags) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->wCount) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->rCount) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->methodKey) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->paramCount) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->codeLen) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->const64Count) != 0
+                || fnj_nvm_read_u32(plain, len, &pos, &p->handlerCount) != 0) goto fail;
+        p->callerStrIdx = (int32_t)callerU;
+        if (p->wCount == 0u || p->wCount > 4096u || p->rCount == 0u || p->rCount > 4096u
+                || p->paramCount > FNJ_MAX_ARGS || p->codeLen == 0u || p->codeLen > 1048576u
+                || p->const64Count > 65536u || p->handlerCount > 65536u || p->defIdx > 1048576u) goto fail;
+        if (p->defIdx > maxDef) maxDef = p->defIdx;
+
+        if (p->paramCount > 0u) {
+            p->paramSpecs = (uint32_t*)malloc(p->paramCount * sizeof(uint32_t));
+            if (!p->paramSpecs) goto fail;
+            for (uint32_t k = 0; k < p->paramCount; k++) {
+                if (fnj_nvm_read_u32(plain, len, &pos, &p->paramSpecs[k]) != 0) goto fail;
+                uint32_t reg = p->paramSpecs[k] >> 16;
+                uint32_t kind = p->paramSpecs[k] & 0xFFFFu;
+                if (kind == 9u ? (reg >= p->rCount) : (reg >= p->wCount)) goto fail;
+            }
+        }
+        p->code = (uint32_t*)malloc(p->codeLen * sizeof(uint32_t));
+        if (!p->code) goto fail;
+        for (uint32_t k = 0; k < p->codeLen; k++) {
+            if (fnj_nvm_read_u32(plain, len, &pos, &p->code[k]) != 0) goto fail;
+        }
+        if (p->const64Count > 0u) {
+            p->const64 = (uint64_t*)malloc(p->const64Count * sizeof(uint64_t));
+            if (!p->const64) goto fail;
+            for (uint32_t k = 0; k < p->const64Count; k++) {
+                if (fnj_nvm_read_u64(plain, len, &pos, &p->const64[k]) != 0) goto fail;
+            }
+        }
+        if (p->handlerCount > 0u) {
+            p->handlers = (fnj_nvm_handler*)malloc(p->handlerCount * sizeof(fnj_nvm_handler));
+            if (!p->handlers) goto fail;
+            for (uint32_t k = 0; k < p->handlerCount; k++) {
+                uint32_t cs = 0;
+                if (fnj_nvm_read_u32(plain, len, &pos, &p->handlers[k].startPc) != 0
+                        || fnj_nvm_read_u32(plain, len, &pos, &p->handlers[k].endPc) != 0
+                        || fnj_nvm_read_u32(plain, len, &pos, &p->handlers[k].handlerPc) != 0
+                        || fnj_nvm_read_u32(plain, len, &pos, &cs) != 0
+                        || fnj_nvm_read_u32(plain, len, &pos, &p->handlers[k].excReg) != 0) goto fail;
+                p->handlers[k].catchStrIdx = (int32_t)cs;
+                if (p->handlers[k].excReg >= p->rCount) goto fail;
+            }
+        }
+
+        /* Pass 1: verify instruction framing & collect valid instruction boundary bitset. */
+        uint8_t* bounds = (uint8_t*)calloc(p->codeLen, 1u);
+        if (!bounds) goto fail;
+        uint32_t pc = 0u;
+        int valid = 1;
+        while (pc < p->codeLen) {
+            bounds[pc] = 1u;
+            uint32_t w0 = p->code[pc] ^ fnj_nvm_ks(p->methodKey, pc);
+            uint8_t op = g_nvm_inv_perm[w0 & 0xFFu];
+            uint8_t sub = (uint8_t)((w0 >> 8) & 0xFFu);
+            if (op >= FNJ_NVM_OP_COUNT) { valid = 0; break; }
+            int ilen = fnj_nvm_insn_len(op, sub, p->code, p->codeLen, p->methodKey, pc);
+            if (ilen <= 0 || pc + (uint32_t)ilen > p->codeLen) { valid = 0; break; }
+            pc += (uint32_t)ilen;
+        }
+        if (!valid || pc != p->codeLen) { free(bounds); goto fail; }
+
+        /* Pass 2: verify every branch / switch / handler target AND every register/const index. */
+        pc = 0u;
+        while (pc < p->codeLen) {
+            uint32_t w0 = p->code[pc] ^ fnj_nvm_ks(p->methodKey, pc);
+            uint8_t op = g_nvm_inv_perm[w0 & 0xFFu];
+            uint8_t sub = (uint8_t)((w0 >> 8) & 0xFFu);
+            uint16_t dr = (uint16_t)(w0 >> 16);
+            int ilen = fnj_nvm_insn_len(op, sub, p->code, p->codeLen, p->methodKey, pc);
+            uint32_t w1 = (ilen >= 2) ? (p->code[pc + 1u] ^ fnj_nvm_ks(p->methodKey, pc + 1u)) : 0u;
+            uint32_t w2 = (ilen >= 3) ? (p->code[pc + 2u] ^ fnj_nvm_ks(p->methodKey, pc + 2u)) : 0u;
+            /* Register & constant index verification */
+            switch (op) {
+            case 1: case 20: case 32: case 38: case 44: case 45:
+            case 69: case 70: case 71: case 72: case 73: case 74: case 75: case 76: case 77: case 78: case 79:
+                if (dr >= p->wCount || w1 >= p->wCount) valid = 0;
+                break;
+            case 2: case 54:
+                if (dr >= p->rCount || w1 >= p->rCount) valid = 0;
+                break;
+            case 3: case 5: case 60: case 64: case 66: case 83:
+                if (dr >= p->wCount) valid = 0;
+                break;
+            case 4:
+                if (dr >= p->wCount || w1 >= p->const64Count) valid = 0;
+                break;
+            case 6: case 7: case 8: case 53: case 63: case 67: case 68:
+                if (dr >= p->rCount) valid = 0;
+                break;
+            case 9: case 10: case 11: case 12: case 13: case 14: case 15: case 16: case 17: case 18: case 19:
+            case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31:
+            case 33: case 34: case 35: case 36: case 37:
+            case 39: case 40: case 41: case 42: case 43: case 46: case 84:
+                if (dr >= p->wCount || (w1 & 0xFFFFu) >= p->wCount || (w1 >> 16) >= p->wCount) valid = 0;
+                break;
+            case 80: case 81: case 82:
+                if (dr >= p->wCount || (w1 & 0xFFFFu) >= p->wCount || (w1 >> 16) >= p->wCount || w2 >= p->wCount) valid = 0;
+                break;
+            case 47: case 55:
+                if (dr >= p->wCount || w1 >= p->rCount) valid = 0;
+                break;
+            case 48: case 49:
+                if (dr >= p->rCount || w1 >= p->wCount) valid = 0;
+                break;
+            case 50:
+                if (dr >= p->rCount) { valid = 0; break; }
+                for (uint32_t k = 0; k < sub; k++) {
+                    if ((p->code[pc + 2u + k] ^ fnj_nvm_ks(p->methodKey, pc + 2u + k)) >= p->wCount) { valid = 0; break; }
+                }
+                break;
+            case 51: case 52:
+                if ((sub == 7u ? (dr >= p->rCount) : (dr >= p->wCount))
+                        || (w1 & 0xFFFFu) >= p->rCount || (w1 >> 16) >= p->wCount) valid = 0;
+                break;
+            case 56: case 57: {
+                uint8_t sort = (uint8_t)((sub >> 1) & 0xFu);
+                if ((sort == 9u ? (dr >= p->rCount) : (dr >= p->wCount))
+                        || (!(sub & 1u) && w1 >= p->rCount)) valid = 0;
+                break;
+            }
+            case 58: {
+                uint8_t mode = (uint8_t)(sub & 3u);
+                uint8_t rsort = (uint8_t)((sub >> 2) & 0xFu);
+                uint32_t nArgs = w2 & 0xFFFFu;
+                uint32_t selfR = w2 >> 16;
+                if (rsort != 0u && (rsort == 9u ? (dr >= p->rCount) : (dr >= p->wCount))) valid = 0;
+                if (mode != 2u && selfR >= p->rCount) valid = 0;
+                for (uint32_t k = 0; valid && k < nArgs; k++) {
+                    uint32_t sp = p->code[pc + 3u + k] ^ fnj_nvm_ks(p->methodKey, pc + 3u + k);
+                    uint32_t ar = sp & 0xFFFFu, as = sp >> 16;
+                    if (as == 9u ? (ar >= p->rCount) : (ar >= p->wCount)) valid = 0;
+                }
+                break;
+            }
+            case 61:
+                if ((w1 & 0xFFFFu) >= p->wCount || (w1 >> 16) >= p->wCount) valid = 0;
+                break;
+            case 62:
+                if ((w1 & 0xFFFFu) >= p->rCount || (w1 >> 16) >= p->rCount) valid = 0;
+                break;
+            default:
+                break;
+            }
+            if (!valid) break;
+            if (op == 59 || op == 60 || op == 63) {
+                if (w1 >= p->codeLen || !bounds[w1]) { valid = 0; break; }
+            } else if (op == 61 || op == 62 || op == 83) {
+                if (w2 >= p->codeLen || !bounds[w2]) { valid = 0; break; }
+            } else if (op == 84) {
+                uint32_t tgt = p->code[pc + 3u] ^ fnj_nvm_ks(p->methodKey, pc + 3u);
+                if (tgt >= p->codeLen || !bounds[tgt]) { valid = 0; break; }
+            } else if (op == 64) {
+                uint32_t defTgt = w1;
+                uint32_t nCases = w2;
+                if (defTgt >= p->codeLen || !bounds[defTgt]) { valid = 0; break; }
+                for (uint32_t c = 0; c < nCases; c++) {
+                    uint32_t ct = p->code[pc + 3u + c * 2u + 1u] ^ fnj_nvm_ks(p->methodKey, pc + 3u + c * 2u + 1u);
+                    if (ct >= p->codeLen || !bounds[ct]) { valid = 0; break; }
+                }
+                if (!valid) break;
+            }
+            pc += (uint32_t)ilen;
+        }
+        if (valid) {
+            for (uint32_t h = 0; h < p->handlerCount; h++) {
+                if (p->handlers[h].startPc >= p->codeLen || p->handlers[h].endPc > p->codeLen
+                        || p->handlers[h].startPc >= p->handlers[h].endPc
+                        || p->handlers[h].handlerPc >= p->codeLen || !bounds[p->handlers[h].handlerPc]) {
+                    valid = 0; break;
+                }
+            }
+        }
+        free(bounds);
+        if (!valid) goto fail;
+    }
+
+    if (pos != len) goto fail;
+    fnj_nvm_prog** byDef = (fnj_nvm_prog**)calloc((size_t)maxDef + 1u, sizeof(fnj_nvm_prog*));
+    if (!byDef) goto fail;
+    for (uint32_t i = 0; i < progCount; i++) {
+        byDef[progs[i].defIdx] = &progs[i];
+    }
+    g_nvm_progs = progs;
+    g_nvm_prog_count = progCount;
+    g_nvm_by_def = byDef;
+    g_nvm_by_def_len = maxDef + 1u;
+    return 0;
+
+fail:
+    for (uint32_t j = 0; j < progCount; j++) {
+        free(progs[j].paramSpecs);
+        free(progs[j].code);
+        free(progs[j].const64);
+        free(progs[j].handlers);
+    }
+    free(progs);
+    return -6;
+}
+
+static inline int fnj_nvm_cond(uint8_t c, jint a, jint b) {
+    switch (c) {
+    case 0: return a == b;
+    case 1: return a != b;
+    case 2: return a < b;
+    case 3: return a >= b;
+    case 4: return a > b;
+    default: return a <= b;
+    }
+}
+
+static void fnj_nvm_sweep(JNIEnv* env, jobject* owned, jint* ownedCount, jobject* rBank, uint32_t rCount) {
+    jint n = *ownedCount;
+    jint keep = 0;
+    for (jint i = 0; i < n; i++) {
+        jobject ref = owned[i];
+        if (!ref) continue;
+        int alive = 0;
+        for (uint32_t k = 0; k < rCount; k++) {
+            if (rBank[k] == ref) { alive = 1; break; }
+        }
+        if (alive) owned[keep++] = ref;
+        else (*env)->DeleteLocalRef(env, ref);
+    }
+    *ownedCount = keep;
+}
+
+fnj_result fnj_nvm_exec(JNIEnv* env, jint defIdx, jobject self, jvalue* argv) {
+    fnj_result res;
+    res.v.j = 0;
+    res.threw = 0;
+    if (defIdx < 0 || (uint32_t)defIdx >= g_nvm_by_def_len || !g_nvm_by_def || !g_nvm_by_def[defIdx]) {
+        if (env) fnj_throw_by_name(env, "java/lang/InternalError", "fnj: missing native-vm program");
+        res.threw = 1;
+        return res;
+    }
+    const fnj_nvm_prog* p = g_nvm_by_def[defIdx];
+    const uint32_t wCount = p->wCount;
+    const uint32_t rCount = p->rCount;
+    const uint32_t mkey = p->methodKey;
+    const uint32_t codeLen = p->codeLen;
+    const uint32_t* const code = p->code;
+    const int needsJniFrame = (p->flags & FNJ_NVM_FLAG_JNI_FRAME) != 0u;
+    const int useSweep = (p->flags & FNJ_NVM_FLAG_SWEEP) != 0u;
+    const int isStatic = (p->flags & FNJ_NVM_FLAG_STATIC) != 0u;
+
+    /* Silent key poisoning delta: 0 in clean runtime, non-zero when agents/tampering detected. */
+    const uint64_t curTok = atomic_load_explicit(&g_integrity_token, memory_order_relaxed);
+    const uint32_t poison = (uint32_t)(curTok ^ fnj_expected_integrity_token)
+                          | (uint32_t)((curTok ^ fnj_expected_integrity_token) >> 32);
+
+    /* Ephemeral per-call decode buffer on C stack (wiped on return; heap stays encrypted). */
+    uint32_t dec_stack[1024];
+    uint64_t c64_stack[64];
+    uint32_t* dec = (codeLen <= 1024u) ? dec_stack : (uint32_t*)malloc(codeLen * sizeof(uint32_t));
+    uint64_t* c64 = (p->const64Count <= 64u) ? c64_stack
+            : (uint64_t*)malloc(p->const64Count * sizeof(uint64_t));
+    uint64_t w_stack[64];
+    jobject  r_stack[32];
+    uint64_t* w = (wCount <= 64u) ? w_stack : (uint64_t*)calloc(wCount, sizeof(uint64_t));
+    jobject*  r = (rCount <= 32u) ? r_stack : (jobject*)calloc(rCount, sizeof(jobject));
+    if (!dec || (p->const64Count > 0u && !c64) || !w || !r) {
+        if (dec && dec != dec_stack) free(dec);
+        if (c64 && c64 != c64_stack) free(c64);
+        if (w && w != w_stack) free(w);
+        if (r && r != r_stack) free(r);
+        if (env) fnj_throw_by_name(env, "java/lang/OutOfMemoryError", "fnj: native-vm frame");
+        res.threw = 1;
+        return res;
+    }
+    if (w == w_stack) memset(w_stack, 0, wCount * sizeof(uint64_t));
+    if (r == r_stack) memset(r_stack, 0, rCount * sizeof(jobject));
+
+    /* Decode rolling stream once into ephemeral buffer with poison XORed branchlessly. */
+    uint32_t decMix = 0u;
+    for (uint32_t i = 0u; i < codeLen; i++) {
+        uint32_t v = code[i] ^ fnj_nvm_ks(mkey, i) ^ poison;
+        dec[i] = v;
+        decMix = (decMix * 31u) ^ v;
+    }
+    for (uint32_t i = 0u; i < p->const64Count; i++) {
+        c64[i] = p->const64[i] ^ fnj_nvm_ks64(mkey, i) ^ (uint64_t)poison;
+    }
+    /* Translate wire opcodes to canonical opcodes once at verified instruction boundaries. */
+    {
+        uint32_t spc = 0u;
+        int decodeOk = (poison == 0u);
+        while (decodeOk && spc < codeLen) {
+            uint32_t dw = dec[spc];
+            uint8_t cop = g_nvm_inv_perm[dw & 0xFFu];
+            if (cop >= FNJ_NVM_OP_COUNT) { decodeOk = 0; break; }
+            dec[spc] = (dw & ~0xFFu) | (uint32_t)cop;
+            uint8_t csub = (uint8_t)((dw >> 8) & 0xFFu);
+            int ilen;
+            if (cop == 50u) ilen = (csub > 0u && csub <= FNJ_MAX_DIMS) ? (2 + (int)csub) : -1;
+            else if (cop == 58u) ilen = (spc + 3u <= codeLen) ? (3 + (int)(dec[spc + 2u] & 0xFFFFu)) : -1;
+            else if (cop == 64u) ilen = (spc + 3u <= codeLen) ? (3 + (int)(dec[spc + 2u] * 2u)) : -1;
+            else ilen = fnj_nvm_insn_len(cop, csub, code, codeLen, mkey, spc);
+            if (ilen <= 0 || spc + (uint32_t)ilen > codeLen) { decodeOk = 0; break; }
+            spc += (uint32_t)ilen;
+        }
+        if (!decodeOk || spc != codeLen) {
+            /* Silent poisoning: return deterministic corrupted result without crash or banner. */
+            if (p->retKind == 9u) res.v.l = NULL;
+            else if (p->retKind != 0u) res.v.j = (jlong)(curTok ^ ((uint64_t)decMix << 17) ^ (uint64_t)mkey);
+            fnj_wipe(dec, codeLen * sizeof(uint32_t));
+            if (p->const64Count > 0u) fnj_wipe(c64, p->const64Count * sizeof(uint64_t));
+            if (dec != dec_stack) free(dec);
+            if (c64 != c64_stack) free(c64);
+            if (w != w_stack) free(w);
+            if (r != r_stack) free(r);
+            return res;
+        }
+    }
+
+    /* Bind incoming JNI parameters */
+    {
+        uint32_t argIdx = 0u;
+        for (uint32_t i = 0u; i < p->paramCount; i++) {
+            uint32_t reg = p->paramSpecs[i] >> 16;
+            uint32_t kind = p->paramSpecs[i] & 0xFFFFu;
+            if (!isStatic && i == 0u) {
+                r[reg] = self;
+                continue;
+            }
+            jvalue av = argv[argIdx++];
+            switch (kind) {
+            case 1: w[reg] = (uint64_t)(int64_t)(av.i ? 1 : 0); break;
+            case 2: w[reg] = (uint64_t)(int64_t)(jbyte)av.i; break;
+            case 3: w[reg] = (uint64_t)(uint16_t)av.i; break;
+            case 4: w[reg] = (uint64_t)(int64_t)(jshort)av.i; break;
+            case 5: w[reg] = (uint64_t)(int64_t)av.i; break;
+            case 6: w[reg] = (uint64_t)av.j; break;
+            case 7: w[reg] = (uint64_t)fnj_f32_to_bits(av.f); break;
+            case 8: w[reg] = fnj_f64_to_bits(av.d); break;
+            default: r[reg] = av.l; break;
+            }
+        }
+    }
+
+    if (needsJniFrame && env) {
+        if (fnj_aot_push_frame(env, 512) != 0) {
+            fnj_wipe(dec, codeLen * sizeof(uint32_t));
+            if (p->const64Count > 0u) fnj_wipe(c64, p->const64Count * sizeof(uint64_t));
+            if (dec != dec_stack) free(dec);
+            if (c64 != c64_stack) free(c64);
+            if (w != w_stack) free(w);
+            if (r != r_stack) free(r);
+            res.threw = 1;
+            return res;
+        }
+    }
+
+    jobject owned[256];
+    jint owned_n = 0;
+
+    uint32_t pc = 0u;
+    uint32_t faultPc = 0u;
+    uint32_t w0 = 0u;
+    uint8_t sub = 0u;
+    uint16_t d = 0u;
+
+    /* All opcodes, register indices, and branch targets were verified at load time. */
+    #define NVM_W(idx) (dec[(idx)])
+    #define WR(x) (x)
+    #define RR(x) (x)
+    #define NVM_OWN(obj) do { \
+        if (useSweep && (obj) != NULL) { \
+            if (owned_n >= 192) fnj_nvm_sweep(env, owned, &owned_n, r, rCount); \
+            owned[owned_n++] = (obj); \
+        } \
+    } while (0)
+    #define NVM_EXC_CHECK() do { if (fnj_aot_exc_check(env)) goto L_HANDLE_EXC; } while (0)
+
+#if defined(__GNUC__) || defined(__clang__)
+    static const void* const dispatch[FNJ_NVM_OP_COUNT] = {
+        &&L_OP_0,  &&L_OP_1,  &&L_OP_2,  &&L_OP_3,  &&L_OP_4,  &&L_OP_5,  &&L_OP_6,  &&L_OP_7,  &&L_OP_8,
+        &&L_OP_9,  &&L_OP_10, &&L_OP_11, &&L_OP_12, &&L_OP_13, &&L_OP_14, &&L_OP_15, &&L_OP_16, &&L_OP_17, &&L_OP_18, &&L_OP_19, &&L_OP_20,
+        &&L_OP_21, &&L_OP_22, &&L_OP_23, &&L_OP_24, &&L_OP_25, &&L_OP_26, &&L_OP_27, &&L_OP_28, &&L_OP_29, &&L_OP_30, &&L_OP_31, &&L_OP_32,
+        &&L_OP_33, &&L_OP_34, &&L_OP_35, &&L_OP_36, &&L_OP_37, &&L_OP_38,
+        &&L_OP_39, &&L_OP_40, &&L_OP_41, &&L_OP_42, &&L_OP_43, &&L_OP_44,
+        &&L_OP_45, &&L_OP_46, &&L_OP_47, &&L_OP_48, &&L_OP_49, &&L_OP_50, &&L_OP_51, &&L_OP_52,
+        &&L_OP_53, &&L_OP_54, &&L_OP_55, &&L_OP_56, &&L_OP_57, &&L_OP_58,
+        &&L_OP_59, &&L_OP_60, &&L_OP_61, &&L_OP_62, &&L_OP_63, &&L_OP_64, &&L_OP_65, &&L_OP_66, &&L_OP_67, &&L_OP_68,
+        &&L_OP_69, &&L_OP_70, &&L_OP_71, &&L_OP_72, &&L_OP_73, &&L_OP_74, &&L_OP_75, &&L_OP_76, &&L_OP_77,
+        &&L_OP_78, &&L_OP_79, &&L_OP_80, &&L_OP_81, &&L_OP_82, &&L_OP_83, &&L_OP_84
+    };
+    #define NVM_DISPATCH() do { \
+        w0 = dec[pc]; \
+        sub = (uint8_t)((w0 >> 8) & 0xFFu); \
+        d = (uint16_t)(w0 >> 16); \
+        goto *dispatch[w0 & 0xFFu]; \
+    } while (0)
+    #define NVM_CASE(n) L_OP_##n:
+    NVM_DISPATCH();
+#else
+    #define NVM_DISPATCH() goto L_SWITCH_TOP
+    #define NVM_CASE(n) case n:
+L_SWITCH_TOP:
+    w0 = dec[pc];
+    sub = (uint8_t)((w0 >> 8) & 0xFFu);
+    d = (uint16_t)(w0 >> 16);
+    switch (w0 & 0xFFu) {
+#endif
+
+    NVM_CASE(0) /* NOP */
+        pc += 1u; NVM_DISPATCH();
+
+    NVM_CASE(1) { /* MOV_W */
+        uint32_t a = NVM_W(pc + 1u);
+        w[WR(d)] = w[WR(a)];
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(2) { /* MOV_R */
+        uint32_t a = NVM_W(pc + 1u);
+        r[RR(d)] = r[RR(a)];
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(3) { /* CONST_I32 */
+        int32_t imm = (int32_t)NVM_W(pc + 1u);
+        w[WR(d)] = (uint64_t)(int64_t)imm;
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(4) { /* CONST_64 */
+        w[d] = c64[dec[pc + 1u]];
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(5) { /* CONST_F32 */
+        uint32_t bits = NVM_W(pc + 1u);
+        w[WR(d)] = (uint64_t)bits;
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(6) /* CONST_NULL */
+        r[RR(d)] = NULL;
+        pc += 1u; NVM_DISPATCH();
+
+    NVM_CASE(7) { /* CONST_STR */
+        faultPc = pc;
+        int32_t sIdx = (int32_t)NVM_W(pc + 1u);
+        r[RR(d)] = (jobject)fnj_aot_str(env, sIdx);
+        pc += 2u; NVM_EXC_CHECK(); NVM_DISPATCH();
+    }
+    NVM_CASE(8) { /* CONST_CLS */
+        faultPc = pc;
+        int32_t sIdx = (int32_t)NVM_W(pc + 1u);
+        jobject cl = fnj_aot_cls(env, sIdx);
+        r[RR(d)] = cl;
+        pc += 2u; NVM_EXC_CHECK(); NVM_OWN(cl); NVM_DISPATCH();
+    }
+
+    /* 32-bit integer arithmetic */
+    NVM_CASE(9) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] + (uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(10) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] - (uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(11) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] * (uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(12) {
+        faultPc = pc; uint32_t p1 = NVM_W(pc + 1u);
+        jint va = (jint)(uint32_t)w[WR(p1 & 0xFFFFu)], vb = (jint)(uint32_t)w[WR(p1 >> 16)];
+        if (vb == 0) { fnj_aot_throw_arith(env); goto L_HANDLE_EXC; }
+        w[WR(d)] = (uint64_t)(int64_t)fnj_aot_idiv(va, vb);
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(13) {
+        faultPc = pc; uint32_t p1 = NVM_W(pc + 1u);
+        jint va = (jint)(uint32_t)w[WR(p1 & 0xFFFFu)], vb = (jint)(uint32_t)w[WR(p1 >> 16)];
+        if (vb == 0) { fnj_aot_throw_arith(env); goto L_HANDLE_EXC; }
+        w[WR(d)] = (uint64_t)(int64_t)fnj_aot_irem(va, vb);
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(14) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] << ((uint32_t)w[WR(p1 >> 16)] & 31u)); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(15) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)fnj_aot_ishr((jint)(uint32_t)w[WR(p1 & 0xFFFFu)], (jint)(uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(16) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] >> ((uint32_t)w[WR(p1 >> 16)] & 31u)); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(17) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] & (uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(18) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] | (uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(19) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[WR(p1 & 0xFFFFu)] ^ (uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(20) { uint32_t a = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)(0u - (uint32_t)w[WR(a)]); pc += 2u; NVM_DISPATCH(); }
+
+    /* 64-bit integer arithmetic */
+    NVM_CASE(21) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] + w[WR(p1 >> 16)]; pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(22) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] - w[WR(p1 >> 16)]; pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(23) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] * w[WR(p1 >> 16)]; pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(24) {
+        faultPc = pc; uint32_t p1 = NVM_W(pc + 1u);
+        jlong va = (jlong)w[WR(p1 & 0xFFFFu)], vb = (jlong)w[WR(p1 >> 16)];
+        if (vb == 0LL) { fnj_aot_throw_arith(env); goto L_HANDLE_EXC; }
+        w[WR(d)] = (uint64_t)fnj_aot_ldiv(va, vb);
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(25) {
+        faultPc = pc; uint32_t p1 = NVM_W(pc + 1u);
+        jlong va = (jlong)w[WR(p1 & 0xFFFFu)], vb = (jlong)w[WR(p1 >> 16)];
+        if (vb == 0LL) { fnj_aot_throw_arith(env); goto L_HANDLE_EXC; }
+        w[WR(d)] = (uint64_t)fnj_aot_lrem(va, vb);
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(26) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] << ((uint32_t)w[WR(p1 >> 16)] & 63u); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(27) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)fnj_aot_lshr((jlong)w[WR(p1 & 0xFFFFu)], (jint)(uint32_t)w[WR(p1 >> 16)]); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(28) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] >> ((uint32_t)w[WR(p1 >> 16)] & 63u); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(29) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] & w[WR(p1 >> 16)]; pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(30) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] | w[WR(p1 >> 16)]; pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(31) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = w[WR(p1 & 0xFFFFu)] ^ w[WR(p1 >> 16)]; pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(32) { uint32_t a = NVM_W(pc + 1u); w[WR(d)] = 0ULL - w[WR(a)]; pc += 2u; NVM_DISPATCH(); }
+
+    /* IEEE 754 float arithmetic */
+    NVM_CASE(33) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f32_to_bits(fnj_bits_to_f32((uint32_t)w[WR(p1 & 0xFFFFu)]) + fnj_bits_to_f32((uint32_t)w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(34) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f32_to_bits(fnj_bits_to_f32((uint32_t)w[WR(p1 & 0xFFFFu)]) - fnj_bits_to_f32((uint32_t)w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(35) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f32_to_bits(fnj_bits_to_f32((uint32_t)w[WR(p1 & 0xFFFFu)]) * fnj_bits_to_f32((uint32_t)w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(36) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f32_to_bits(fnj_bits_to_f32((uint32_t)w[WR(p1 & 0xFFFFu)]) / fnj_bits_to_f32((uint32_t)w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(37) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f32_to_bits(fnj_aot_frem(fnj_bits_to_f32((uint32_t)w[WR(p1 & 0xFFFFu)]), fnj_bits_to_f32((uint32_t)w[WR(p1 >> 16)]))); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(38) { uint32_t a = NVM_W(pc + 1u); w[WR(d)] = (uint64_t)((uint32_t)w[WR(a)] ^ 0x80000000u); pc += 2u; NVM_DISPATCH(); }
+
+    /* IEEE 754 double arithmetic */
+    NVM_CASE(39) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f64_to_bits(fnj_bits_to_f64(w[WR(p1 & 0xFFFFu)]) + fnj_bits_to_f64(w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(40) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f64_to_bits(fnj_bits_to_f64(w[WR(p1 & 0xFFFFu)]) - fnj_bits_to_f64(w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(41) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f64_to_bits(fnj_bits_to_f64(w[WR(p1 & 0xFFFFu)]) * fnj_bits_to_f64(w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(42) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f64_to_bits(fnj_bits_to_f64(w[WR(p1 & 0xFFFFu)]) / fnj_bits_to_f64(w[WR(p1 >> 16)])); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(43) { uint32_t p1 = NVM_W(pc + 1u); w[WR(d)] = fnj_f64_to_bits(fnj_aot_drem(fnj_bits_to_f64(w[WR(p1 & 0xFFFFu)]), fnj_bits_to_f64(w[WR(p1 >> 16)]))); pc += 2u; NVM_DISPATCH(); }
+    NVM_CASE(44) { uint32_t a = NVM_W(pc + 1u); w[WR(d)] = w[WR(a)] ^ 0x8000000000000000ULL; pc += 2u; NVM_DISPATCH(); }
+
+    NVM_CASE(45) { /* CONV */
+        uint32_t a = WR(NVM_W(pc + 1u));
+        uint32_t dst = WR(d);
+        switch (sub) {
+        case 0:  w[dst] = (uint64_t)(int64_t)(jint)(uint32_t)w[a]; break;
+        case 1:  w[dst] = (uint64_t)fnj_f32_to_bits((jfloat)(jint)(uint32_t)w[a]); break;
+        case 2:  w[dst] = fnj_f64_to_bits((jdouble)(jint)(uint32_t)w[a]); break;
+        case 3:  w[dst] = (uint64_t)(int64_t)(jint)(jlong)w[a]; break;
+        case 4:  w[dst] = (uint64_t)fnj_f32_to_bits((jfloat)(jlong)w[a]); break;
+        case 5:  w[dst] = fnj_f64_to_bits((jdouble)(jlong)w[a]); break;
+        case 6:  w[dst] = (uint64_t)(int64_t)fnj_aot_f2i(fnj_bits_to_f32((uint32_t)w[a])); break;
+        case 7:  w[dst] = (uint64_t)fnj_aot_f2l(fnj_bits_to_f32((uint32_t)w[a])); break;
+        case 8:  w[dst] = fnj_f64_to_bits((jdouble)fnj_bits_to_f32((uint32_t)w[a])); break;
+        case 9:  w[dst] = (uint64_t)(int64_t)fnj_aot_d2i(fnj_bits_to_f64(w[a])); break;
+        case 10: w[dst] = (uint64_t)fnj_aot_d2l(fnj_bits_to_f64(w[a])); break;
+        case 11: w[dst] = (uint64_t)fnj_f32_to_bits((jfloat)fnj_bits_to_f64(w[a])); break;
+        case 12: w[dst] = (uint64_t)(int64_t)(jbyte)(jint)(uint32_t)w[a]; break;
+        case 13: w[dst] = (uint64_t)(uint16_t)(jint)(uint32_t)w[a]; break;
+        default: w[dst] = (uint64_t)(int64_t)(jshort)(jint)(uint32_t)w[a]; break;
+        }
+        pc += 2u; NVM_DISPATCH();
+    }
+    NVM_CASE(46) { /* CMP */
+        uint32_t p1 = NVM_W(pc + 1u);
+        uint32_t a = WR(p1 & 0xFFFFu), b = WR(p1 >> 16);
+        jint out = 0;
+        if (sub == 0) {
+            jlong va = (jlong)w[a], vb = (jlong)w[b];
+            out = (va > vb) ? 1 : ((va < vb) ? -1 : 0);
+        } else if (sub == 1 || sub == 2) {
+            jfloat va = fnj_bits_to_f32((uint32_t)w[a]), vb = fnj_bits_to_f32((uint32_t)w[b]);
+            out = (va > vb) ? 1 : ((va < vb) ? -1 : ((va == vb) ? 0 : (sub == 2 ? 1 : -1)));
+        } else {
+            jdouble va = fnj_bits_to_f64(w[a]), vb = fnj_bits_to_f64(w[b]);
+            out = (va > vb) ? 1 : ((va < vb) ? -1 : ((va == vb) ? 0 : (sub == 4 ? 1 : -1)));
+        }
+        w[WR(d)] = (uint64_t)(int64_t)out;
+        pc += 2u; NVM_DISPATCH();
+    }
+
+    NVM_CASE(47) { /* ARRLEN */
+        faultPc = pc;
+        uint32_t a = RR(NVM_W(pc + 1u));
+        w[WR(d)] = (uint64_t)(int64_t)fnj_aot_arrlen(env, r[a]);
+        pc += 2u; NVM_EXC_CHECK(); NVM_DISPATCH();
+    }
+    NVM_CASE(48) { /* NEW_PRIM_ARR */
+        faultPc = pc;
+        uint32_t lenR = WR(NVM_W(pc + 1u));
+        jobject arr = fnj_aot_new_prim_arr(env, (jint)sub, (jint)(uint32_t)w[lenR]);
+        r[RR(d)] = arr;
+        pc += 2u; NVM_EXC_CHECK(); NVM_OWN(arr); NVM_DISPATCH();
+    }
+    NVM_CASE(49) { /* NEW_REF_ARR */
+        faultPc = pc;
+        uint32_t lenR = WR(NVM_W(pc + 1u));
+        int32_t sIdx = (int32_t)NVM_W(pc + 2u);
+        jobject arr = fnj_aot_new_ref_arr(env, sIdx, (jint)(uint32_t)w[lenR]);
+        r[RR(d)] = arr;
+        pc += 3u; NVM_EXC_CHECK(); NVM_OWN(arr); NVM_DISPATCH();
+    }
+    NVM_CASE(50) { /* MULTI_NEW_ARR */
+        faultPc = pc;
+        int32_t sIdx = (int32_t)NVM_W(pc + 1u);
+        jint dims[FNJ_MAX_DIMS];
+        uint32_t nd = (sub <= FNJ_MAX_DIMS) ? sub : 1u;
+        for (uint32_t k = 0; k < nd; k++) dims[k] = (jint)(uint32_t)w[WR(NVM_W(pc + 2u + k))];
+        jobject arr = fnj_aot_multi_new_arr(env, sIdx, (jint)nd, dims);
+        r[RR(d)] = arr;
+        pc += 2u + nd; NVM_EXC_CHECK(); NVM_OWN(arr); NVM_DISPATCH();
+    }
+    NVM_CASE(51) { /* ALOAD */
+        faultPc = pc;
+        uint32_t p1 = NVM_W(pc + 1u);
+        jobject arr = r[RR(p1 & 0xFFFFu)];
+        jint idx = (jint)(uint32_t)w[WR(p1 >> 16)];
+        switch (sub) {
+        case 0: w[WR(d)] = (uint64_t)(int64_t)fnj_aot_baload(env, arr, idx); break;
+        case 1: w[WR(d)] = (uint64_t)(int64_t)fnj_aot_caload(env, arr, idx); break;
+        case 2: w[WR(d)] = (uint64_t)(int64_t)fnj_aot_saload(env, arr, idx); break;
+        case 3: w[WR(d)] = (uint64_t)(int64_t)fnj_aot_iaload(env, arr, idx); break;
+        case 4: w[WR(d)] = (uint64_t)fnj_aot_laload(env, arr, idx); break;
+        case 5: w[WR(d)] = (uint64_t)fnj_f32_to_bits(fnj_aot_faload(env, arr, idx)); break;
+        case 6: w[WR(d)] = fnj_f64_to_bits(fnj_aot_daload(env, arr, idx)); break;
+        default: {
+            jobject el = fnj_aot_aaload(env, arr, idx);
+            r[RR(d)] = el;
+            pc += 2u; NVM_EXC_CHECK(); NVM_OWN(el); NVM_DISPATCH();
+        }
+        }
+        pc += 2u; NVM_EXC_CHECK(); NVM_DISPATCH();
+    }
+    NVM_CASE(52) { /* ASTORE */
+        faultPc = pc;
+        uint32_t p1 = NVM_W(pc + 1u);
+        jobject arr = r[RR(p1 & 0xFFFFu)];
+        jint idx = (jint)(uint32_t)w[WR(p1 >> 16)];
+        switch (sub) {
+        case 0: fnj_aot_bastore(env, arr, idx, (jint)(uint32_t)w[WR(d)]); break;
+        case 1: fnj_aot_castore(env, arr, idx, (jint)(uint32_t)w[WR(d)]); break;
+        case 2: fnj_aot_sastore(env, arr, idx, (jint)(uint32_t)w[WR(d)]); break;
+        case 3: fnj_aot_iastore(env, arr, idx, (jint)(uint32_t)w[WR(d)]); break;
+        case 4: fnj_aot_lastore(env, arr, idx, (jlong)w[WR(d)]); break;
+        case 5: fnj_aot_fastore(env, arr, idx, fnj_bits_to_f32((uint32_t)w[WR(d)])); break;
+        case 6: fnj_aot_dastore(env, arr, idx, fnj_bits_to_f64(w[WR(d)])); break;
+        default: fnj_aot_aastore(env, arr, idx, r[RR(d)]); break;
+        }
+        pc += 2u; NVM_EXC_CHECK(); NVM_DISPATCH();
+    }
+
+    NVM_CASE(53) { /* NEW_OBJ */
+        faultPc = pc;
+        int32_t sIdx = (int32_t)NVM_W(pc + 1u);
+        jobject obj = fnj_aot_new_obj(env, sIdx, p->callerStrIdx);
+        r[RR(d)] = obj;
+        pc += 2u; NVM_EXC_CHECK(); NVM_OWN(obj); NVM_DISPATCH();
+    }
+    NVM_CASE(54) { /* CHECKCAST */
+        faultPc = pc;
+        uint32_t a = RR(NVM_W(pc + 1u));
+        int32_t sIdx = (int32_t)NVM_W(pc + 2u);
+        r[RR(d)] = fnj_aot_checkcast(env, r[a], sIdx);
+        pc += 3u; NVM_EXC_CHECK(); NVM_DISPATCH();
+    }
+    NVM_CASE(55) { /* INSTANCEOF */
+        faultPc = pc;
+        uint32_t a = RR(NVM_W(pc + 1u));
+        int32_t sIdx = (int32_t)NVM_W(pc + 2u);
+        w[WR(d)] = (uint64_t)(int64_t)fnj_aot_instanceof(env, r[a], sIdx);
+        pc += 3u; NVM_EXC_CHECK(); NVM_DISPATCH();
+    }
+    NVM_CASE(56) { /* GETFIELD */
+        faultPc = pc;
+        int isSt = (sub & 1u) != 0u;
+        uint8_t sort = (uint8_t)((sub >> 1) & 0xFu);
+        jobject obj = isSt ? NULL : r[RR(NVM_W(pc + 1u))];
+        jint fslot = (jint)NVM_W(pc + 2u);
+        fnj_slot fr = fnj_aot_getfield(env, fslot, obj, isSt);
+        pc += 3u; NVM_EXC_CHECK();
+        if (sort == 9u) { r[RR(d)] = fr.l; NVM_OWN(fr.l); }
+        else if (sort == 6u) w[WR(d)] = (uint64_t)fr.j;
+        else if (sort == 7u) w[WR(d)] = (uint64_t)fnj_f32_to_bits(fr.f);
+        else if (sort == 8u) w[WR(d)] = fnj_f64_to_bits(fr.d);
+        else w[WR(d)] = (uint64_t)(int64_t)fr.i;
+        NVM_DISPATCH();
+    }
+    NVM_CASE(57) { /* PUTFIELD */
+        faultPc = pc;
+        int isSt = (sub & 1u) != 0u;
+        uint8_t sort = (uint8_t)((sub >> 1) & 0xFu);
+        jobject obj = isSt ? NULL : r[RR(NVM_W(pc + 1u))];
+        jint fslot = (jint)NVM_W(pc + 2u);
+        fnj_slot fv; fv.j = 0;
+        if (sort == 9u) fv.l = r[RR(d)];
+        else if (sort == 6u) fv.j = (jlong)w[WR(d)];
+        else if (sort == 7u) fv.f = fnj_bits_to_f32((uint32_t)w[WR(d)]);
+        else if (sort == 8u) fv.d = fnj_bits_to_f64(w[WR(d)]);
+        else fv.i = (jint)(uint32_t)w[WR(d)];
+        fnj_aot_putfield(env, fslot, obj, fv, isSt);
+        pc += 3u; NVM_EXC_CHECK(); NVM_DISPATCH();
+    }
+    NVM_CASE(58) { /* CALL */
+        faultPc = pc;
+        jint mode = (jint)(sub & 3u);
+        uint8_t rsort = (uint8_t)((sub >> 2) & 0xFu);
+        jint mslot = (jint)NVM_W(pc + 1u);
+        uint32_t w2 = NVM_W(pc + 2u);
+        uint32_t nArgs = w2 & 0xFFFFu;
+        jobject recv = (mode == 2) ? NULL : r[RR(w2 >> 16)];
+        jvalue ca[FNJ_MAX_ARGS];
+        if (nArgs > FNJ_MAX_ARGS) goto L_POISON_RET;
+        for (uint32_t k = 0u; k < nArgs; k++) {
+            uint32_t spec = NVM_W(pc + 3u + k);
+            uint32_t areg = spec & 0xFFFFu;
+            uint32_t asort = spec >> 16;
+            switch (asort) {
+            case 1: ca[k].z = (jboolean)((uint32_t)w[WR(areg)] & 1u); break;
+            case 2: ca[k].b = (jbyte)(jint)(uint32_t)w[WR(areg)]; break;
+            case 3: ca[k].c = (jchar)(jint)(uint32_t)w[WR(areg)]; break;
+            case 4: ca[k].s = (jshort)(jint)(uint32_t)w[WR(areg)]; break;
+            case 5: ca[k].i = (jint)(uint32_t)w[WR(areg)]; break;
+            case 6: ca[k].j = (jlong)w[WR(areg)]; break;
+            case 7: ca[k].f = fnj_bits_to_f32((uint32_t)w[WR(areg)]); break;
+            case 8: ca[k].d = fnj_bits_to_f64(w[WR(areg)]); break;
+            default: ca[k].l = r[RR(areg)]; break;
+            }
+        }
+        fnj_slot cr = fnj_aot_call(env, mslot, recv, mode, nArgs > 0u ? ca : NULL);
+        pc += 3u + nArgs; NVM_EXC_CHECK();
+        if (rsort == 9u) { r[RR(d)] = cr.l; NVM_OWN(cr.l); }
+        else if (rsort == 6u) w[WR(d)] = (uint64_t)cr.j;
+        else if (rsort == 7u) w[WR(d)] = (uint64_t)fnj_f32_to_bits(cr.f);
+        else if (rsort == 8u) w[WR(d)] = fnj_f64_to_bits(cr.d);
+        else if (rsort != 0u) w[WR(d)] = (uint64_t)(int64_t)cr.i;
+        NVM_DISPATCH();
+    }
+
+    /* Control flow & terminators */
+    NVM_CASE(59) { /* GOTO */
+        pc = NVM_W(pc + 1u); NVM_DISPATCH();
+    }
+    NVM_CASE(60) { /* IF_ZERO */
+        uint32_t tgt = NVM_W(pc + 1u);
+        pc = fnj_nvm_cond(sub, (jint)(uint32_t)w[WR(d)], 0) ? tgt : (pc + 2u);
+        NVM_DISPATCH();
+    }
+    NVM_CASE(61) { /* IF_ICMP */
+        uint32_t p1 = NVM_W(pc + 1u), tgt = NVM_W(pc + 2u);
+        pc = fnj_nvm_cond(sub, (jint)(uint32_t)w[WR(p1 & 0xFFFFu)], (jint)(uint32_t)w[WR(p1 >> 16)]) ? tgt : (pc + 3u);
+        NVM_DISPATCH();
+    }
+    NVM_CASE(62) { /* IF_ACMP */
+        uint32_t p1 = NVM_W(pc + 1u), tgt = NVM_W(pc + 2u);
+        jboolean same = fnj_aot_is_same_obj(env, r[RR(p1 & 0xFFFFu)], r[RR(p1 >> 16)]);
+        pc = (sub ? !same : same) ? tgt : (pc + 3u);
+        NVM_DISPATCH();
+    }
+    NVM_CASE(63) { /* IF_NULL / IF_NONNULL */
+        uint32_t tgt = NVM_W(pc + 1u);
+        int isNull = (r[RR(d)] == NULL);
+        pc = (sub ? !isNull : isNull) ? tgt : (pc + 2u);
+        NVM_DISPATCH();
+    }
+    NVM_CASE(64) { /* SWITCH (sorted O(log n) binary search) */
+        jint key = (jint)(uint32_t)w[WR(d)];
+        uint32_t defPc = NVM_W(pc + 1u);
+        uint32_t nCases = NVM_W(pc + 2u);
+        uint32_t lo = 0u, hi = nCases;
+        uint32_t target = defPc;
+        while (lo < hi) {
+            uint32_t mid = lo + ((hi - lo) >> 1);
+            jint k = (jint)NVM_W(pc + 3u + mid * 2u);
+            if (key == k) { target = NVM_W(pc + 3u + mid * 2u + 1u); break; }
+            else if (key < k) hi = mid;
+            else lo = mid + 1u;
+        }
+        pc = target; NVM_DISPATCH();
+    }
+    NVM_CASE(65) /* RET_VOID */
+        if (needsJniFrame && env) fnj_aot_pop_frame(env, NULL);
+        goto L_CLEAN_RET;
+
+    NVM_CASE(66) { /* RET_W */
+        uint64_t val = w[WR(d)];
+        switch (p->retKind) {
+        case 6: res.v.j = (jlong)val; break;
+        case 7: res.v.f = fnj_bits_to_f32((uint32_t)val); break;
+        case 8: res.v.d = fnj_bits_to_f64(val); break;
+        default: res.v.i = (jint)(uint32_t)val; break;
+        }
+        if (needsJniFrame && env) fnj_aot_pop_frame(env, NULL);
+        goto L_CLEAN_RET;
+    }
+    NVM_CASE(67) { /* RET_R */
+        jobject rv = r[RR(d)];
+        res.v.l = (needsJniFrame && env) ? fnj_aot_pop_frame(env, rv) : rv;
+        goto L_CLEAN_RET;
+    }
+    NVM_CASE(68) { /* THROW */
+        faultPc = pc;
+        fnj_aot_throw_obj(env, r[RR(d)]);
+        goto L_HANDLE_EXC;
+    }
+
+    /* Superinstructions (immediate folds, 3-op fused arithmetic, counted loop) */
+    NVM_CASE(69) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] + imm); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(70) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] - imm); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(71) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] * imm); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(72) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] & imm); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(73) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] | imm); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(74) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] ^ imm); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(75) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] << (imm & 31u)); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(76) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)fnj_aot_ishr((jint)(uint32_t)w[a], (jint)imm); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(77) { uint32_t a = WR(NVM_W(pc + 1u)), imm = NVM_W(pc + 2u); w[WR(d)] = (uint64_t)(int64_t)(int32_t)((uint32_t)w[a] >> (imm & 31u)); pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(78) { uint32_t a = WR(NVM_W(pc + 1u)); int64_t imm = (int64_t)(int32_t)NVM_W(pc + 2u); w[WR(d)] = w[a] + (uint64_t)imm; pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(79) { uint32_t a = WR(NVM_W(pc + 1u)); int64_t imm = (int64_t)(int32_t)NVM_W(pc + 2u); w[WR(d)] = w[a] ^ (uint64_t)imm; pc += 3u; NVM_DISPATCH(); }
+    NVM_CASE(80) { /* IADD_MUL: (a + b) * c */
+        uint32_t p1 = NVM_W(pc + 1u), c = WR(NVM_W(pc + 2u));
+        w[WR(d)] = (uint64_t)(int64_t)(int32_t)(((uint32_t)w[WR(p1 & 0xFFFFu)] + (uint32_t)w[WR(p1 >> 16)]) * (uint32_t)w[c]);
+        pc += 3u; NVM_DISPATCH();
+    }
+    NVM_CASE(81) { /* IMUL_ADD: (a * b) + c */
+        uint32_t p1 = NVM_W(pc + 1u), c = WR(NVM_W(pc + 2u));
+        w[WR(d)] = (uint64_t)(int64_t)(int32_t)(((uint32_t)w[WR(p1 & 0xFFFFu)] * (uint32_t)w[WR(p1 >> 16)]) + (uint32_t)w[c]);
+        pc += 3u; NVM_DISPATCH();
+    }
+    NVM_CASE(82) { /* IXOR_ADD: (a ^ b) + c */
+        uint32_t p1 = NVM_W(pc + 1u), c = WR(NVM_W(pc + 2u));
+        w[WR(d)] = (uint64_t)(int64_t)(int32_t)(((uint32_t)w[WR(p1 & 0xFFFFu)] ^ (uint32_t)w[WR(p1 >> 16)]) + (uint32_t)w[c]);
+        pc += 3u; NVM_DISPATCH();
+    }
+    NVM_CASE(83) { /* IF_ICMP_IMM */
+        jint imm = (jint)NVM_W(pc + 1u);
+        uint32_t tgt = NVM_W(pc + 2u);
+        pc = fnj_nvm_cond(sub, (jint)(uint32_t)w[WR(d)], imm) ? tgt : (pc + 3u);
+        NVM_DISPATCH();
+    }
+    NVM_CASE(84) { /* IINC_IFLT */
+        uint32_t p1 = NVM_W(pc + 1u);
+        uint32_t imm = NVM_W(pc + 2u);
+        uint32_t tgt = NVM_W(pc + 3u);
+        jint next = (jint)((uint32_t)w[WR(p1 & 0xFFFFu)] + imm);
+        w[WR(d)] = (uint64_t)(int64_t)next;
+        pc = (next < (jint)(uint32_t)w[WR(p1 >> 16)]) ? tgt : (pc + 4u);
+        NVM_DISPATCH();
+    }
+#if !defined(__GNUC__) && !defined(__clang__)
+    default: goto L_POISON_RET;
+    }
+#endif
+
+L_HANDLE_EXC:
+    if (p->handlerCount > 0u) {
+        int any = 0;
+        for (uint32_t h = 0u; h < p->handlerCount; h++) {
+            if (faultPc >= p->handlers[h].startPc && faultPc < p->handlers[h].endPc) { any = 1; break; }
+        }
+        if (any) {
+            jobject ex = fnj_aot_exc_take(env);
+            if (ex) {
+                NVM_OWN(ex);
+                for (uint32_t h = 0u; h < p->handlerCount; h++) {
+                    const fnj_nvm_handler* he = &p->handlers[h];
+                    if (faultPc < he->startPc || faultPc >= he->endPc) continue;
+                    jint cm = fnj_aot_catch_match(env, ex, he->catchStrIdx, p->callerStrIdx);
+                    if (cm < 0) goto L_EXC_RET;
+                    if (cm > 0) {
+                        r[RR(he->excReg)] = ex;
+                        pc = he->handlerPc;
+                        NVM_DISPATCH();
+                    }
+                }
+                fnj_aot_rethrow(env, ex);
+            }
+        }
+    }
+
+L_EXC_RET:
+    if (needsJniFrame && env) fnj_aot_pop_frame(env, NULL);
+    res.threw = 1;
+    goto L_CLEAN_RET;
+
+L_POISON_RET:
+    /* Silent key poisoning fallback: return corrupted deterministic bits without explicit tamper banner. */
+    if (needsJniFrame && env) fnj_aot_pop_frame(env, NULL);
+    if (p->retKind == 9u) res.v.l = NULL;
+    else if (p->retKind != 0u) res.v.j = (jlong)(curTok ^ ((uint64_t)mkey << 17) ^ (uint64_t)pc);
+
+L_CLEAN_RET:
+    #undef NVM_W
+    #undef WR
+    #undef RR
+    #undef NVM_OWN
+    #undef NVM_EXC_CHECK
+    #undef NVM_DISPATCH
+    #undef NVM_CASE
+    fnj_wipe(dec, codeLen * sizeof(uint32_t));
+    if (p->const64Count > 0u) fnj_wipe(c64, p->const64Count * sizeof(uint64_t));
+    if (dec != dec_stack) free(dec);
+    if (c64 != c64_stack) free(c64);
+    if (w != w_stack) free(w);
+    if (r != r_stack) free(r);
+    return res;
 }
