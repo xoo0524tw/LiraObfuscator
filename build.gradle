@@ -205,6 +205,12 @@ tasks.register('verifyAeadPacker', JavaExec) {
     mainClass = 'net.allenpixel.obfuscator.nativetool.pack.AeadPackerCheck'
 }
 tasks.named('check') { dependsOn 'verifyAeadPacker' }
+tasks.register('verifyProtectIr', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.protectir.ProtectIrCheck'
+}
+tasks.named('check') { dependsOn 'verifyProtectIr' }
 tasks.register('verifyFrameArena', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath
