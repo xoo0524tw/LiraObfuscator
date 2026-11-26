@@ -1,4 +1,5 @@
 package net.allenpixel.obfuscator.nativetool;
+import net.allenpixel.obfuscator.nativetool.compile.NativeOptProfile;
 import net.allenpixel.obfuscator.nativetool.compile.Toolchain;
 import net.allenpixel.obfuscator.nativetool.gen.CEmitter;
 import net.allenpixel.obfuscator.nativetool.pack.BlobPacker;
@@ -33,9 +34,10 @@ public final class ProtectionProcessor {
    return new ProtectionResult(null, null, null, r.candidates);
   }
   boolean vmMode=opts.containsKey("vm-select")||opts.containsKey("vm-annotation");
-  if(!vmMode&&!opts.containsKey("select"))throw new IllegalArgumentException("Missing --select or --vm-*");
+  boolean hasNativeSelect=opts.containsKey("select")||opts.containsKey("native-vm-select");
+  if(!vmMode&&!hasNativeSelect)throw new IllegalArgumentException("Missing --select, --native-vm-select or --vm-*");
   if(!opts.containsKey("out"))throw new IllegalArgumentException("Missing --out");
-  if(opts.containsKey("vm-nativeize-runtime")&&(!vmMode||!opts.containsKey("select")))throw new IllegalArgumentException("--vm-nativeize-runtime requires VM mode and --select");
+  if(opts.containsKey("vm-nativeize-runtime")&&(!vmMode||!hasNativeSelect))throw new IllegalArgumentException("--vm-nativeize-runtime requires VM mode and --select");
   StubEmitter.FrameMode frameMode=StubEmitter.FrameMode.FRESH;
   if(opts.containsKey("vm-frame-mode")) {
    if(!vmMode)throw new IllegalArgumentException("--vm-frame-mode requires VM mode");
@@ -53,9 +55,15 @@ public final class ProtectionProcessor {
   }
   DirectNativeMode nativeMode=DirectNativeMode.LEGACY;
   if(opts.containsKey("native-mode")) {
-   if(!opts.containsKey("select"))throw new IllegalArgumentException("--native-mode requires --select");
+   if(!hasNativeSelect)throw new IllegalArgumentException("--native-mode requires --select");
    nativeMode=DirectNativeMode.fromOption(opts.get("native-mode"));
   }
+  NativeOptProfile optProfile=NativeOptProfile.BALANCED;
+  if(opts.containsKey("native-opt-profile")) {
+   if(!hasNativeSelect)throw new IllegalArgumentException("--native-opt-profile requires --select or --native-vm-select");
+   optProfile=NativeOptProfile.fromOption(opts.get("native-opt-profile"));
+  }
+  Path nativeCacheDir=opts.containsKey("native-cache-dir")?canonical(Paths.get(opts.get("native-cache-dir"))):null;
   Path input=canonical(Paths.get(opts.get("in"))), output=canonical(Paths.get(opts.get("out")));
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
   Path workRoot=canonical(Paths.get(opts.getOrDefault("work",output+"-work")));
@@ -71,12 +79,14 @@ public final class ProtectionProcessor {
   capability.root.put("vmInvokeModeRequested",invokeMode.label());
   capability.root.put("vmFieldModeRequested",fieldMode.label());
   capability.root.put("nativeModeRequested",nativeMode.label());
+  capability.root.put("nativeOptProfile",optProfile.label());
   Path candidate=Files.createTempFile(output.getParent(),"lira-native-",".tmp");
   try {
   if(opts.containsKey("vm-select"))capability.requestFile(Paths.get(opts.get("vm-select")),"java-vm");
   String nativeReqBackend = nativeMode == DirectNativeMode.DIRECT_REQUIRED ? "direct-native"
           : (nativeMode == DirectNativeMode.NATIVE_VM_REQUIRED ? "native-vm" : "legacy-native");
   if(opts.containsKey("select"))capability.requestFile(Paths.get(opts.get("select")),nativeReqBackend);
+  if(opts.containsKey("native-vm-select"))capability.requestFile(Paths.get(opts.get("native-vm-select")),"native-vm");
   if(opts.containsKey("policy"))capability.policy(Paths.get(opts.get("policy")));
   if(opts.containsKey("profile"))capability.profile(Paths.get(opts.get("profile")));
   byte[] buildSeed=BuildSeed.generate();
@@ -85,7 +95,7 @@ public final class ProtectionProcessor {
   int strMask=buildRng.nextInt();
   int nvmMask=buildRng.nextInt();
   long expectedEnvelope=CEmitter.expectedIntegrityToken(codeMask,strMask,nvmMask);
-  boolean coupleEnvelope=vmMode&&opts.containsKey("select")&&!opts.containsKey("merge");
+  boolean coupleEnvelope=vmMode&&hasNativeSelect&&!opts.containsKey("merge");
   capability.root.put("crossLayerEnvelopeCoupled",coupleEnvelope);
   VmRewriter.Result vmResult=null;
   Path current=input;
@@ -109,29 +119,37 @@ public final class ProtectionProcessor {
    if(!r.fieldMode.equals(fieldMode.label()))
     throw new IllegalStateException("vm stage ran field-mode "+r.fieldMode+" but "+fieldMode.label()+" was requested");
   }
-  if(!opts.containsKey("select")) {
+  if(!hasNativeSelect) {
    Files.copy(current,candidate,StandardCopyOption.REPLACE_EXISTING);
    validateJar(candidate);
    capability.verify(candidate,vmResult,null);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
    return new ProtectionResult(output, reportPath, work, List.of());
   }
-  Selection selection=Selection.read(Paths.get(opts.get("select")),opts.containsKey("mapping")?Paths.get(opts.get("mapping")):null);
-  capability.request(selection,nativeReqBackend);
+  Path mappingPath=opts.containsKey("mapping")?Paths.get(opts.get("mapping")):null;
+  Selection selection=opts.containsKey("select")?Selection.read(Paths.get(opts.get("select")),mappingPath):new Selection();
+  if(opts.containsKey("select"))capability.request(selection,nativeReqBackend);
+  Selection nvmSelection=opts.containsKey("native-vm-select")?Selection.read(Paths.get(opts.get("native-vm-select")),mappingPath):new Selection();
+  if(opts.containsKey("native-vm-select"))capability.request(nvmSelection,"native-vm");
+  for(String id:nvmSelection.resolved.values()){
+   if(selection.resolved.containsValue(id))throw new IllegalArgumentException("Method selected in both --select and --native-vm-select: "+id);
+  }
   List<String> targets=Arrays.asList(opts.getOrDefault("targets","windows-x64,linux-x64,macos-x64").split(","));
   if(new HashSet<>(targets).size()!=targets.size())throw new IllegalArgumentException("Duplicate targets");
   for(String t:targets)Toolchain.validateTarget(t);
   StringBuilder report=new StringBuilder();
   for(Map.Entry<String,String> e:selection.resolved.entrySet())report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
+  for(Map.Entry<String,String> e:nvmSelection.resolved.entrySet())report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
   String toolHash=hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Paths.get(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()))));
   String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(Files.readAllBytes(current),report.toString().getBytes(StandardCharsets.UTF_8))));
    boolean natRt=opts.containsKey("vm-nativeize-runtime");
    long nativeSeed=opts.containsKey("native-seed")?Long.parseLong(opts.get("native-seed")):new SecureRandom().nextLong();
-   JarRewriter rw=natRt
+   JarRewriter rw=(natRt
     ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
         java.util.Collections.singleton(vmInjectedPool),javaOnlyRuntimeClasses(vmResult,frameMode),nativeMode,nativeSeed)
     :new JarRewriter(selection.resolved.values(),vmInjected,java.util.Collections.emptySet(),
-        java.util.Collections.emptySet(),java.util.Collections.emptySet(),nativeMode,nativeSeed);
+        java.util.Collections.emptySet(),java.util.Collections.emptySet(),nativeMode,nativeSeed))
+    .withNativeVmSelected(nvmSelection.resolved.values());
    capability.nativeStage(rw,vmResult);
    rw.run(current.toString(),candidate.toString());
    Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
@@ -176,10 +194,10 @@ public final class ProtectionProcessor {
      if(!expected.equals(identity+"\n"+target+"\n"+hash))throw new IllegalArgumentException("Mismatched artifact: "+target);
      if(bootRes!=null&&Files.exists(dir.resolve("reflect.bin")))bootPacked=Files.readAllBytes(dir.resolve("reflect.bin"));
     } else {
-     byte[] lib=compiler.compileTarget(dir,generated,resource("jnic_interp.c"),resource("jnic_interp.h"),target);packed=BlobPacker.pack(lib);
+     byte[] lib=compiler.compileTarget(dir,generated,resource("jnic_interp.c"),resource("jnic_interp.h"),target,optProfile,nativeCacheDir);packed=BlobPacker.pack(lib);
      Files.write(dir.resolve("native.bin"),packed);Files.writeString(dir.resolve("identity.txt"),identity+"\n"+target+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(packed)),StandardCharsets.UTF_8);
      if(bootRes!=null) {
-      byte[] bootDll=compiler.compileReflectBootstrap(dir,resource("lira_reflect.c"));
+      byte[] bootDll=compiler.compileReflectBootstrap(dir,resource("lira_reflect.c"),nativeCacheDir);
       bootPacked=BlobPacker.pack(bootDll);
       Files.write(dir.resolve("reflect.bin"),bootPacked);
      }

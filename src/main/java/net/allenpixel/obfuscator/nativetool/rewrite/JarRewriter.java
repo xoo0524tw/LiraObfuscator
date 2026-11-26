@@ -51,6 +51,7 @@ public final class JarRewriter {
     private final List<CEmitter.ClassRec> classRecs = new ArrayList<>();
     private final Stats stats = new Stats();
     private final java.util.Set<String> selected;
+    private final java.util.Set<String> nativeVmSelected = new java.util.LinkedHashSet<>();
     private final java.util.Set<String> skipClasses;   // e.g. lira-vm injected classes
     private final java.util.Set<String> autoAllClasses; // nativize every eligible method of these classes
     private final java.util.Set<String> forceClinitPrefix; // classes needing loader init despite no natives
@@ -96,6 +97,19 @@ public final class JarRewriter {
         this.javaOnlyClasses = new java.util.LinkedHashSet<>(javaOnlyClasses);
         this.nativeMode = nativeMode == null ? DirectNativeMode.LEGACY : nativeMode;
         this.diversificationSeed = diversificationSeed;
+    }
+    /** Adds explicit Tier 2 Native Register VM selections to co-exist in the same native library. */
+    public JarRewriter withNativeVmSelected(java.util.Collection<String> nvmSelected) {
+        if (nvmSelected != null) {
+            for (String id : nvmSelected) {
+                if (this.selected.contains(id)) {
+                    throw new IllegalArgumentException("Method selected in both --select and --native-vm-select: " + id);
+                }
+                this.nativeVmSelected.add(id);
+                this.selected.add(id);
+            }
+        }
+        return this;
     }
     public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
     public java.util.Set<String> directMethods() { return java.util.Collections.unmodifiableSet(directMethods); }
@@ -243,12 +257,15 @@ public final class JarRewriter {
                 continue;
             }
             boolean loweredViaIr = false;
-            if (nativeMode != DirectNativeMode.LEGACY) {
+            boolean forceNativeVm = nativeVmSelected.contains(identity);
+            if (forceNativeVm || nativeMode != DirectNativeMode.LEGACY) {
+                boolean useNativeVm = forceNativeVm || nativeMode.isNativeVm();
+                boolean strictIr = forceNativeVm || nativeMode.isRequired();
                 try {
                     IrMethod ir = BytecodeToIr.lift(cf, m);
                     VerifiedIr verified = IrVerifier.verify(ir);
                     CompiledMethod compiled;
-                    if (nativeMode.isNativeVm()) {
+                    if (useNativeVm) {
                         NativeVmBackend vmBackend = new NativeVmBackend(conv, def, diversificationSeed);
                         compiled = vmBackend.lower(verified);
                         nativeVmPrograms.add(vmBackend.lastProgram());
@@ -270,10 +287,10 @@ public final class JarRewriter {
                     directFunctions.put(def, compiled.generatedCode);
                     loweredViaIr = true;
                 } catch (CapabilityRejected e) {
-                    if (nativeMode.isRequired() && selected.contains(identity)) throw e;
+                    if (strictIr && selected.contains(identity)) throw e;
                 } catch (RuntimeException e) {
-                    if (nativeMode.isRequired() && selected.contains(identity)) {
-                        String code = nativeMode.isNativeVm() ? "NATIVE_VM_UNSUPPORTED" : "DIRECT_NATIVE_UNSUPPORTED";
+                    if (strictIr && selected.contains(identity)) {
+                        String code = useNativeVm ? "NATIVE_VM_UNSUPPORTED" : "DIRECT_NATIVE_UNSUPPORTED";
                         throw new CapabilityRejected("native", identity, code, e.getMessage());
                     }
                 }

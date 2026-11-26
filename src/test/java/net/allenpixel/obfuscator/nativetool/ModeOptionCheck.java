@@ -26,6 +26,14 @@ public final class ModeOptionCheck {
                 "--select", "absent.txt", "--native-mode", "aot");
         reject("--native-mode requires --select", "--in", "absent.jar", "--out", "unused.jar",
                 "--vm-select", "absent.txt", "--native-mode", "direct-auto");
+        for (String profile : new String[]{"balanced", "speed", "size"}) {
+            if (!net.allenpixel.obfuscator.nativetool.compile.NativeOptProfile.fromOption(profile).label().equals(profile))
+                throw new AssertionError("opt profile round trip: " + profile);
+        }
+        reject("--native-opt-profile must be", "--in", "absent.jar", "--out", "unused.jar",
+                "--select", "absent.txt", "--native-opt-profile", "turbo");
+        reject("--native-opt-profile requires", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--native-opt-profile", "speed");
         System.out.println("Mode option contracts passed");
     }
 

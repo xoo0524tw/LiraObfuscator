@@ -89,6 +89,10 @@ public final class Toolchain {
         return target.startsWith("windows") ? "native_x64_windows_boot.bin" : null;
     }
     public byte[] compileReflectBootstrap(Path workDir, byte[] reflectC) throws Exception {
+        return compileReflectBootstrap(workDir, reflectC, null);
+    }
+
+    public byte[] compileReflectBootstrap(Path workDir, byte[] reflectC, Path sharedZigCacheDir) throws Exception {
         String host = System.getProperty("os.name").toLowerCase();
         String arch = System.getProperty("os.arch");
         if (!isZig && (!host.contains("win") || !(arch.equals("amd64") || arch.equals("x86_64"))))
@@ -107,14 +111,21 @@ public final class Toolchain {
         cmd.add("-I."); cmd.add("-I" + Paths.get(System.getProperty("java.home"), "include"));
         cmd.add("lira_reflect.c"); cmd.add("-o"); cmd.add(output);
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
-        pb.environment().put("ZIG_GLOBAL_CACHE_DIR", workDir.resolve("zig-cache").toAbsolutePath().toString());
+        pb.environment().put("ZIG_GLOBAL_CACHE_DIR", resolveZigCacheDir(workDir, sharedZigCacheDir).toString());
         Process proc = pb.start(); byte[] log = readAll(proc.getInputStream()); int rc = proc.waitFor();
         Files.write(workDir.resolve("reflect-compiler.log"), log);
         if (rc != 0) throw new IllegalStateException("Reflective loader compiler failed: " + new String(log, StandardCharsets.UTF_8));
         return Files.readAllBytes(workDir.resolve(output));
     }
+
     public byte[] compileTarget(Path workDir, String generated, byte[] interpC, byte[] interpH, String platform) throws Exception {
+        return compileTarget(workDir, generated, interpC, interpH, platform, NativeOptProfile.BALANCED, null);
+    }
+
+    public byte[] compileTarget(Path workDir, String generated, byte[] interpC, byte[] interpH,
+                                String platform, NativeOptProfile optProfile, Path sharedZigCacheDir) throws Exception {
         validateTarget(platform);
+        NativeOptProfile profile = optProfile == null ? NativeOptProfile.BALANCED : optProfile;
         boolean windows=platform.startsWith("windows"), mac=platform.startsWith("macos");
         String host=System.getProperty("os.name").toLowerCase();
         boolean hostMatches=windows?host.contains("win"):mac?host.contains("mac"):host.contains("linux");
@@ -135,19 +146,43 @@ public final class Toolchain {
         String output=windows?"native.dll":mac?"native.dylib":"native.so";
         List<String> cmd=new ArrayList<>();cmd.add(ccPath);if(isZig)cmd.add("cc");
         if(isZig){cmd.add("-target");cmd.add(windows?"x86_64-windows-gnu":mac?"x86_64-macos":"x86_64-linux-gnu.2.17");}
-        cmd.add(mac?"-dynamiclib":"-shared");cmd.add("-O2");cmd.add("-std=c11");cmd.add("-fvisibility=hidden");
-        cmd.add(mac?"-Wl,-x":"-Wl,-s");
-        if(!windows)cmd.add("-fPIC");
+        cmd.add(mac?"-dynamiclib":"-shared");
+        cmd.addAll(profile.compilerFlags(windows, mac));
         cmd.add("-I.");cmd.add("-I"+Paths.get(System.getProperty("java.home"),"include"));
         cmd.add("jnic_data.c");cmd.add("jnic_interp.c");cmd.add("-o");cmd.add(output);
         if(!windows)cmd.add("-lm");
         ProcessBuilder pb=new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
-        // Isolate compiler caches in the requested build directory.
-        pb.environment().put("ZIG_GLOBAL_CACHE_DIR",workDir.resolve("zig-cache").toAbsolutePath().toString());
+        // Zig global cache is content-addressed for compiler/sysroot objects only; each build's
+        // generated jnic_data.c is always compiled fresh into the isolated workDir.
+        pb.environment().put("ZIG_GLOBAL_CACHE_DIR",resolveZigCacheDir(workDir, sharedZigCacheDir).toString());
         Process proc=pb.start();byte[] log=readAll(proc.getInputStream());int rc=proc.waitFor();
         Files.write(workDir.resolve("compiler.log"),log);
         if(rc!=0)throw new IllegalStateException("Compiler failed for "+platform+": "+new String(log,StandardCharsets.UTF_8));
         return Files.readAllBytes(workDir.resolve(output));
+    }
+
+    /** Resolves Zig global cache directory: explicit arg > LIRA_ZIG_CACHE_DIR env > isolated workDir/zig-cache. */
+    public Path resolveZigCacheDir(Path workDir, Path explicitCacheDir) throws Exception {
+        Path base = explicitCacheDir;
+        if (base == null) {
+            String envCache = System.getenv("LIRA_ZIG_CACHE_DIR");
+            if (envCache != null && !envCache.trim().isEmpty()) {
+                base = Paths.get(envCache.trim());
+            }
+        }
+        if (base == null) {
+            return workDir.resolve("zig-cache").toAbsolutePath().normalize();
+        }
+        // Scope shared Zig cache by compiler binary path + size/mtime to prevent stale toolchain reuse.
+        Path cc = Paths.get(ccPath).toAbsolutePath().normalize();
+        String key = cc.toString() + "|" + (Files.exists(cc) ? Files.size(cc) + "|" + Files.getLastModifiedTime(cc).toMillis() : "missing");
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] digest = md.digest(key.getBytes(StandardCharsets.UTF_8));
+        StringBuilder hex = new StringBuilder(16);
+        for (int i = 0; i < 8; i++) hex.append(String.format("%02x", digest[i] & 0xFF));
+        Path scoped = base.toAbsolutePath().normalize().resolve("zig-" + hex);
+        Files.createDirectories(scoped);
+        return scoped;
     }
 
     private static byte[] readAll(InputStream in) throws Exception {
