@@ -10,7 +10,9 @@ import java.util.Set;
 public final class ProtectionRequest {
     static final Set<String> OPTION_NAMES = Set.of("in", "out", "select", "mapping", "targets", "cc", "work", "merge",
             "vm-select", "vm-mapping", "vm-annotation", "vm-suggest", "vm-seed", "vm-no-shuffle", "vm-no-fold",
-            "vm-nativeize-runtime", "vm-frame-mode", "vm-invoke-mode", "vm-field-mode", "policy", "report", "profile", "classpath");
+            "vm-nativeize-runtime", "vm-frame-mode", "vm-invoke-mode", "vm-field-mode",
+            "native-mode", "native-seed",
+            "policy", "report", "profile", "classpath");
     private static final Set<String> FLAGS = Set.of("vm-suggest", "vm-no-shuffle", "vm-no-fold", "vm-nativeize-runtime");
     private final Map<String, String> options;
 

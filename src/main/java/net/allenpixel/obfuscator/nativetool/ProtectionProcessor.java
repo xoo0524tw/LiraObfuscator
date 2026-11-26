@@ -6,6 +6,7 @@ import net.allenpixel.obfuscator.nativetool.pack.BuildSeed;
 import net.allenpixel.obfuscator.nativetool.rewrite.JarRewriter;
 import net.allenpixel.obfuscator.vmtool.StubEmitter;
 import net.allenpixel.obfuscator.vmtool.VmRewriter;
+import net.allenpixel.obfuscator.nativeaot.DirectNativeMode;
 import net.allenpixel.obfuscator.nativetool.contract.ConversionReport;
 import net.allenpixel.obfuscator.nativetool.classfile.BytecodeGuard;
 import java.nio.file.*;
@@ -49,6 +50,11 @@ public final class ProtectionProcessor {
    if(!vmMode)throw new IllegalArgumentException("--vm-field-mode requires VM mode");
    fieldMode=VmRewriter.FieldMode.fromOption(opts.get("vm-field-mode"));
   }
+  DirectNativeMode nativeMode=DirectNativeMode.LEGACY;
+  if(opts.containsKey("native-mode")) {
+   if(!opts.containsKey("select"))throw new IllegalArgumentException("--native-mode requires --select");
+   nativeMode=DirectNativeMode.fromOption(opts.get("native-mode"));
+  }
   Path input=canonical(Paths.get(opts.get("in"))), output=canonical(Paths.get(opts.get("out")));
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
   Path workRoot=canonical(Paths.get(opts.getOrDefault("work",output+"-work")));
@@ -63,10 +69,12 @@ public final class ProtectionProcessor {
   capability.root.put("vmFrameMode",frameMode.name().toLowerCase(Locale.ROOT));
   capability.root.put("vmInvokeModeRequested",invokeMode.label());
   capability.root.put("vmFieldModeRequested",fieldMode.label());
+  capability.root.put("nativeModeRequested",nativeMode.label());
   Path candidate=Files.createTempFile(output.getParent(),"lira-native-",".tmp");
   try {
   if(opts.containsKey("vm-select"))capability.requestFile(Paths.get(opts.get("vm-select")),"java-vm");
-  if(opts.containsKey("select"))capability.requestFile(Paths.get(opts.get("select")),"legacy-native");
+  String nativeReqBackend = nativeMode == DirectNativeMode.DIRECT_REQUIRED ? "direct-native" : "legacy-native";
+  if(opts.containsKey("select"))capability.requestFile(Paths.get(opts.get("select")),nativeReqBackend);
   if(opts.containsKey("policy"))capability.policy(Paths.get(opts.get("policy")));
   if(opts.containsKey("profile"))capability.profile(Paths.get(opts.get("profile")));
   VmRewriter.Result vmResult=null;
@@ -98,7 +106,7 @@ public final class ProtectionProcessor {
    return new ProtectionResult(output, reportPath, work, List.of());
   }
   Selection selection=Selection.read(Paths.get(opts.get("select")),opts.containsKey("mapping")?Paths.get(opts.get("mapping")):null);
-  capability.request(selection,"legacy-native");
+  capability.request(selection,nativeReqBackend);
   List<String> targets=Arrays.asList(opts.getOrDefault("targets","windows-x64,linux-x64,macos-x64").split(","));
   if(new HashSet<>(targets).size()!=targets.size())throw new IllegalArgumentException("Duplicate targets");
   for(String t:targets)Toolchain.validateTarget(t);
@@ -107,10 +115,12 @@ public final class ProtectionProcessor {
   String toolHash=hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Paths.get(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()))));
   String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(Files.readAllBytes(current),report.toString().getBytes(StandardCharsets.UTF_8))));
    boolean natRt=opts.containsKey("vm-nativeize-runtime");
+   long nativeSeed=opts.containsKey("native-seed")?Long.parseLong(opts.get("native-seed")):new SecureRandom().nextLong();
    JarRewriter rw=natRt
     ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
-        java.util.Collections.singleton(vmInjectedPool),javaOnlyRuntimeClasses(vmResult,frameMode))
-    :new JarRewriter(selection.resolved.values(),vmInjected);
+        java.util.Collections.singleton(vmInjectedPool),javaOnlyRuntimeClasses(vmResult,frameMode),nativeMode,nativeSeed)
+    :new JarRewriter(selection.resolved.values(),vmInjected,java.util.Collections.emptySet(),
+        java.util.Collections.emptySet(),java.util.Collections.emptySet(),nativeMode,nativeSeed);
    capability.nativeStage(rw,vmResult);
    rw.run(current.toString(),candidate.toString());
    Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
@@ -133,19 +143,30 @@ public final class ProtectionProcessor {
 
     generated=new CEmitter(rw.conversion(),rw.classRecs(),
             codeSealed,BlobPacker.maskKey(codeKey,codeMask),codeMask,codeNonce,
-            strSealed,BlobPacker.maskKey(strKey,strMask),strMask,strNonce).emit();
+            strSealed,BlobPacker.maskKey(strKey,strMask),strMask,strNonce,
+            rw.directFunctions()).emit();
    }
    for(String target:targets) {
     Path dir=opts.containsKey("merge")?Paths.get(opts.get("merge")).resolve(target):work.resolve(target);byte[] packed;
+    String bootRes=Toolchain.reflectResourceFor(target);
+    byte[] bootPacked=null;
     if(opts.containsKey("merge")) {
      String expected=Files.readString(dir.resolve("identity.txt"),StandardCharsets.UTF_8).trim();packed=Files.readAllBytes(dir.resolve("native.bin"));
      String hash=hex(MessageDigest.getInstance("SHA-256").digest(packed));
      if(!expected.equals(identity+"\n"+target+"\n"+hash))throw new IllegalArgumentException("Mismatched artifact: "+target);
+     if(bootRes!=null&&Files.exists(dir.resolve("reflect.bin")))bootPacked=Files.readAllBytes(dir.resolve("reflect.bin"));
     } else {
      byte[] lib=compiler.compileTarget(dir,generated,resource("jnic_interp.c"),resource("jnic_interp.h"),target);packed=BlobPacker.pack(lib);
      Files.write(dir.resolve("native.bin"),packed);Files.writeString(dir.resolve("identity.txt"),identity+"\n"+target+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(packed)),StandardCharsets.UTF_8);
+     if(bootRes!=null) {
+      byte[] bootDll=compiler.compileReflectBootstrap(dir,resource("lira_reflect.c"));
+      bootPacked=BlobPacker.pack(bootDll);
+      Files.write(dir.resolve("reflect.bin"),bootPacked);
+     }
     }
-    extras.put("net/allenpixel/obfuscator/nativeloader/"+Toolchain.resourceFor(target),packed);System.out.println("[lira-native] packaged "+target);
+    extras.put("net/allenpixel/obfuscator/nativeloader/"+Toolchain.resourceFor(target),packed);
+    if(bootRes!=null&&bootPacked!=null)extras.put("net/allenpixel/obfuscator/nativeloader/"+bootRes,bootPacked);
+    System.out.println("[lira-native] packaged "+target);
    }
    JarRewriter.addToJar(candidate.toString(),extras);
    try(JarFile jar=new JarFile(candidate.toFile())){for(String key:extras.keySet())if(jar.getEntry(key)==null)throw new IllegalStateException("Missing resource: "+key);}
@@ -153,7 +174,7 @@ public final class ProtectionProcessor {
    validateJar(candidate);
    capability.verify(candidate,vmResult,rw);
    Files.move(candidate,output,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-   System.out.println("[lira-native] converted "+rw.stats().methodsConverted+" methods -> "+output);
+   System.out.println("[lira-native] converted "+rw.stats().methodsConverted+" methods (mode "+nativeMode.label()+", direct "+rw.directMethods().size()+") -> "+output);
    return new ProtectionResult(output, reportPath, work, List.of());
   } catch(Exception failure) {
    try {capability.failure(failure);}catch(Exception reportFailure){failure.addSuppressed(reportFailure);}

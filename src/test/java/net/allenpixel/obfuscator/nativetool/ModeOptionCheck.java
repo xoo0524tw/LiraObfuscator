@@ -10,6 +10,10 @@ public final class ModeOptionCheck {
             if (!VmRewriter.InvokeMode.fromOption(mode).label().equals(mode))
                 throw new AssertionError("invoke mode round trip: " + mode);
         }
+        for (String mode : new String[]{"legacy", "direct-auto", "direct-required"}) {
+            if (!net.allenpixel.obfuscator.nativeaot.DirectNativeMode.fromOption(mode).label().equals(mode))
+                throw new AssertionError("native mode round trip: " + mode);
+        }
         reject("--vm-field-mode must be", "--in", "absent.jar", "--out", "unused.jar",
                 "--vm-select", "absent.txt", "--vm-field-mode", "typed");
         reject("--vm-field-mode requires VM mode", "--in", "absent.jar", "--out", "unused.jar",
@@ -18,6 +22,10 @@ public final class ModeOptionCheck {
                 "--vm-select", "absent.txt", "--vm-field-mode", "legacy", "--vm-field-mode", "typed-auto");
         reject("--vm-invoke-mode must be", "--in", "absent.jar", "--out", "unused.jar",
                 "--vm-select", "absent.txt", "--vm-invoke-mode", "typed");
+        reject("--native-mode must be", "--in", "absent.jar", "--out", "unused.jar",
+                "--select", "absent.txt", "--native-mode", "aot");
+        reject("--native-mode requires --select", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--native-mode", "direct-auto");
         System.out.println("Mode option contracts passed");
     }
 

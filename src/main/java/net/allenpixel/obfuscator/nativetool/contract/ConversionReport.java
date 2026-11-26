@@ -51,7 +51,8 @@ public final class ConversionReport {
         root.put("protectionProfileSha256", hash(Files.readAllBytes(path))); root.put("profileContractStatus", "passed");
     }
     public void rejection(CapabilityRejected error) {
-        String backend = error.backend.equals("vm") ? "java-vm" : "legacy-native";
+        String backend = error.backend.equals("vm") ? "java-vm"
+                : ("direct-required".equals(root.get("nativeModeRequested")) ? "direct-native" : "legacy-native");
         Map<String,Object> target = methods.stream().filter(row -> error.identity.equals(row.get("resolved"))
                 && backend.equals(row.get("requestedBackend"))).findFirst().orElse(null);
         if (target == null) { target = row(error.identity,error.identity,backend,false); methods.add(target); }
@@ -110,8 +111,11 @@ public final class ConversionReport {
         }
         Set<String> auto = new HashSet<>();
         if (nativePass != null) for (Map<String,Object> row : nativePass.autoMethods()) auto.add((String)row.get("resolved"));
-        for (String id : natives) if (methods.stream().noneMatch(m -> id.equals(m.get("resolved")) && m.get("requestedBackend").equals("legacy-native"))) {
-            Map<String,Object> row = row(id,id,"legacy-native",false);
+        String nativeBackendLabel = (nativePass != null && nativePass.nativeMode() == net.allenpixel.obfuscator.nativeaot.DirectNativeMode.DIRECT_REQUIRED)
+                ? "direct-native" : "legacy-native";
+        for (String id : natives) if (methods.stream().noneMatch(m -> id.equals(m.get("resolved"))
+                && (m.get("requestedBackend").equals("legacy-native") || m.get("requestedBackend").equals("direct-native")))) {
+            Map<String,Object> row = row(id,id,nativeBackendLabel,false);
             if (auto.contains(id)) row.put("selection","auto-runtime");
             methods.add(row);
         }
@@ -137,9 +141,14 @@ public final class ConversionReport {
                 boolean isNative = (m.access & ClassFile.ACC_NATIVE) != 0 && m.code == null
                         && m.attributes.stream().noneMatch(a -> a.name.equals("Code"));
                 String backend = (String)row.get("requestedBackend");
-                if (backend.equals("legacy-native")) {
+                String effectiveBackend = backend;
+                if (backend.equals("legacy-native") || backend.equals("direct-native")) {
                     if (!natives.contains(resolved) || !isNative) throw new IllegalStateException("Missing actual Native conversion: " + resolved);
-                    row.put("evidence", "ACC_NATIVE/no-Code/registration");
+                    boolean isDirect = nativePass != null && nativePass.directMethods().contains(resolved);
+                    if (backend.equals("direct-native") && !isDirect)
+                        throw new IllegalStateException("Missing direct-native lowering: " + resolved);
+                    effectiveBackend = isDirect ? "direct-native" : "legacy-native";
+                    row.put("evidence", isDirect ? "ACC_NATIVE/no-Code/direct-c-aot/registration" : "ACC_NATIVE/no-Code/registration");
                     row.put("originalBodySha256", hash(nativePass.originalBodies().get(resolved)));
                     row.put("serializedBodySha256", hash(nativePass.loweredBodies().get(resolved)));
                     row.put("originalInputClassSha256",row.get("inputClassSha256"));
@@ -157,9 +166,9 @@ public final class ConversionReport {
                     row.put("evidence", "exact-stub/program-pool/codeId");
                 }
                 row.put("eligible", true); row.put("converted", true); row.put("status", "converted");
-                row.put("actualBackend", backend); row.put("artifactClassSha256", hash(bytes));
+                row.put("actualBackend", effectiveBackend); row.put("artifactClassSha256", hash(bytes));
                 // A Native wrapper around a Java VM does not satisfy native-vm policy.
-                actual.put((String)row.get("requested"), vm != null && vm.stubs.containsKey(resolved) ? "java-vm" : backend);
+                actual.put((String)row.get("requested"), vm != null && vm.stubs.containsKey(resolved) ? "java-vm" : effectiveBackend);
             }
             if (nativePass != null && nativePass.classRecs().stream().mapToInt(r -> r.natives.size()).sum() != natives.size())
                 throw new IllegalStateException("Native registration count mismatch");
@@ -234,6 +243,9 @@ public final class ConversionReport {
             root.put("vmTypedFieldSiteCount",vm.sites.stream().filter(r -> "typed".equals(r.get("route")) && ((Integer)r.get("opcode")) < 0xB6).count());
         }
         if (stage == null) return;
+        root.put("nativeMode", stage.nativeMode().label());
+        root.put("nativeDirectMethodCount", stage.directMethods().size());
+        root.put("nativeLegacyMethodCount", stage.converted().size() - stage.directMethods().size());
         root.put("nativePassInputSha256",stage.inputSha256());
         root.put("nativePassInputClasses",stage.inputClassHashes());
         List<Map<String,Object>> rows = new ArrayList<>();

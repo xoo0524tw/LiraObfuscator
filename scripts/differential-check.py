@@ -37,6 +37,7 @@ TOOL_JAR = tool_jar("backend")
 VM_FRAME_MODE = "fresh"
 VM_INVOKE_MODE = "legacy"
 VM_FIELD_MODE = "legacy"
+NATIVE_MODE = "legacy"
 
 # A hard JVM crash (stack smashing in the C interpreter) leaves one of these next to the run.
 CRASH_MARKERS = ("hs_err_pid", "replay_pid")
@@ -282,6 +283,8 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
                 "--vm-invoke-mode", VM_INVOKE_MODE, "--vm-field-mode", VM_FIELD_MODE]
     elif mode == "native":
         cmd += ["--select", str(selection), "--targets", "windows-x64"]
+        if NATIVE_MODE != "legacy":
+            cmd += ["--native-mode", NATIVE_MODE]
         if cc:
             cmd += ["--cc", cc]
     elif mode == "vm-native":
@@ -294,6 +297,8 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
                 "--vm-frame-mode", VM_FRAME_MODE,
                 "--vm-invoke-mode", VM_INVOKE_MODE, "--vm-field-mode", VM_FIELD_MODE,
                 "--vm-nativeize-runtime", "--targets", "windows-x64", "--cc", cc]
+        if NATIVE_MODE != "legacy":
+            cmd += ["--native-mode", NATIVE_MODE]
         if native_marker is not None:
             cmd += ["--select", str(native_marker)]
     else:
@@ -364,7 +369,8 @@ def coverage(mode, out, identities, work, native_identities=None, artifact=None)
                     stages = list(work.glob("run-*/vm-stage.jar"))
                     if len(stages) != 1: raise ValueError("native intermediate input missing")
                     native_input = stages[0]
-                problems.extend(verify_receipt(artifact, receipts[0], "legacy-native", identities if mode == "native" else native_identities,
+                native_backend = "direct-native" if NATIVE_MODE == "direct-required" else "legacy-native"
+                problems.extend(verify_receipt(artifact, receipts[0], native_backend, identities if mode == "native" else native_identities,
                                                native_input=native_input))
         except (ValueError, KeyError, OSError) as error:
             problems.append("invalid artifact receipt: " + str(error))
@@ -460,7 +466,7 @@ def selection_for(fx, mode):
 
 
 def main():
-    global TOOL_JAR, MANIFEST, FIXTURE_ROOT, VM_FRAME_MODE, VM_INVOKE_MODE, VM_FIELD_MODE
+    global TOOL_JAR, MANIFEST, FIXTURE_ROOT, VM_FRAME_MODE, VM_INVOKE_MODE, VM_FIELD_MODE, NATIVE_MODE
     ap = argparse.ArgumentParser()
     ap.add_argument("--modes", default="vm,native",
                     help="comma list of vm, native, vm-native")
@@ -472,6 +478,7 @@ def main():
     ap.add_argument("--vm-invoke-mode", default="legacy",
                     help="invoke dispatch passed to the tool: legacy, typed-auto or typed-required")
     ap.add_argument("--vm-field-mode", default="legacy", choices=("legacy", "typed-auto", "typed-required"))
+    ap.add_argument("--native-mode", default="legacy", choices=("legacy", "direct-auto", "direct-required"))
     ap.add_argument("--jvm-arg", action="append", default=[], help="additional payload JVM flag, also frozen for replay")
     ap.add_argument("--runtime-java", default="", help="payload JVM; tool/compiler remain JAVA_HOME")
     ap.add_argument("--tool-jar", default="", help="exact archived tool for reproducing failures")
@@ -490,6 +497,7 @@ def main():
         die("unknown --vm-invoke-mode " + args.vm_invoke_mode)
     VM_INVOKE_MODE = args.vm_invoke_mode
     VM_FIELD_MODE = args.vm_field_mode
+    NATIVE_MODE = args.native_mode
 
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     for m in modes:
@@ -737,6 +745,7 @@ def main():
         "vmFrameMode": VM_FRAME_MODE,
         "vmInvokeMode": VM_INVOKE_MODE,
         "vmFieldMode": VM_FIELD_MODE,
+        "nativeMode": NATIVE_MODE,
         "extraJvmArgs": args.jvm_arg,
         "modes": modes,
         "liras": {"LIRA_CC": os.environ.get("LIRA_CC", "")},

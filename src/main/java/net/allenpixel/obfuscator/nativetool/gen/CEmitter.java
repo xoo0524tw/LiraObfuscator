@@ -29,10 +29,19 @@ public final class CEmitter {
     private final byte[] strKeyMasked;
     private final int strKeyMask;
     private final byte[] strNonce;
+    private final java.util.Map<Integer, String> directFunctions;
 
     public CEmitter(Conversion conv, List<ClassRec> classRecs,
                     BlobPacker.SealedBlob codeBlob, byte[] codeKeyMasked, int codeKeyMask, byte[] codeNonce,
                     BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce) {
+        this(conv, classRecs, codeBlob, codeKeyMasked, codeKeyMask, codeNonce,
+                strBlob, strKeyMasked, strKeyMask, strNonce, java.util.Collections.emptyMap());
+    }
+
+    public CEmitter(Conversion conv, List<ClassRec> classRecs,
+                    BlobPacker.SealedBlob codeBlob, byte[] codeKeyMasked, int codeKeyMask, byte[] codeNonce,
+                    BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce,
+                    java.util.Map<Integer, String> directFunctions) {
         this.conv = conv;
         this.classRecs = classRecs;
         this.codeBlob = codeBlob;
@@ -43,6 +52,7 @@ public final class CEmitter {
         this.strKeyMasked = strKeyMasked;
         this.strKeyMask = strKeyMask;
         this.strNonce = strNonce;
+        this.directFunctions = directFunctions == null ? java.util.Collections.emptyMap() : directFunctions;
     }
 
     public String emit() {
@@ -171,10 +181,14 @@ public final class CEmitter {
         emitBytes(b, codeBlob.tag);
         b.append("};\n\n");
 
-        // ---- stubs ----
-        for (int i = 0; i < conv.methodDefs.size(); i++) emitStub(b, i);
+        // ---- stubs / Tier 1 Direct Native functions ----
+        for (int i = 0; i < conv.methodDefs.size(); i++) {
+            String direct = directFunctions.get(i);
+            if (direct != null) b.append(direct).append('\n');
+            else emitStub(b, i);
+        }
 
-        // ---- registration (resolved from AEAD-decrypted string table at runtime) ----
+        // ---- registration (resolved from AEAD-decrypted string table at runtime via indirect JNIEnv) ----
         for (int ci = 0; ci < classRecs.size(); ci++) {
             ClassRec cr = classRecs.get(ci);
             b.append("static jint fnj_reg_").append(ci).append("(JNIEnv* env, jclass cls) {\n");
@@ -185,7 +199,7 @@ public final class CEmitter {
                  .append("); m[").append(k).append("].signature = (char*)fnj_str_at(").append(n[1])
                  .append("); m[").append(k).append("].fnPtr = (void*)fnj_fn_").append(n[2]).append(";\n");
             }
-            b.append("    return (*env)->RegisterNatives(env, cls, m, ").append(cr.natives.size()).append(");\n}\n");
+            b.append("    return fnj_register_natives(env, cls, m, ").append(cr.natives.size()).append(");\n}\n");
         }
 
         b.append("static const jint fnj_reg_name_idx[] = {\n");
@@ -216,6 +230,7 @@ public final class CEmitter {
          .append("_registerNatives1(JNIEnv* env, jclass clazz, jobject target) {\n")
          .append("    (void)clazz;\n")
          .append("    if (!target) return;\n")
+         .append("    fnj_bind_owner_class(env, (jclass)target);\n")
          .append("    jclass ccls = (*env)->GetObjectClass(env, target);\n")
          .append("    if (!ccls || (*env)->ExceptionCheck(env)) return;\n")
          .append("    jmethodID gm = (*env)->GetMethodID(env, ccls, \"getName\", \"()Ljava/lang/String;\");\n")

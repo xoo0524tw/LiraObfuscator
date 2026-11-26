@@ -6,7 +6,7 @@ import net.allenpixel.obfuscator.nativetool.CapabilityRejected;
 
 /** Original-input method/region contract. No IR provenance claims are made by this schema. */
 public final class Policy {
-    public static final Set<String> BACKENDS = Set.of("java-vm", "legacy-native", "native-vm");
+    public static final Set<String> BACKENDS = Set.of("java-vm", "legacy-native", "direct-native", "native-vm");
     public final String profile;
     public final Map<String,Set<String>> allowed = new LinkedHashMap<>();
     public final Map<String,Set<String>> regions = new LinkedHashMap<>();
@@ -33,7 +33,8 @@ public final class Policy {
             Set<String> accepts;
             switch (minimum) {
                 case "java-vm": accepts = Set.of("java-vm", "native-vm"); break;
-                case "native": accepts = Set.of("legacy-native", "native-vm"); break;
+                case "native": accepts = Set.of("legacy-native", "direct-native", "native-vm"); break;
+                case "direct-native": accepts = Set.of("direct-native", "native-vm"); break;
                 case "native-vm": accepts = Set.of("native-vm"); break;
                 default: throw new IllegalArgumentException("Unknown minimum: " + minimum);
             }

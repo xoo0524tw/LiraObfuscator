@@ -9,6 +9,13 @@ import net.allenpixel.obfuscator.nativetool.serialize.Serializer;
 import net.allenpixel.obfuscator.nativetool.CapabilityRejected;
 import net.allenpixel.obfuscator.nativetool.classfile.BytecodeGuard;
 import net.allenpixel.obfuscator.nativetool.classfile.MultiReleaseClasses;
+import net.allenpixel.obfuscator.nativeaot.DirectCBackend;
+import net.allenpixel.obfuscator.nativeaot.DirectNativeMode;
+import net.allenpixel.protectir.analysis.IrVerifier;
+import net.allenpixel.protectir.backend.CompiledMethod;
+import net.allenpixel.protectir.backend.VerifiedIr;
+import net.allenpixel.protectir.frontend.BytecodeToIr;
+import net.allenpixel.protectir.model.IrMethod;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
@@ -52,6 +59,10 @@ public final class JarRewriter {
     private final List<Map<String,Object>> semanticsBridges = new ArrayList<>();
     private final Map<String,String> inputClassHashes = new LinkedHashMap<>();
     private final Map<String,Map<String,Object>> autoMethods = new LinkedHashMap<>();
+    private final DirectNativeMode nativeMode;
+    private final long diversificationSeed;
+    private final Map<Integer, String> directFunctions = new LinkedHashMap<>();
+    private final java.util.Set<String> directMethods = new java.util.LinkedHashSet<>();
     private String inputSha256;
 
     public JarRewriter(java.util.Collection<String> selected) { this(selected, java.util.Collections.emptySet()); }
@@ -68,13 +79,24 @@ public final class JarRewriter {
     public JarRewriter(java.util.Collection<String> selected, java.util.Set<String> skipClasses,
                        java.util.Set<String> autoAllClasses, java.util.Set<String> forceClinitPrefix,
                        java.util.Set<String> javaOnlyClasses) {
+        this(selected, skipClasses, autoAllClasses, forceClinitPrefix, javaOnlyClasses, DirectNativeMode.LEGACY, 0L);
+    }
+
+    public JarRewriter(java.util.Collection<String> selected, java.util.Set<String> skipClasses,
+                       java.util.Set<String> autoAllClasses, java.util.Set<String> forceClinitPrefix,
+                       java.util.Set<String> javaOnlyClasses, DirectNativeMode nativeMode, long diversificationSeed) {
         this.selected = new java.util.LinkedHashSet<>(selected);
         this.skipClasses = new java.util.LinkedHashSet<>(skipClasses);
         this.autoAllClasses = new java.util.LinkedHashSet<>(autoAllClasses);
         this.forceClinitPrefix = new java.util.LinkedHashSet<>(forceClinitPrefix);
         this.javaOnlyClasses = new java.util.LinkedHashSet<>(javaOnlyClasses);
+        this.nativeMode = nativeMode == null ? DirectNativeMode.LEGACY : nativeMode;
+        this.diversificationSeed = diversificationSeed;
     }
     public java.util.Set<String> converted() { return java.util.Collections.unmodifiableSet(converted); }
+    public java.util.Set<String> directMethods() { return java.util.Collections.unmodifiableSet(directMethods); }
+    public Map<Integer, String> directFunctions() { return java.util.Collections.unmodifiableMap(directFunctions); }
+    public DirectNativeMode nativeMode() { return nativeMode; }
     public Map<String,byte[]> originalBodies() { return java.util.Collections.unmodifiableMap(originalBodies); }
     public Map<String,byte[]> loweredBodies() { return java.util.Collections.unmodifiableMap(loweredBodies); }
     public List<Map<String,Object>> semanticsBridges() { return java.util.Collections.unmodifiableList(semanticsBridges); }
@@ -214,12 +236,41 @@ public final class JarRewriter {
                 autoState(identity,false,e.code);
                 continue;
             }
-            String reason = ser.scan(cf, m, m.code);
-            if (reason != null) {
-                if (selected.contains(identity)) throw new CapabilityRejected("native", identity, CapabilityRejected.codeFor(reason), reason);
-                stats.skipReasons.add(identity + ": " + CapabilityRejected.codeFor(reason) + ": " + reason);
-                autoState(identity,false,CapabilityRejected.codeFor(reason));
-                continue;
+            boolean loweredDirect = false;
+            if (nativeMode != DirectNativeMode.LEGACY) {
+                try {
+                    IrMethod ir = BytecodeToIr.lift(cf, m);
+                    VerifiedIr verified = IrVerifier.verify(ir);
+                    DirectCBackend backend = new DirectCBackend(conv, def, diversificationSeed);
+                    CompiledMethod compiled = backend.lower(verified);
+                    int emptyBlobIdx = conv.codeBlobs.size();
+                    conv.codeBlobs.add(new byte[0]);
+                    int isStaticFlag = (m.access & ClassFile.ACC_STATIC) != 0 ? 1 : 0;
+                    conv.methodDefs.add(new Integer[]{
+                            conv.str.add(cf.utfOfClass(cf.thisClass)),
+                            conv.str.add(cf.cp.get(m.nameIdx).utf),
+                            conv.str.add(cf.cp.get(m.descIdx).utf),
+                            isStaticFlag, emptyBlobIdx, 0, 0, 0, 0, 0
+                    });
+                    directFunctions.put(def, compiled.generatedCode);
+                    directMethods.add(identity);
+                    loweredDirect = true;
+                } catch (CapabilityRejected e) {
+                    if (nativeMode == DirectNativeMode.DIRECT_REQUIRED && selected.contains(identity)) throw e;
+                } catch (RuntimeException e) {
+                    if (nativeMode == DirectNativeMode.DIRECT_REQUIRED && selected.contains(identity)) {
+                        throw new CapabilityRejected("native", identity, "DIRECT_NATIVE_UNSUPPORTED", e.getMessage());
+                    }
+                }
+            }
+            if (!loweredDirect) {
+                String reason = ser.scan(cf, m, m.code);
+                if (reason != null) {
+                    if (selected.contains(identity)) throw new CapabilityRejected("native", identity, CapabilityRejected.codeFor(reason), reason);
+                    stats.skipReasons.add(identity + ": " + CapabilityRejected.codeFor(reason) + ": " + reason);
+                    autoState(identity,false,CapabilityRejected.codeFor(reason));
+                    continue;
+                }
             }
             Integer[] d = conv.methodDefs.get(def);
             rec.natives.add(new Integer[]{d[1], d[2], def});

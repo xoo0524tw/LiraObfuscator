@@ -65,7 +65,7 @@ def verify_receipt(jar_path, report_path, backend, identities, native_input=None
     problems = []
     if report.get("schema") not in ("lira-conversion/1", "lira-conversion/2") or report.get("status") != "validated-candidate":
         return ["missing validated conversion receipt"]
-    if report.get("schema") == "lira-conversion/2" and backend == "legacy-native":
+    if report.get("schema") == "lira-conversion/2" and backend in ("legacy-native", "direct-native"):
         if native_input is None:
             problems.append("native pass input is required for a v2 receipt")
         if not all(key in report for key in ("nativePassInputSha256", "nativePassInputClasses", "autoRuntimeMethods")):
@@ -120,7 +120,10 @@ def verify_receipt(jar_path, report_path, backend, identities, native_input=None
                     else:
                         problems.append("incomplete auto runtime accounting: " + row["resolved"])
         for row in explicit:
-            if row.get("status") != "converted" or row.get("converted") is not True or row.get("actualBackend") != backend:
+            allowed_actual = (backend,)
+            if backend == "legacy-native" and report.get("nativeMode") == "direct-auto":
+                allowed_actual = ("legacy-native", "direct-native")
+            if row.get("status") != "converted" or row.get("converted") is not True or row.get("actualBackend") not in allowed_actual:
                 problems.append("incomplete conversion for " + str(row.get("requested"))); continue
             owner, name, desc = row["resolved"].split("#")
             data = jar.read(owner + ".class")
@@ -129,7 +132,7 @@ def verify_receipt(jar_path, report_path, backend, identities, native_input=None
             member = methods(data).get((name, desc))
             if not member:
                 problems.append("missing artifact method: " + row["resolved"]); continue
-            if backend == "legacy-native" or row.get("nativeStub"):
+            if backend in ("legacy-native", "direct-native") or row.get("nativeStub"):
                 if not member["flags"] & 0x100 or "Code" in member["attrs"]:
                     problems.append("native body/flags mismatch: " + row["resolved"])
             elif member["code"] is None or sha(member["code"]) != row.get("stubSha256"):
@@ -146,6 +149,8 @@ def verify_receipt(jar_path, report_path, backend, identities, native_input=None
                     or sha(helper["code"]) != bridge.get("codeSha256")):
                 problems.append("JVM semantics bridge mismatch: " + bridge["bridge"])
             if not any(r.get("resolved") == bridge.get("source") and r.get("converted")
-                       and r.get("requestedBackend") == ("java-vm" if bridge in report.get("vmSemanticsBridges", []) else "legacy-native") for r in report.get("methods", [])):
+                       and (r.get("requestedBackend") == "java-vm" if bridge in report.get("vmSemanticsBridges", [])
+                            else r.get("requestedBackend") in ("legacy-native", "direct-native"))
+                       for r in report.get("methods", [])):
                 problems.append("JVM semantics bridge source was not converted")
     return problems
