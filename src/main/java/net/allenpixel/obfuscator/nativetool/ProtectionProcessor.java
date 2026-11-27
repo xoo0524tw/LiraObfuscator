@@ -63,6 +63,11 @@ public final class ProtectionProcessor {
    if(!hasNativeSelect)throw new IllegalArgumentException("--native-opt-profile requires --select or --native-vm-select");
    optProfile=NativeOptProfile.fromOption(opts.get("native-opt-profile"));
   }
+  Long envelopeSeed=null;
+  if(opts.containsKey("native-envelope-seed")) {
+   if(!hasNativeSelect)throw new IllegalArgumentException("--native-envelope-seed requires --select or --native-vm-select");
+   envelopeSeed=net.allenpixel.obfuscator.core.config.CoreHardeningConfig.parseSeed(opts.get("native-envelope-seed"));
+  }
   Path nativeCacheDir=opts.containsKey("native-cache-dir")?canonical(Paths.get(opts.get("native-cache-dir"))):null;
   Path input=canonical(Paths.get(opts.get("in"))), output=canonical(Paths.get(opts.get("out")));
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
@@ -91,12 +96,23 @@ public final class ProtectionProcessor {
   if(opts.containsKey("profile"))capability.profile(Paths.get(opts.get("profile")));
   byte[] buildSeed=BuildSeed.generate();
   SecureRandom buildRng=new SecureRandom();
-  int codeMask=buildRng.nextInt();
-  int strMask=buildRng.nextInt();
-  int nvmMask=buildRng.nextInt();
+  int codeMask;
+  int strMask;
+  int nvmMask;
+  if(envelopeSeed!=null) {
+   int[] masks=CEmitter.deriveEnvelopeMasks(envelopeSeed);
+   codeMask=masks[0];
+   strMask=masks[1];
+   nvmMask=masks[2];
+  } else {
+   codeMask=buildRng.nextInt();
+   strMask=buildRng.nextInt();
+   nvmMask=buildRng.nextInt();
+  }
   long expectedEnvelope=CEmitter.expectedIntegrityToken(codeMask,strMask,nvmMask);
   boolean coupleEnvelope=vmMode&&hasNativeSelect&&!opts.containsKey("merge");
   capability.root.put("crossLayerEnvelopeCoupled",coupleEnvelope);
+  capability.root.put("nativeEnvelopeSeedSupplied",envelopeSeed!=null);
   VmRewriter.Result vmResult=null;
   Path current=input;
   Set<String> vmInjected=Collections.emptySet();

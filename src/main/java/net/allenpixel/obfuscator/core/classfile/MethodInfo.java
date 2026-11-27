@@ -1096,6 +1096,14 @@ public class MethodInfo extends AbstractMethodInfo implements NodeVisitor, Metho
         return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getCodeSize() : 0;
     }
 
+    public int getExecutableInstructionCount() {
+        return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getExecutableInstructionCount() : 0;
+    }
+
+    public boolean hasExplicitFlowAnnotation() {
+        return this.liraAnnotationValues != null && this.liraAnnotationValues.hasValue("obfuscateFlow");
+    }
+
     @Override
     public boolean isProgramMember() {
         return true;

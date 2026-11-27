@@ -44,6 +44,31 @@ public final class CEmitter {
         return (c << 32) ^ s ^ ((v << 16) | (v >>> 16)) ^ 0x4C49524153344F4BL;
     }
 
+    /** Deterministically derives {@code {codeKeyMask, strKeyMask, nvmKeyMask}} from a shared 64-bit envelope seed. */
+    public static int[] deriveEnvelopeMasks(long envelopeSeed) {
+        long z1 = splitMix64(envelopeSeed ^ 0x9E3779B97F4A7C15L);
+        long z2 = splitMix64(z1 ^ 0xBF58476D1CE4E5B9L);
+        long z3 = splitMix64(z2 ^ 0x94D049BB133111EBL);
+        return new int[] {
+                (int) (z1 ^ (z1 >>> 32)),
+                (int) (z2 ^ (z2 >>> 32)),
+                (int) (z3 ^ (z3 >>> 32))
+        };
+    }
+
+    /** Computes the exact expected 64-bit clean capability envelope token for a shared envelope seed. */
+    public static long expectedIntegrityTokenForSeed(long envelopeSeed) {
+        int[] masks = deriveEnvelopeMasks(envelopeSeed);
+        return expectedIntegrityToken(masks[0], masks[1], masks[2]);
+    }
+
+    private static long splitMix64(long x) {
+        long z = x + 0x9E3779B97F4A7C15L;
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+
     public CEmitter(Conversion conv, List<ClassRec> classRecs,
                     BlobPacker.SealedBlob codeBlob, byte[] codeKeyMasked, int codeKeyMask, byte[] codeNonce,
                     BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce) {

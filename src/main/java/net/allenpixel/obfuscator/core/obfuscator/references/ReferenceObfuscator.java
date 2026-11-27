@@ -130,8 +130,10 @@ public class ReferenceObfuscator implements SyntheticClassFactory {
             ClassRepository classRepository1,
             ClassResolver classResolver1
     ) throws LiraException, IOException {
+        net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
         mutableInt1.setValue(this.usesTwoLongKeys() ? 11 : 9);
-        mutableInt.setValue(6);
+        mutableInt.setValue(hardening.isIndyEnvelopeCoupled() ? 8 : 6);
         int ba = this.usesTwoLongKeys() ? 9 : 8;
         LocalVariableList localVariableList2 = localVariableList1;
         arrayList.add(Instruction.createObjectLoad(4, localVariableList2, 4));
@@ -148,6 +150,11 @@ public class ReferenceObfuscator implements SyntheticClassFactory {
                 "java/lang/Long", "longValue", "()J", list1, classRepository1, classResolver1
         );
         arrayList.add(new ConstantRefInstruction(182, resolvedMethodRefConstant));
+        if (hardening.isIndyEnvelopeCoupled()) {
+            net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeXorLong(
+                    arrayList, constantPool1, list1, hardening.expectedNativeEnvelope()
+            );
+        }
         arrayList.add(Instruction.createLongStore(6, localVariableList1, 4));
         if (this.usesTwoLongKeys()) {
             arrayList.add(Instruction.createObjectLoad(4, localVariableList1, 4));

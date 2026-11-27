@@ -858,6 +858,10 @@ public class CodeAttributeBody extends Attribute {
         return this.bytecode.getSerializedLength();
     }
 
+    public int getExecutableInstructionCount() {
+        return this.bytecode != null ? this.bytecode.getExecutableInstructionCount() : 0;
+    }
+
     public void removeAttributesOfType(Class class1) {
         int ba = this.attributes.length;
         ArrayList arrayList = new ArrayList();

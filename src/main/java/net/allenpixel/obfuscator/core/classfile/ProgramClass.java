@@ -1503,12 +1503,35 @@ public class ProgramClass extends ClassFileBase implements NodeVisitor, ClassCha
                 Arrays.sort(rankedValues);
                 int bg = Integer.MAX_VALUE;
                 int bh = 0;
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
+                        net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
 
                 for (int i = rankedValues.length - 1; i >= 0; i += -1) {
                     MethodInfo methodInfo1 = (MethodInfo) rankedValues[i].getValue();
                     if ((flowObfuscationExclusions == null || !flowObfuscationExclusions.isMethodExcluded(methodInfo1))
                             && (staticInitCalleeAnalyzer1 == null || !staticInitCalleeAnalyzer1.isInitializerOrCallee(methodInfo1))
                             && !flowObfuscationManager.isGeneratedMethod(methodInfo1)) {
+                        if (hardening.hasFlowWindow() && !methodInfo1.hasExplicitFlowAnnotation()) {
+                            int insnCount = methodInfo1.getExecutableInstructionCount();
+                            if (!hardening.shouldObfuscateFlow(insnCount)) {
+                                if (scriptEnvironment1.isVerbose()) {
+                                    printWriter.println(
+                                            "\tSkipped flow obfuscation by instruction window ["
+                                                    + hardening.flowMinInstructions()
+                                                    + ".."
+                                                    + hardening.flowMaxInstructions()
+                                                    + "] ("
+                                                    + insnCount
+                                                    + " insns) for method '"
+                                                    + AbstractExclusionSpec.formatMethod(methodInfo1, false, classHierarchyQuery)
+                                                    + "' in class '"
+                                                    + AbstractExclusionSpec.formatClass(this, classHierarchyQuery, false)
+                                                    + "'"
+                                    );
+                                }
+                                continue;
+                            }
+                        }
                         try {
                             int be = methodInfo1.obfuscateFlow(
                                     listMultimap, commonSuperTypeResolver1, scriptEnvironment1, classHierarchyQuery, bb, bl, bl1, map1, false, random1
@@ -2458,12 +2481,18 @@ public class ProgramClass extends ClassFileBase implements NodeVisitor, ClassCha
                     Arrays.sort(rankedValues);
                     int bg = Integer.MAX_VALUE;
                     int bh = 0;
+                    net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
+                            net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
 
                     for (int i = rankedValues.length - 1; i >= 0; i += -1) {
                         MethodInfo methodInfo1 = (MethodInfo) rankedValues[i].getValue();
                         if (!methodInfo1.isManufactured()
                                 && !methodInfo1.isStaticInitializer()
                                 && (flowObfuscationExclusions == null || !flowObfuscationExclusions.isMethodExcluded(methodInfo1))) {
+                            if (hardening.hasFlowWindow() && !methodInfo1.hasExplicitFlowAnnotation()
+                                    && !hardening.shouldObfuscateFlow(methodInfo1.getExecutableInstructionCount())) {
+                                continue;
+                            }
                             try {
                                 int be = methodInfo1.obfuscateFlow(
                                         listMultimap, commonSuperTypeResolver1, scriptEnvironment1, classHierarchyQuery, bb, bl, bl1, map1, true, random1

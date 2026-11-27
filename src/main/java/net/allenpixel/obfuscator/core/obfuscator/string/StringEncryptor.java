@@ -930,6 +930,13 @@ public class StringEncryptor {
         arrayList.add(Instruction.createLongStore(5, localVariableList1, 1));
         arrayList.add(Instruction.createIntLoad(4, localVariableList1, 1));
         arrayList.add(Instruction.createLongLoad(5, localVariableList1, 1));
+        net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
+        if (hardening.isIndyEnvelopeCoupled()) {
+            net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeXorLong(
+                    arrayList, constantPool1, list1, hardening.expectedNativeEnvelope()
+            );
+        }
         arrayList.add(new ConstantRefInstruction(184, resolvedMethodRef));
         arrayList.add(Instruction.createObjectStore(7, localVariableList1, 1));
         ResolvedClassConstant resolvedClassConstant2 = constantPool1.getOrCreateClassConstant("java/lang/String", list1);
@@ -1393,6 +1400,14 @@ public class StringEncryptor {
         list1.add(SimpleInstruction.forOpcode(52));
         list1.add(Instruction.createIntPush(255));
         list1.add(SimpleInstruction.forOpcode(126));
+        net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
+        if (hardening.isIndyEnvelopeCoupled()) {
+            net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeSentinelInt(
+                    list1, constantPool1, list2, hardening.expectedNativeEnvelope(), 0
+            );
+            list1.add(SimpleInstruction.forOpcode(130)); // ixor: 0 when clean, flips selector bit 0 when tampered
+        }
         LabelInstruction[] labelInstructions = new LabelInstruction[]{
                 labelInstruction,
                 labelInstruction1,
@@ -2540,7 +2555,7 @@ public class StringEncryptor {
                             .createUniquelyNamedStaticMethod(
                                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/invoke/MutableCallSite;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;",
                                     arrayList2,
-                                    7,
+                                    8,
                                     9,
                                     1,
                                     localVariableList3,
@@ -2669,7 +2684,7 @@ public class StringEncryptor {
                         .createUniquelyNamedStaticMethod(
                                 string1,
                                 arrayList5,
-                                5,
+                                7,
                                 bb,
                                 1,
                                 localVariableList6,

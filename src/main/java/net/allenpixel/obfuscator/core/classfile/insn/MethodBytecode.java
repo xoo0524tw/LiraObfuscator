@@ -4415,6 +4415,18 @@ public class MethodBytecode extends ClassFileComponent {
         return 4 + this.getCodeLength();
     }
 
+    public int getExecutableInstructionCount() {
+        int count = 0;
+        int n = this.instructions.size();
+        for (int i = 0; i < n; i++) {
+            Instruction insn = (Instruction) this.instructions.get(i);
+            if (!insn.isLabel() && insn.getLength() > 0) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public int indexOfInstruction(Object object) {
         return this.instructions.indexOf(object);
     }
@@ -6041,39 +6053,61 @@ public class MethodBytecode extends ClassFileComponent {
         ConstantPool constantPool1 = (ConstantPool) this.getConstantPool();
         ArrayList arrayList = new ArrayList();
         LabelInstruction labelInstruction = null;
+        net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
+        boolean coupleFlow = hardening.isFlowEnvelopeCoupled() && !opaquePredicateField.isReferenceType();
+        long expectedEnv = coupleFlow ? hardening.expectedNativeEnvelope() : 0L;
         if (syncIndexedSet.size() <= 1) {
-            ConstantRefInstruction constantRefInstruction;
-            boolean bl;
-            if (opaquePredicateField.isNegatedGetterPresent() && random1.nextBoolean()) {
-                bl = true;
-                constantRefInstruction = opaquePredicateField.createNegatedGetterCall(constantPool1, list1);
-            } else {
-                bl = false;
-                constantRefInstruction = opaquePredicateField.createReadInstruction(constantPool1, list1);
-            }
-
-            this.recordMemberReference(constantRefInstruction, nestedMultiMap);
-            arrayList.add(constantRefInstruction);
-            labelInstruction = new LabelInstruction(1);
-            BranchInstruction branchInstruction;
-            if (!bl) {
-                branchInstruction = opaquePredicateField.createBranchIfSet(labelInstruction);
-            } else {
-                branchInstruction = opaquePredicateField.createBranchIfUnset(labelInstruction);
-            }
-
-            arrayList.add(branchInstruction);
-            if (opaquePredicateField.isReferenceType()) {
-                arrayList.addAll(
-                        FlowObfuscationManager.buildFieldInitializer(
-                                opaquePredicateField, list1, constantPool1, true, classMemberLookup1, commonSuperTypeResolver1.getClassResolver(), random1
-                        )
+            if (coupleFlow && !opaquePredicateField.isNonZeroValue()) {
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeSentinelInt(
+                        arrayList, constantPool1, list1, expectedEnv, 0
                 );
-            } else if (opaquePredicateField.isBoolean()) {
-                arrayList.add(SimpleInstruction.forOpcode(4));
             } else {
-                int ba = random1.nextInt(126) + 1;
-                arrayList.add(Instruction.createIntPush(ba));
+                ConstantRefInstruction constantRefInstruction;
+                boolean bl;
+                if (opaquePredicateField.isNegatedGetterPresent() && random1.nextBoolean()) {
+                    bl = true;
+                    constantRefInstruction = opaquePredicateField.createNegatedGetterCall(constantPool1, list1);
+                } else {
+                    bl = false;
+                    constantRefInstruction = opaquePredicateField.createReadInstruction(constantPool1, list1);
+                }
+
+                this.recordMemberReference(constantRefInstruction, nestedMultiMap);
+                arrayList.add(constantRefInstruction);
+                labelInstruction = new LabelInstruction(1);
+                BranchInstruction branchInstruction;
+                if (!bl) {
+                    branchInstruction = opaquePredicateField.createBranchIfSet(labelInstruction);
+                } else {
+                    branchInstruction = opaquePredicateField.createBranchIfUnset(labelInstruction);
+                }
+
+                arrayList.add(branchInstruction);
+                if (opaquePredicateField.isReferenceType()) {
+                    arrayList.addAll(
+                            FlowObfuscationManager.buildFieldInitializer(
+                                    opaquePredicateField, list1, constantPool1, true, classMemberLookup1, commonSuperTypeResolver1.getClassResolver(), random1
+                            )
+                    );
+                } else if (opaquePredicateField.isBoolean()) {
+                    if (coupleFlow) {
+                        net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeSentinelInt(
+                                arrayList, constantPool1, list1, expectedEnv, 1
+                        );
+                    } else {
+                        arrayList.add(SimpleInstruction.forOpcode(4));
+                    }
+                } else {
+                    int ba = random1.nextInt(126) + 1;
+                    if (coupleFlow) {
+                        net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeSentinelInt(
+                                arrayList, constantPool1, list1, expectedEnv, ba
+                        );
+                    } else {
+                        arrayList.add(Instruction.createIntPush(ba));
+                    }
+                }
             }
         } else if (opaquePredicateField.isReferenceType()) {
             if (opaquePredicateField.isNonZeroValue()) {
@@ -6086,14 +6120,28 @@ public class MethodBytecode extends ClassFileComponent {
                 arrayList.add(SimpleInstruction.forOpcode(1));
             }
         } else if (opaquePredicateField.isBoolean()) {
-            if (opaquePredicateField.isNonZeroValue()) {
+            if (coupleFlow) {
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeSentinelInt(
+                        arrayList, constantPool1, list1, expectedEnv, opaquePredicateField.isNonZeroValue() ? 1 : 0
+                );
+            } else if (opaquePredicateField.isNonZeroValue()) {
                 arrayList.add(SimpleInstruction.forOpcode(4));
             } else {
                 arrayList.add(SimpleInstruction.forOpcode(3));
             }
         } else if (opaquePredicateField.isNonZeroValue()) {
             int bb = random1.nextInt(126) + 1;
-            arrayList.add(Instruction.createIntPush(bb));
+            if (coupleFlow) {
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeSentinelInt(
+                        arrayList, constantPool1, list1, expectedEnv, bb
+                );
+            } else {
+                arrayList.add(Instruction.createIntPush(bb));
+            }
+        } else if (coupleFlow) {
+            net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeSentinelInt(
+                    arrayList, constantPool1, list1, expectedEnv, 0
+            );
         } else {
             arrayList.add(SimpleInstruction.forOpcode(3));
         }
@@ -6102,7 +6150,9 @@ public class MethodBytecode extends ClassFileComponent {
         this.recordMemberReference(constantRefInstruction1, nestedMultiMap);
         if (syncIndexedSet.size() <= 1) {
             arrayList.add(constantRefInstruction1);
-            arrayList.add(labelInstruction);
+            if (labelInstruction != null) {
+                arrayList.add(labelInstruction);
+            }
             constantRefInstruction1 = null;
         }
 
@@ -6115,6 +6165,9 @@ public class MethodBytecode extends ClassFileComponent {
                 arrayList, constantRefInstruction1, arrayList1, methodFlowAnalyzer, Integer.MAX_VALUE, (CodeInsertion) null, integer, syncIndexedSet1, random2
         );
         this.applyCodeInsertions(arrayList1, "Flow Obfuscation", false, true);
+        if (coupleFlow) {
+            this.setMaxStack(this.getMaxStack() + 4);
+        }
     }
 
     public void setMaxLocals(int ba) throws LiraProcessingException {

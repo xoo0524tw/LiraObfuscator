@@ -112,6 +112,13 @@ public class IntegerConstantEncryptor {
         arrayList.add(Instruction.createLongStore(5, localVariableList1, 11));
         arrayList.add(Instruction.createIntLoad(4, localVariableList1, 11));
         arrayList.add(Instruction.createLongLoad(5, localVariableList1, 11));
+        net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
+                net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
+        if (hardening.isIndyEnvelopeCoupled()) {
+            net.allenpixel.obfuscator.core.config.CoreHardeningConfig.appendEnvelopeXorLong(
+                    arrayList, constantPool1, list1, hardening.expectedNativeEnvelope()
+            );
+        }
         arrayList.add(new ConstantRefInstruction(184, resolvedMethodRef));
         arrayList.add(Instruction.createIntStore(7, localVariableList1, 11));
         Integer integer = this.currentClass.hasReleaseVersion() ? this.currentClass.getReleaseVersion() : null;
@@ -463,7 +470,7 @@ public class IntegerConstantEncryptor {
                             .createUniquelyNamedStaticMethod(
                                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/invoke/MutableCallSite;Ljava/lang/String;[Ljava/lang/Object;)I",
                                     arrayList1,
-                                    7,
+                                    8,
                                     9,
                                     1,
                                     localVariableList2,

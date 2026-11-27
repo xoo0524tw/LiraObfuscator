@@ -1004,6 +1004,26 @@ public class ConstantPool extends AbstractConstantPool {
         return resolvedMethodRefConstant1;
     }
 
+    /**
+     * Adds or reuses a {@code CONSTANT_Methodref_info} entry without resolving the target class
+     * on the frontend classpath (used for late-injected runtime bridges such as {@code NativeLoader}).
+     */
+    public ResolvedMethodRefConstant getOrAddUnresolvedMethodRef(String owner, String name, String desc, List pending) {
+        ResolvedMethodRefConstant existing = this.findMethodRef(owner, name, desc);
+        if (existing != null) {
+            return existing;
+        }
+        existing = (ResolvedMethodRefConstant) this.findPendingMemberRef(owner, name, desc, pending);
+        if (existing != null) {
+            return existing;
+        }
+        ResolvedClassConstant classConst = this.getOrCreateClassConstant(owner, pending);
+        ResolvedNameAndType nat = this.createNameAndType(name, desc, pending);
+        ResolvedMethodRefConstant ref = new ResolvedMethodRefConstant(this, classConst, nat, (AbstractMethodInfo) null);
+        pending.add(ref);
+        return ref;
+    }
+
     @Override
     public void applyPackageRenames(Object object) {
         HashMap hashMap = (HashMap) object;
