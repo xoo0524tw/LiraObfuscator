@@ -223,6 +223,12 @@ tasks.register('verifyCompilerProfile', JavaExec) {
     mainClass = 'net.allenpixel.obfuscator.nativetool.compile.CompilerProfileCheck'
 }
 tasks.named('check') { dependsOn 'verifyCompilerProfile' }
+tasks.register('verifyCoreHardening', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.allenpixel.obfuscator.core.config.CoreHardeningCheck'
+}
+tasks.named('check') { dependsOn 'verifyCoreHardening' }
 tasks.register('verifyFrameArena', JavaExec) {
     dependsOn testClasses
     classpath = sourceSets.test.runtimeClasspath

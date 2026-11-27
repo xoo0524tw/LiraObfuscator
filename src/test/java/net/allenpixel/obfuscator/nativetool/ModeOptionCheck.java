@@ -34,6 +34,10 @@ public final class ModeOptionCheck {
                 "--select", "absent.txt", "--native-opt-profile", "turbo");
         reject("--native-opt-profile requires", "--in", "absent.jar", "--out", "unused.jar",
                 "--vm-select", "absent.txt", "--native-opt-profile", "speed");
+        reject("--native-envelope-seed requires", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--native-envelope-seed", "0x1234");
+        reject("Invalid 64-bit envelope seed", "--in", "absent.jar", "--out", "unused.jar",
+                "--select", "absent.txt", "--native-envelope-seed", "bad_hex");
         System.out.println("Mode option contracts passed");
     }
 

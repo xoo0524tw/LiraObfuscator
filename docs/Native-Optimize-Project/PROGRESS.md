@@ -514,3 +514,23 @@ ADR-005 §7／§8 追加根因與正式方案：小 reference table 原型雖通
     - Java 8 `loop`：Plain `120.51 ns` | **Tier 1 Direct Native `139.83 ns`（`1.16×`）** | **Tier 2 Native VM `1,985.54 ns`（`16.5×`）** | Legacy Native `5,003.89 ns` | Java VM `8,006.73 ns`。`tiny` Direct Native `8.50 ns`。
   - Tenacity 158 MB（23k+ classes）只讀整包驗證（現存 11 方法，不含已移除之 `downloadDiscordImages`）：① 單 DLL 混合 Tier 1（5 戰鬥方法）＋ Tier 2（6 安全／金鑰方法）`11/11` `validated-candidate`（`170 KB` DLL、`40.04 s`）；② 跨層耦合 9 Java VM + 2 Tier 2 Native VM `11/11` `validated-candidate`（`53.14 s`）。
 - **Promotion 決策與限制**：維持 `--native-mode legacy` 為預設值（opt-in 啟用新後端）；Linux／macOS 實體機執行、第二台機器／第二 session JMH 重現、Tenacity 實機遊戲幀時間／長時 GC 與乾淨無 dirty 工作樹建置完成前，不授予全域 promotion 資格。
+
+### 2026-11-27 S5b 補強：前端 `core/` 控制流指令數視窗化與 `invokedynamic`／不透明謂詞能力信封耦合
+
+- 獨立分支 `codex/s5b-core-windowing-and-envelope-20261127` 由 S5 `baf63a9` 建立（既有未提交之 `.gitignore` 與三份 `P3-*.md` 維持不動）。
+- **S5b-1（前端控制流指令數視窗化，opt-in 預設關閉）**：
+  - 新增 `CoreHardeningConfig`（動態讀取 `LIRA_FLOW_MIN_INSTRUCTIONS`／`LIRA_FLOW_MAX_INSTRUCTIONS`，預設皆為 `0` 不啟用，保持既有 `.lira` 腳本 100% 相容；負值或 `min > max` 立即 fail-closed 拒絕）。
+  - `MethodBytecode`／`CodeAttributeBody`／`MethodInfo` 新增 `getExecutableInstructionCount()`（僅計實際 JVM 指令、排除 label），`ProgramClass.obfuscateFlow` 與 `obfuscateFlowForParameterChanges` 於落出視窗 `[min..max]` 時跳過控制流混淆（顯式方法級 `@LiraMethodLevel(obfuscateFlow=...)` 仍具覆寫優先權）。
+- **S5b-2（前端 `core/` ↔ Native 跨層能力信封耦合，opt-in 預設關閉）**：
+  - `CEmitter` 新增確定性遮罩派生 `deriveEnvelopeMasks(long)` 與 `expectedIntegrityTokenForSeed(long)`（僅對齊 32-bit 遮罩決定 64-bit 能力信封 token，ChaCha20 金鑰與 nonce 仍全程維持 `SecureRandom` 獨立熵）；`ProtectionRequest`／`Main`／`ProtectionProcessor` 新增 `--native-envelope-seed <long|0xhex>` 並在 `capability-report.json` 記錄 `nativeEnvelopeSeedSupplied`。
+  - `ConstantPool` 新增 `getOrAddUnresolvedMethodRef(...)` 使前端 `core/` 無需於前端 classpath 載入 `NativeLoader.class` 即可寫出 `invokestatic NativeLoader.capabilityEnvelope()J`。
+  - 啟用 `LIRA_NATIVE_ENVELOPE_SEED`（可細部以 `LIRA_NATIVE_ENVELOPE_COUPLE_INDY`／`LIRA_NATIVE_ENVELOPE_COUPLE_FLOW` 切換）時：
+    - `ReferenceObfuscator.buildCallSiteInvokerCode`、`StringEncryptor.buildCallSiteTargetBody`、`IntegerConstantEncryptor.buildCallSiteTargetBody`、`LongConstantEncryptor.buildCallSiteTargetBody` 於 `MutableCallSite` 首次解析時將 `(NativeLoader.capabilityEnvelope() ^ expectedEnvelope)` 以 `lxor` 混入 64-bit 金鑰（乾淨期差值為 `0L`，綁定後穩態零額外 JIT 開銷）。
+    - `StringEncryptor.buildLookupMethodBody` 於非 DES `enhanced` 字串查詢的 cache-miss 首解路徑以無分支 `lcmp; iconst_1; iand; ixor` 混入 256-way shuffle-table 選擇位元（cache hit 零開銷）。
+    - `MethodBytecode.insertOpaquePredicateInit` 以無分支 64-bit 精確比對 `lcmp; iconst_1; iand` 驅動 `int`/`boolean` 不透明謂詞 `<clinit>` 初始化（零分支、零新增 local、零 StackMapTable 負擔；任何 1-bit 偏差皆 100% 確定反轉謂詞真值）。
+- **驗證證據（凍結工具 `.evidence/native-optimize/s5b-20261127-v2/lira.jar`，SHA-256 `606e915350676fcf42fd36ba592f8c465513993a3718a1ba00b33ad161189e41`）**：
+  - 單元與既有合約：新增 `:verifyCoreHardening`（42 項檢查）納入 `build.gradle` `check`，連同 `:verifyModeOptions`（含 `--native-envelope-seed` 檢核）、`:verifyCompilerProfile` (18)、`:verifyNativeVm` (106)、`:verifyProtectIr` (10)、`:verifyAeadPacker` (30)、`:verifyContracts` (75) 與 `scripts/check-frontend-contracts.py`（JDK 17／Java 8 全過）皆綠燈。
+  - 端對端驗證（`scripts/check-s5b-core-windowing-and-envelope.py`，證據 `.evidence/native-optimize/s5b-20261127-v2/e2e-run-v4/summary.json`）：
+    - 視窗 `[18..120]`：`tinyMethod`（`7 B` 未動）、`hugeMethod`（`444 B` 未動 vs 無視窗 `572 B`）、`mediumMethod`（`54 B -> 81 B` 正常混淆）；雙 JDK `-Xverify:all` 輸出與明文完全一致。
+    - 跨層耦合（共享 seed `0x55B1C0DECAFE4242`、混配 Tier 1 Direct + Tier 2 Native VM）：`javap` 驗證產出 4 處 `NativeLoader.capabilityEnvelope()J` 呼叫點（含 `ReferenceObfuscator` indy 解析、`StringEncryptor` lookup cache-miss、`Extra.<clinit>` 不透明謂詞）；離線 stubbed `NativeLoader`（回傳 `0L`）毒化失敗（exitCode 1）；乾淨狀態於 JDK 17 與 Java 8 雙平台之 Reflective PE、`-Dlira.native.noReflect=true` 及 `--frontend-only` 皆 `-Xverify:all` 通過且逐字匹配明文；掛載真實 `-javaagent` 執行 `--frontend-only`（未呼叫任何 native 方法）於 JDK 17 與 Java 8 均自動觸發 `NativeLoader` 並毒化前端 `invokedynamic` 查詢（`ArrayIndexOutOfBoundsException: 162002` at `fixture.a.a`）。
+- **限制**：所有 S5b 強化皆維持 opt-in（預設關閉）；Tenacity 實際整包混淆與實機遊戲驗證待使用者端環境整理就緒後接續進行。
