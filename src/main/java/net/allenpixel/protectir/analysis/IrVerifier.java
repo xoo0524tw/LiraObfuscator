@@ -12,6 +12,12 @@ import java.util.*;
  * and non-downgrading policy provenance.
  */
 public final class IrVerifier {
+    /** Unforgeable capability seal issued exclusively by IrVerifier. */
+    public static final class Seal {
+        private Seal() {}
+    }
+    private static final Seal SEAL = new Seal();
+
     private IrVerifier() {}
 
     public static VerifiedIr verify(IrMethod ir) {
@@ -26,30 +32,91 @@ public final class IrVerifier {
         if (ir.blocks.isEmpty()) {
             throw fail(ir, "IR method has zero basic blocks");
         }
+        // Verify parameter list matches descriptor + isStatic.
+        List<IrType> descParams = IrType.paramTypesOf(ir.identity.descriptor);
+        if (!descParams.equals(ir.paramTypes)) {
+            throw fail(ir, "ir.paramTypes does not match descriptor " + ir.identity.descriptor);
+        }
+        if (IrType.returnTypeOf(ir.identity.descriptor) != ir.returnType) {
+            throw fail(ir, "ir.returnType does not match descriptor " + ir.identity.descriptor);
+        }
+        int expectedParamCount = ir.paramTypes.size() + (ir.isStatic ? 0 : 1);
+        if (ir.params.size() != expectedParamCount) {
+            throw fail(ir, "ir.params count mismatch: expected " + expectedParamCount + ", got " + ir.params.size());
+        }
+        int pOff = 0;
+        if (!ir.isStatic) {
+            if (ir.params.get(0).type != IrType.REF) throw fail(ir, "Receiver param 0 must be REF");
+            pOff = 1;
+        }
+        for (int i = 0; i < ir.paramTypes.size(); i++) {
+            if (ir.params.get(pOff + i).type != ir.paramTypes.get(i)) {
+                throw fail(ir, "Param " + (pOff + i) + " type mismatch: expected "
+                        + ir.paramTypes.get(i) + ", got " + ir.params.get(pOff + i).type);
+            }
+        }
+        for (PolicyMetadata del : ir.deletionLedger) {
+            verifyPolicy(ir, del, requiredMinimum, "deletionLedger");
+        }
+
         int n = ir.blocks.size();
         for (int i = 0; i < n; i++) {
             BasicBlock b = ir.blocks.get(i);
             if (b.id != i) throw fail(ir, "Non-dense block id " + b.id + " at index " + i);
             if (!b.terminator.op.isTerminator()) throw fail(ir, "Block " + i + " terminator is not a terminator op");
+            if (b.terminator.result != null) throw fail(ir, "Block " + i + " terminator cannot define a value");
             if (i == 0 && b.isHandler) throw fail(ir, "Entry block 0 cannot be an exception handler");
             if (b.isHandler && b.exceptionValue == null) throw fail(ir, "Handler block " + i + " missing exceptionValue");
+            if (b.isHandler && b.exceptionValue.type != IrType.REF) throw fail(ir, "Handler block " + i + " exceptionValue must be REF");
             if (!b.isHandler && b.exceptionValue != null) throw fail(ir, "Non-handler block " + i + " has exceptionValue");
         }
 
-        // Build CFG predecessor lists and check successor bounds.
+        // Build CFG predecessor lists and check successor bounds + bidirectional equivalence.
         List<Set<Integer>> preds = new ArrayList<>(n);
         for (int i = 0; i < n; i++) preds.add(new LinkedHashSet<>());
+        // Map (predBlock, handlerBlock) -> min instruction index in predBlock that can throw to handlerBlock.
+        Map<Long, Integer> minThrowIdxByEdge = new HashMap<>();
         for (BasicBlock b : ir.blocks) {
             verifyTerminatorTargets(ir, b, n);
             for (int s : b.normalSuccessors) {
                 if (s < 0 || s >= n) throw fail(ir, "Invalid normal successor " + s + " in block " + b.id);
                 preds.get(s).add(b.id);
             }
+            Set<Integer> actualExcHandlers = new LinkedHashSet<>();
+            for (int idx = 0; idx < b.instructions.size(); idx++) {
+                Instruction insn = b.instructions.get(idx);
+                if (insn.exceptionSite != null) {
+                    for (ExceptionSite.HandlerEdge he : insn.exceptionSite.handlers) {
+                        actualExcHandlers.add(he.handlerBlockId);
+                        long edgeKey = (((long) b.id) << 32) | (he.handlerBlockId & 0xFFFFFFFFL);
+                        minThrowIdxByEdge.merge(edgeKey, idx, Math::min);
+                    }
+                }
+            }
+            if (b.terminator.exceptionSite != null) {
+                int termIdx = b.instructions.size();
+                for (ExceptionSite.HandlerEdge he : b.terminator.exceptionSite.handlers) {
+                    actualExcHandlers.add(he.handlerBlockId);
+                    long edgeKey = (((long) b.id) << 32) | (he.handlerBlockId & 0xFFFFFFFFL);
+                    minThrowIdxByEdge.merge(edgeKey, termIdx, Math::min);
+                }
+            }
             for (int s : b.exceptionalSuccessors) {
                 if (s < 0 || s >= n) throw fail(ir, "Invalid exceptional successor " + s + " in block " + b.id);
                 if (!ir.blocks.get(s).isHandler) throw fail(ir, "Exceptional successor " + s + " is not a handler block");
+                if (!actualExcHandlers.contains(s)) {
+                    throw fail(ir, "Ghost exceptional successor " + s + " in block " + b.id + " without ExceptionSite");
+                }
                 preds.get(s).add(b.id);
             }
+            for (int h : actualExcHandlers) {
+                if (!b.exceptionalSuccessors.contains(h)) {
+                    throw fail(ir, "ExceptionSite handler " + h + " missing from block " + b.id + " exceptionalSuccessors");
+                }
+            }
+        }
+        if (!preds.get(0).isEmpty()) {
+            throw fail(ir, "Entry block 0 cannot have predecessors: " + preds.get(0));
         }
 
         // Compute immediate dominators via Cooper-Harvey-Kennedy iterative algorithm.
@@ -60,6 +127,7 @@ public final class IrVerifier {
 
         // Collect all value definitions and check uniqueness + policy provenance.
         Map<Integer, DefSite> defs = new HashMap<>();
+        Set<Integer> seenInsnIds = new HashSet<>();
         for (Value p : ir.params) {
             recordDef(ir, defs, p, 0, -2);
             verifyPolicy(ir, p.policy, requiredMinimum, "param " + p.id);
@@ -70,19 +138,26 @@ public final class IrVerifier {
                 verifyPolicy(ir, b.exceptionValue.policy, requiredMinimum, "handlerExc b" + b.id);
             }
             for (Instruction phi : b.phis) {
+                if (!seenInsnIds.add(phi.id)) throw fail(ir, "Duplicate instruction id " + phi.id);
                 if (phi.op != IrOp.PHI) throw fail(ir, "Non-PHI in phis list of block " + b.id);
                 if (phi.result == null) throw fail(ir, "PHI without result in block " + b.id);
                 recordDef(ir, defs, phi.result, b.id, -1);
                 verifyPolicy(ir, phi.policy, requiredMinimum, "phi " + phi.id);
+                verifyPolicy(ir, phi.result.policy, requiredMinimum, "phi result v" + phi.result.id);
             }
             for (int idx = 0; idx < b.instructions.size(); idx++) {
                 Instruction insn = b.instructions.get(idx);
-                if (insn.op == IrOp.PHI || insn.op.isTerminator()) {
+                if (!seenInsnIds.add(insn.id)) throw fail(ir, "Duplicate instruction id " + insn.id);
+                if (insn.op == IrOp.PHI || insn.op == IrOp.PARAM || insn.op.isTerminator()) {
                     throw fail(ir, "Illegal body op " + insn.op + " in block " + b.id);
                 }
-                if (insn.result != null) recordDef(ir, defs, insn.result, b.id, idx);
+                if (insn.result != null) {
+                    recordDef(ir, defs, insn.result, b.id, idx);
+                    verifyPolicy(ir, insn.result.policy, requiredMinimum, "insn result v" + insn.result.id);
+                }
                 verifyPolicy(ir, insn.policy, requiredMinimum, "insn " + insn.id);
             }
+            if (!seenInsnIds.add(b.terminator.id)) throw fail(ir, "Duplicate instruction id " + b.terminator.id);
             verifyPolicy(ir, b.terminator.policy, requiredMinimum, "term b" + b.id);
         }
 
@@ -90,12 +165,12 @@ public final class IrVerifier {
         for (BasicBlock b : ir.blocks) {
             Set<Integer> blockPreds = preds.get(b.id);
             for (Instruction phi : b.phis) {
-                if (phi.phiPredBlocks == null || phi.phiPredBlocks.length != phi.operands.size()) {
+                if (!phi.hasPhiPredBlocks() || phi.phiPredCount() != phi.operands.size()) {
                     throw fail(ir, "PHI " + phi.id + " pred/operand count mismatch");
                 }
                 Set<Integer> seenPreds = new HashSet<>();
-                for (int k = 0; k < phi.phiPredBlocks.length; k++) {
-                    int pb = phi.phiPredBlocks[k];
+                for (int k = 0; k < phi.phiPredCount(); k++) {
+                    int pb = phi.phiPredAt(k);
                     Value op = phi.operands.get(k);
                     if (op == null) throw fail(ir, "Null operand in PHI " + phi.id + " from block " + pb);
                     if (!seenPreds.add(pb)) throw fail(ir, "Duplicate pred " + pb + " in PHI " + phi.id);
@@ -103,7 +178,7 @@ public final class IrVerifier {
                     if (op.type != phi.result.type) {
                         throw fail(ir, "PHI " + phi.id + " type mismatch: expected " + phi.result.type + ", got " + op.type);
                     }
-                    checkDominatesBlock(ir, idom, defs, op, pb, "PHI " + phi.id);
+                    checkDominatesBlock(ir, idom, defs, op, pb, b, minThrowIdxByEdge, "PHI " + phi.id);
                 }
                 if (seenPreds.size() != blockPreds.size()) {
                     throw fail(ir, "PHI " + phi.id + " in block " + b.id + " missing predecessors: expected "
@@ -126,31 +201,44 @@ public final class IrVerifier {
             verifyExceptionSite(ir, b, term);
         }
 
-        return new VerifiedIr(ir, ir.irHash);
+        return new VerifiedIr(ir, ir.irHash, SEAL);
     }
 
     private static void verifyTerminatorTargets(IrMethod ir, BasicBlock b, int n) {
         Instruction t = b.terminator;
+        Set<Integer> expected = new LinkedHashSet<>();
         switch (t.op) {
             case GOTO:
-                if (t.targets == null || t.targets.length != 1) throw fail(ir, "GOTO requires 1 target");
-                checkTargetInSuccs(ir, b, t.targets[0], n);
+                if (!t.hasTargets() || t.targetCount() != 1) throw fail(ir, "GOTO requires 1 target");
+                checkTargetInSuccs(ir, b, t.targetAt(0), n);
+                expected.add(t.targetAt(0));
                 break;
             case IF_ZERO: case IF_ICMP: case IF_ACMP: case IF_NULL: case IF_NONNULL:
-                if (t.targets == null || t.targets.length != 2) throw fail(ir, t.op + " requires 2 targets");
-                checkTargetInSuccs(ir, b, t.targets[0], n);
-                checkTargetInSuccs(ir, b, t.targets[1], n);
+                if (!t.hasTargets() || t.targetCount() != 2) throw fail(ir, t.op + " requires 2 targets");
+                checkTargetInSuccs(ir, b, t.targetAt(0), n);
+                checkTargetInSuccs(ir, b, t.targetAt(1), n);
+                expected.add(t.targetAt(0));
+                expected.add(t.targetAt(1));
                 break;
             case SWITCH:
-                if (t.targets == null || t.switchKeys == null || t.targets.length != t.switchKeys.length + 1)
+                if (!t.hasTargets() || !t.hasSwitchKeys() || t.targetCount() != t.switchKeyCount() + 1)
                     throw fail(ir, "SWITCH targets/keys mismatch");
-                for (int target : t.targets) checkTargetInSuccs(ir, b, target, n);
+                for (int i = 0; i < t.targetCount(); i++) {
+                    int target = t.targetAt(i);
+                    checkTargetInSuccs(ir, b, target, n);
+                    expected.add(target);
+                }
                 break;
             case RETURN_VOID: case RETURN_VAL: case THROW:
                 if (!b.normalSuccessors.isEmpty()) throw fail(ir, t.op + " block cannot have normal successors");
                 break;
             default:
                 throw fail(ir, "Unknown terminator " + t.op);
+        }
+        for (int s : b.normalSuccessors) {
+            if (!expected.contains(s)) {
+                throw fail(ir, "Ghost normal successor " + s + " in block " + b.id + " not referenced by " + t.op);
+            }
         }
     }
 
@@ -227,6 +315,9 @@ public final class IrVerifier {
                 requireRes(ir, insn, IrType.REF); requireOpTypes(ir, insn, IrType.I32); break;
             case MULTI_NEW_ARRAY:
                 requireRes(ir, insn, IrType.REF);
+                if (insn.intArg < 1 || ops.size() != insn.intArg) {
+                    throw fail(ir, "MULTI_NEW_ARRAY dim count mismatch: intArg=" + insn.intArg + ", ops=" + ops.size());
+                }
                 for (Value op : ops) if (op.type != IrType.I32) throw fail(ir, "MULTI_NEW_ARRAY dim must be I32");
                 break;
             case BALOAD: case CALOAD: case SALOAD: case IALOAD:
@@ -236,29 +327,65 @@ public final class IrVerifier {
             case DALOAD: requireRes(ir, insn, IrType.F64); requireOpTypes(ir, insn, IrType.REF, IrType.I32); break;
             case AALOAD: requireRes(ir, insn, IrType.REF); requireOpTypes(ir, insn, IrType.REF, IrType.I32); break;
             case BASTORE: case CASTORE: case SASTORE: case IASTORE:
-                requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.I32); break;
-            case LASTORE: requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.I64); break;
-            case FASTORE: requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.F32); break;
-            case DASTORE: requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.F64); break;
-            case AASTORE: requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.REF); break;
-            case IF_ZERO: case SWITCH: requireOpTypes(ir, insn, IrType.I32); break;
-            case IF_ICMP: requireOpTypes(ir, insn, IrType.I32, IrType.I32); break;
-            case IF_ACMP: requireOpTypes(ir, insn, IrType.REF, IrType.REF); break;
-            case IF_NULL: case IF_NONNULL: case THROW: requireOpTypes(ir, insn, IrType.REF); break;
+                requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.I32); break;
+            case LASTORE: requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.I64); break;
+            case FASTORE: requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.F32); break;
+            case DASTORE: requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.F64); break;
+            case AASTORE: requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.REF, IrType.I32, IrType.REF); break;
+            case IF_ZERO:
+                requireVoidRes(ir, insn);
+                if (insn.cond == null) throw fail(ir, "IF_ZERO missing condition");
+                requireOpTypes(ir, insn, IrType.I32);
+                break;
+            case SWITCH:
+                requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.I32); break;
+            case IF_ICMP:
+                requireVoidRes(ir, insn);
+                if (insn.cond == null) throw fail(ir, "IF_ICMP missing condition");
+                requireOpTypes(ir, insn, IrType.I32, IrType.I32);
+                break;
+            case IF_ACMP:
+                requireVoidRes(ir, insn);
+                if (insn.cond != Instruction.Cond.EQ && insn.cond != Instruction.Cond.NE) {
+                    throw fail(ir, "IF_ACMP requires EQ or NE condition, got " + insn.cond);
+                }
+                requireOpTypes(ir, insn, IrType.REF, IrType.REF);
+                break;
+            case IF_NULL: case IF_NONNULL: case THROW:
+                requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.REF); break;
             case RETURN_VOID:
+                requireVoidRes(ir, insn);
                 requireOps(ir, insn, 0);
                 if (ir.returnType != IrType.VOID) throw fail(ir, "RETURN_VOID in non-void method");
                 break;
             case RETURN_VAL:
+                requireVoidRes(ir, insn);
                 requireOpTypes(ir, insn, ir.returnType); break;
             case GETSTATIC: requireRes(ir, insn, IrType.fromDescriptor(insn.desc)); requireOps(ir, insn, 0); break;
-            case PUTSTATIC: requireOpTypes(ir, insn, IrType.fromDescriptor(insn.desc)); break;
+            case PUTSTATIC: requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.fromDescriptor(insn.desc)); break;
             case GETFIELD: requireRes(ir, insn, IrType.fromDescriptor(insn.desc)); requireOpTypes(ir, insn, IrType.REF); break;
-            case PUTFIELD: requireOpTypes(ir, insn, IrType.REF, IrType.fromDescriptor(insn.desc)); break;
+            case PUTFIELD: requireVoidRes(ir, insn); requireOpTypes(ir, insn, IrType.REF, IrType.fromDescriptor(insn.desc)); break;
             case INVOKE_VIRTUAL: case INVOKE_SPECIAL: case INVOKE_STATIC: case INVOKE_INTERFACE: {
+                List<IrType> ptypes = IrType.paramTypesOf(insn.desc);
+                boolean hasRecv = insn.op != IrOp.INVOKE_STATIC;
+                int expectedOps = ptypes.size() + (hasRecv ? 1 : 0);
+                requireOps(ir, insn, expectedOps);
+                int idx = 0;
+                if (hasRecv) {
+                    if (ops.get(0).type != IrType.REF) {
+                        throw fail(ir, insn.op + " receiver must be REF, got " + ops.get(0).type);
+                    }
+                    idx = 1;
+                }
+                for (int k = 0; k < ptypes.size(); k++) {
+                    if (ops.get(idx + k).type != ptypes.get(k)) {
+                        throw fail(ir, insn.op + " argument " + k + " expected " + ptypes.get(k)
+                                + ", got " + ops.get(idx + k).type);
+                    }
+                }
                 IrType ret = IrType.returnTypeOf(insn.desc);
                 if (ret == IrType.VOID) {
-                    if (r != null) throw fail(ir, "Void invoke has non-null result");
+                    requireVoidRes(ir, insn);
                 } else {
                     requireRes(ir, insn, ret);
                 }
@@ -268,8 +395,14 @@ public final class IrVerifier {
                 if (r == null || ops.size() != 1 || ops.get(0).type != r.type)
                     throw fail(ir, "COPY type mismatch");
                 break;
-            case GOTO: requireOps(ir, insn, 0); break;
-            default: break;
+            case GOTO: requireVoidRes(ir, insn); requireOps(ir, insn, 0); break;
+            default: throw fail(ir, "Unsupported/unverified IR op: " + insn.op);
+        }
+    }
+
+    private static void requireVoidRes(IrMethod ir, Instruction insn) {
+        if (insn.result != null) {
+            throw fail(ir, insn.op + " must not define a result, got " + insn.result);
         }
     }
 
@@ -296,15 +429,38 @@ public final class IrVerifier {
     }
 
     private static void recordDef(IrMethod ir, Map<Integer, DefSite> defs, Value v, int blockId, int insnIndex) {
-        if (defs.put(v.id, new DefSite(blockId, insnIndex)) != null) {
+        if (defs.put(v.id, new DefSite(v, blockId, insnIndex)) != null) {
             throw fail(ir, "Duplicate SSA definition for value v" + v.id);
         }
     }
 
+    private static DefSite requireDefinition(IrMethod ir, Map<Integer, DefSite> defs, Value operand, String where) {
+        DefSite site = defs.get(operand.id);
+        if (site == null) throw fail(ir, "Use of undefined value v" + operand.id + " at " + where);
+
+        Value definition = site.value;
+        if (operand != definition && (operand.type != definition.type
+                || !Objects.equals(operand.refVerifierType, definition.refVerifierType)
+                || operand.uninitialized != definition.uninitialized
+                || operand.uninitializedNewId != definition.uninitializedNewId
+                || !samePolicy(operand.policy, definition.policy))) {
+            throw fail(ir, "Operand " + operand + " does not match its SSA definition " + definition + " at " + where);
+        }
+        return site;
+    }
+
+    private static boolean samePolicy(PolicyMetadata a, PolicyMetadata b) {
+        return a == b || (a.minimumProtection == b.minimumProtection
+                && a.policyDomain.equals(b.policyDomain)
+                && a.originPcs.equals(b.originPcs)
+                && a.policyDeps.equals(b.policyDeps)
+                && a.allowedBackends.equals(b.allowedBackends)
+                && a.obligations.equals(b.obligations));
+    }
+
     private static void checkDominatesInsn(IrMethod ir, int[] idom, Map<Integer, DefSite> defs,
                                            Value v, int useBlock, int useIdx, String where) {
-        DefSite d = defs.get(v.id);
-        if (d == null) throw fail(ir, "Use of undefined value v" + v.id + " at " + where);
+        DefSite d = requireDefinition(ir, defs, v, where);
         if (d.blockId == useBlock) {
             if (d.insnIndex >= useIdx) throw fail(ir, "Value v" + v.id + " used before definition at " + where);
             return;
@@ -315,11 +471,19 @@ public final class IrVerifier {
     }
 
     private static void checkDominatesBlock(IrMethod ir, int[] idom, Map<Integer, DefSite> defs,
-                                            Value v, int predBlock, String where) {
-        DefSite d = defs.get(v.id);
-        if (d == null) throw fail(ir, "PHI uses undefined value v" + v.id + " at " + where);
+                                            Value v, int predBlock, BasicBlock targetBlock,
+                                            Map<Long, Integer> minThrowIdxByEdge, String where) {
+        DefSite d = requireDefinition(ir, defs, v, where);
         if (!dominates(idom, d.blockId, predBlock)) {
             throw fail(ir, "Definition of v" + v.id + " in b" + d.blockId + " does not dominate PHI pred b" + predBlock + " (" + where + ")");
+        }
+        if (targetBlock.isHandler && d.blockId == predBlock) {
+            long edgeKey = (((long) predBlock) << 32) | (targetBlock.id & 0xFFFFFFFFL);
+            Integer minThrowIdx = minThrowIdxByEdge.get(edgeKey);
+            if (minThrowIdx != null && d.insnIndex >= minThrowIdx) {
+                throw fail(ir, "Handler PHI value v" + v.id + " defined at insn " + d.insnIndex
+                        + " does not precede throwing insn " + minThrowIdx + " in b" + predBlock + " (" + where + ")");
+            }
         }
     }
 
@@ -334,10 +498,36 @@ public final class IrVerifier {
 
     private static int[] computeIdoms(IrMethod ir, List<Set<Integer>> preds) {
         int n = ir.blocks.size();
-        // Reverse postorder via DFS from entry block 0.
+        // Iterative reverse postorder via explicit DFS stack from entry block 0 (stack-safe on large CFGs).
         boolean[] visited = new boolean[n];
         List<Integer> post = new ArrayList<>(n);
-        dfs(ir, 0, visited, post);
+        int[] stackNode = new int[n];
+        int[] stackNext = new int[n];
+        int sp = 0;
+        visited[0] = true;
+        stackNode[0] = 0;
+        stackNext[0] = 0;
+        sp = 1;
+        while (sp > 0) {
+            int cur = stackNode[sp - 1];
+            BasicBlock bb = ir.blocks.get(cur);
+            int normSize = bb.normalSuccessors.size();
+            int total = normSize + bb.exceptionalSuccessors.size();
+            int idx = stackNext[sp - 1];
+            if (idx < total) {
+                stackNext[sp - 1] = idx + 1;
+                int succ = idx < normSize ? bb.normalSuccessors.get(idx) : bb.exceptionalSuccessors.get(idx - normSize);
+                if (!visited[succ]) {
+                    visited[succ] = true;
+                    stackNode[sp] = succ;
+                    stackNext[sp] = 0;
+                    sp++;
+                }
+            } else {
+                sp--;
+                post.add(cur);
+            }
+        }
         Collections.reverse(post);
         int[] rpoNum = new int[n];
         Arrays.fill(rpoNum, -1);
@@ -366,15 +556,6 @@ public final class IrVerifier {
         return idom;
     }
 
-    private static void dfs(IrMethod ir, int b, boolean[] visited, List<Integer> post) {
-        if (visited[b]) return;
-        visited[b] = true;
-        BasicBlock bb = ir.blocks.get(b);
-        for (int s : bb.normalSuccessors) dfs(ir, s, visited, post);
-        for (int s : bb.exceptionalSuccessors) dfs(ir, s, visited, post);
-        post.add(b);
-    }
-
     private static int intersect(int[] idom, int[] rpoNum, int b1, int b2) {
         int f1 = b1, f2 = b2;
         while (f1 != f2) {
@@ -388,8 +569,5 @@ public final class IrVerifier {
         return new IllegalStateException("IR verification failed for " + ir.identity.key() + ": " + msg);
     }
 
-    private static final class DefSite {
-        final int blockId, insnIndex;
-        DefSite(int blockId, int insnIndex) { this.blockId = blockId; this.insnIndex = insnIndex; }
-    }
+    private record DefSite(Value value, int blockId, int insnIndex) {}
 }

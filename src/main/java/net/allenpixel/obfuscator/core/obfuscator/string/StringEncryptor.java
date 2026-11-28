@@ -2555,7 +2555,7 @@ public class StringEncryptor {
                             .createUniquelyNamedStaticMethod(
                                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/invoke/MutableCallSite;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/Object;",
                                     arrayList2,
-                                    8,
+                                    11,
                                     9,
                                     1,
                                     localVariableList3,
@@ -2684,7 +2684,7 @@ public class StringEncryptor {
                         .createUniquelyNamedStaticMethod(
                                 string1,
                                 arrayList5,
-                                7,
+                                9,
                                 bb,
                                 1,
                                 localVariableList6,

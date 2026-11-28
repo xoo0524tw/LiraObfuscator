@@ -384,9 +384,12 @@ public final class VmRewriter {
         }
         result.injectedClasses.add(poolName);
 
+        java.time.LocalDateTime fixedTime = java.time.LocalDateTime.of(2020, 1, 1, 0, 0, 0);
         try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(outJar))) {
             for (Map.Entry<String, byte[]> e : outEntries.entrySet()) {
-                jos.putNextEntry(new JarEntry(e.getKey()));
+                JarEntry je = new JarEntry(e.getKey());
+                je.setTimeLocal(fixedTime);
+                jos.putNextEntry(je);
                 jos.write(e.getValue());
                 jos.closeEntry();
             }

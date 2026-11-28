@@ -54,15 +54,15 @@
 
 ## 3. 全套 53-Fixture 雙 JDK 差分矩陣與上下文隔離
 
-使用同一凍結工具 `s5-20261127-v1/lira.jar` 與 `-Xverify:all` 驗證：
+使用同一凍結工具 `s5-20261127-v1/lira.jar` 驗證（註：獨立安全／效能／耦合腳本 S3／S4／S5／S5b 均顯式附加 `-Xverify:all`，全套 53-fixture 差分矩陣採預設 harness 參數執行）：
 
-| 測試矩陣 | JDK 17 結果 | Java 8 Replay 結果 | `check-native-loader-context.py` | 證據位置 |
+| 測試矩陣 | JDK 17 分母明細（總計 53） | Java 8 Replay 結果 | `check-native-loader-context.py` | 證據位置 |
 | --- | --- | --- | --- | --- |
-| 全 53 fixtures × `--native-mode direct-auto` | **53 / 53 match** | **52 / 52 match**（註 1） | **6 / 6 passed**（雙 JDK） | `.evidence/native-optimize/s5-20261127-v1/full53-direct*` |
-| 全 53 fixtures × `--native-mode native-vm-auto` | **53 / 53 match** | **52 / 52 match**（註 1） | **6 / 6 passed**（雙 JDK） | `.evidence/native-optimize/s5-20261127-v1/full53-nvm*` |
-| 單元與合約（`:verifyCompilerProfile` 等 + C 端） | 全綠（Java 18+106+... / C 66,624） | — | — | Gradle / `.evidence/native-optimize/` |
+| 全 53 fixtures × `--native-mode direct-auto` | **37** `direct-native` match + **4** monitor `legacy-native` fallback match + **2** `expected-reject` + **10** vm-only `skip`（**0 失敗**） | `plain`：**52** match + **1** `oracle-mismatch`；`native`：**40** match + **2** `expected-reject` + **10** `not-selected` + **1** `oracle-mismatch`（`error-observation`，註 1） | **6 / 6 passed**（雙 JDK） | `.evidence/native-optimize/s5-20261127-v1/full53-direct*` |
+| 全 53 fixtures × `--native-mode native-vm-auto` | **37** `native-vm` match + **4** monitor `legacy-native` fallback match + **2** `expected-reject` + **10** vm-only `skip`（**0 失敗**） | `plain`：**52** match + **1** `oracle-mismatch`；`native`：**40** match + **2** `expected-reject` + **10** `not-selected` + **1** `oracle-mismatch`（`error-observation`，註 1） | **6 / 6 passed**（雙 JDK） | `.evidence/native-optimize/s5-20261127-v1/full53-nvm*` |
+| 單元與合約（`:verifyCompilerProfile` 等 + C 端） | 全綠（Java 單元／合約 + C 參考檢查） | — | — | Gradle / `.evidence/native-optimize/` |
 
-> **註 1**：`error-observation` 在 Java 8 replay 標記 `plain oracle-mismatch`，係因 Java 8 與 JDK 17 的 **未混淆 `plain` 本身** 對連結例外訊息格式不同所致，非受保護後端語意誤差。
+> **註 1**：`error-observation` 在 Java 8 replay 標記 `plain oracle-mismatch`，係因 Java 8 與 JDK 17 的 **未混淆 `plain` 本身** 對連結例外訊息格式不同所致，非受保護後端語意誤差。`skip`（vm-only）與 `expected-reject`（能力邊界）依規範不計入成功轉換。
 
 ---
 

@@ -1,6 +1,7 @@
 package net.allenpixel.protectir.frontend;
 
 import net.allenpixel.obfuscator.nativetool.CapabilityRejected;
+import net.allenpixel.obfuscator.nativetool.classfile.BytecodeGuard;
 import net.allenpixel.obfuscator.nativetool.classfile.ClassFile;
 import net.allenpixel.obfuscator.nativetool.classfile.Cp;
 import net.allenpixel.obfuscator.nativetool.classfile.SignaturePolymorphic;
@@ -27,6 +28,9 @@ public final class BytecodeToIr {
         String name = member.name(cf);
         String desc = member.desc(cf);
         String idKey = owner + "#" + name + "#" + desc;
+        if ("<init>".equals(name)) {
+            throw new CapabilityRejected("native", idKey, "UNSUPPORTED_STRUCTURE", "Constructors (<init>) are unsupported in ProtectIR");
+        }
         if (member.code == null || member.code.code == null || member.code.code.length == 0) {
             throw new CapabilityRejected("native", idKey, "NO_BODY", "Method has no Code attribute");
         }
@@ -154,12 +158,29 @@ public final class BytecodeToIr {
         }
 
         // 7. Remap reachable raw blocks to dense SSA block IDs (0..N-1, entry = 0).
+        // If any reachable block jumps back to PC 0 (entryBlockId), insert a zero-predecessor
+        // synthetic pre-header Block 0 so PC 0 receives proper entry PHIs for loop variables.
+        boolean pc0HasPred = false;
+        for (RawBlock rb : rawBlocks) {
+            if (!reachable[rb.id]) continue;
+            for (int succ : rb.normalSuccessors) {
+                if (succ == entryBlockId) { pc0HasPred = true; break; }
+            }
+            if (pc0HasPred) break;
+        }
         int[] oldToNew = new int[rawBlocks.size()];
         Arrays.fill(oldToNew, -1);
         List<RawBlock> liveBlocks = new ArrayList<>();
-        // Ensure entry block is always ID 0.
-        oldToNew[entryBlockId] = 0;
-        liveBlocks.add(rawBlocks.get(entryBlockId));
+        if (pc0HasPred) {
+            RawBlock preHeader = new RawBlock(-1, 0, false);
+            preHeader.normalSuccessors.add(entryBlockId);
+            liveBlocks.add(preHeader);
+            oldToNew[entryBlockId] = 1;
+            liveBlocks.add(rawBlocks.get(entryBlockId));
+        } else {
+            oldToNew[entryBlockId] = 0;
+            liveBlocks.add(rawBlocks.get(entryBlockId));
+        }
         for (RawBlock rb : rawBlocks) {
             if (rb.id != entryBlockId && reachable[rb.id]) {
                 oldToNew[rb.id] = liveBlocks.size();
@@ -167,38 +188,20 @@ public final class BytecodeToIr {
             }
         }
 
-        // Record unreachable original PCs in deletion ledger (02-IR-and-Compiler.md section 4).
+        // Record unreachable original PCs in deletion ledger (O(N)).
+        Set<Integer> livePcs = new HashSet<>(allInsns.size() * 2);
+        for (RawBlock rb : liveBlocks) {
+            for (DecodedInsn rdi : rb.insns) livePcs.add(rdi.pc);
+        }
         List<PolicyMetadata> deletionLedger = new ArrayList<>();
         for (DecodedInsn di : allInsns) {
-            boolean seen = false;
-            for (RawBlock rb : liveBlocks) {
-                for (DecodedInsn rdi : rb.insns) {
-                    if (rdi.pc == di.pc) { seen = true; break; }
-                }
-                if (seen) break;
-            }
-            if (!seen) {
+            if (!livePcs.contains(di.pc)) {
                 deletionLedger.add(policyForPc(rootPolicy, di.pc));
             }
         }
 
-        // 8. Build predecessor lists in new block ID space.
+        // 8. Allocate SSA Value IDs, parameters, handler exception values, and block entry PHI placeholders.
         int nBlocks = liveBlocks.size();
-        List<LinkedHashSet<Integer>> predSets = new ArrayList<>(nBlocks);
-        for (int i = 0; i < nBlocks; i++) predSets.add(new LinkedHashSet<>());
-        for (int newId = 0; newId < nBlocks; newId++) {
-            RawBlock rb = liveBlocks.get(newId);
-            for (int succOld : rb.normalSuccessors) {
-                int succNew = oldToNew[succOld];
-                if (succNew >= 0) predSets.get(succNew).add(newId);
-            }
-            for (ExceptionSite.HandlerEdge he : rb.handlerEdges) {
-                int hNew = oldToNew[he.handlerBlockId];
-                if (hNew >= 0) predSets.get(hNew).add(newId);
-            }
-        }
-
-        // 9. Allocate SSA Value IDs, parameters, handler exception values, and block entry PHI placeholders.
         IdGen ids = new IdGen();
         List<Value> irParams = new ArrayList<>();
         Value[] entryLocalVals = new Value[ca.maxLocals];
@@ -223,13 +226,13 @@ public final class BytecodeToIr {
         Value[] handlerExcVals = new Value[nBlocks];
 
         for (int newId = 0; newId < nBlocks; newId++) {
+            if (newId == 0) continue;
             RawBlock rb = liveBlocks.get(newId);
             SlotState st = entryStates[rb.id];
             PolicyMetadata bPol = policyForPc(rootPolicy, rb.entryPc);
             if (rb.isHandler) {
                 handlerExcVals[newId] = Value.ref(ids.nextVal(), "java/lang/Throwable", bPol);
             }
-            if (newId == 0) continue;
             for (int li = 0; li < ca.maxLocals; li++) {
                 SlotType lt = st.locals[li];
                 if (lt != null) {
@@ -408,8 +411,10 @@ public final class BytecodeToIr {
     }
 
     private static PolicyMetadata policyForPc(PolicyMetadata root, int pc) {
-        return PolicyMetadata.forOrigin(pc, root.policyDomain, root.minimumProtection,
-                root.allowedBackends, root.obligations);
+        Set<Integer> pcs = new TreeSet<>(root.originPcs);
+        if (pc >= 0) pcs.add(pc);
+        return new PolicyMetadata(pcs, root.policyDomain, root.policyDeps,
+                root.minimumProtection, root.allowedBackends, root.obligations);
     }
 
     private static long blockKey(int pc, boolean isHandler) {
@@ -447,7 +452,6 @@ public final class BytecodeToIr {
                 for (ClassFile.ExcEntry ex : exceptions) {
                     if (samplePc >= ex.startPc && samplePc < ex.endPc) {
                         int hBid = blockIdMap.get(blockKey(ex.handlerPc, true));
-                        String catchType = ex.catchType == 0 ? null : null; // filled below from cf
                         rb.handlerEntries.add(ex);
                         rb.handlerTargetIds.add(hBid);
                     }
@@ -501,6 +505,11 @@ public final class BytecodeToIr {
                 throw new CapabilityRejected("native", idKey, "UNSUPPORTED_STRUCTURE",
                         "Uninitialized object merge mismatch on stack at block " + targetBid);
             }
+            if (a.type == IrType.REF && !a.uninitialized && !Objects.equals(a.refType, b.refType)
+                    && !"java/lang/Object".equals(a.refType)) {
+                cur.stack[i] = SlotType.ref("java/lang/Object");
+                changed = true;
+            }
         }
         for (int i = 0; i < cur.locals.length; i++) {
             SlotType a = cur.locals[i], b = incoming.locals[i];
@@ -508,6 +517,10 @@ public final class BytecodeToIr {
             if (b == null || a.type != b.type || a.uninitialized != b.uninitialized
                     || (a.uninitialized && a.newPc != b.newPc)) {
                 cur.locals[i] = null;
+                changed = true;
+            } else if (a.type == IrType.REF && !a.uninitialized && !Objects.equals(a.refType, b.refType)
+                    && !"java/lang/Object".equals(a.refType)) {
+                cur.locals[i] = SlotType.ref("java/lang/Object");
                 changed = true;
             }
         }
@@ -551,38 +564,47 @@ public final class BytecodeToIr {
                     case 0xC2: case 0xC3:
                         throw new CapabilityRejected("native", idKey, "JVM_MONITOR", "monitorenter/monitorexit unsupported");
                     case 0x10: // bipush
+                        requireBytes(code, pc, 2, idKey);
                         di.arg1 = code[pc + 1]; size = 2; break;
                     case 0x11: // sipush
+                        requireBytes(code, pc, 3, idKey);
                         di.arg1 = (short) u2(code, pc + 1); size = 3; break;
                     case 0x12: // ldc
+                        requireBytes(code, pc, 2, idKey);
                         di.arg1 = code[pc + 1] & 0xFF; size = 2;
                         validateLdc(cf, di.arg1, false, idKey);
                         di.mayThrow = isLdcMayThrow(cf, di.arg1);
                         break;
                     case 0x13: case 0x14: // ldc_w / ldc2_w
+                        requireBytes(code, pc, 3, idKey);
                         di.arg1 = u2(code, pc + 1); size = 3;
                         validateLdc(cf, di.arg1, raw == 0x14, idKey);
                         di.mayThrow = isLdcMayThrow(cf, di.arg1);
                         break;
                     case 0x15: case 0x16: case 0x17: case 0x18: case 0x19:
                     case 0x36: case 0x37: case 0x38: case 0x39: case 0x3A:
+                        requireBytes(code, pc, 2, idKey);
                         di.arg1 = code[pc + 1] & 0xFF; size = 2; break;
                     case 0x84: // iinc
+                        requireBytes(code, pc, 3, idKey);
                         di.arg1 = code[pc + 1] & 0xFF;
                         di.arg2 = code[pc + 2];
                         size = 3; break;
                     case 0x99: case 0x9A: case 0x9B: case 0x9C: case 0x9D: case 0x9E:
                     case 0x9F: case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0xA4:
                     case 0xA5: case 0xA6: case 0xC6: case 0xC7:
+                        requireBytes(code, pc, 3, idKey);
                         di.branchTargets = new int[]{ pc + (short) u2(code, pc + 1) };
                         di.isBranchOrTerm = true;
                         di.fallsThrough = true;
                         size = 3; break;
                     case 0xA7: // goto
+                        requireBytes(code, pc, 3, idKey);
                         di.branchTargets = new int[]{ pc + (short) u2(code, pc + 1) };
                         di.isBranchOrTerm = true;
                         size = 3; break;
                     case 0xC8: // goto_w
+                        requireBytes(code, pc, 5, idKey);
                         di.branchTargets = new int[]{ pc + s4(code, pc + 1) };
                         di.isBranchOrTerm = true;
                         size = 5; break;
@@ -634,30 +656,40 @@ public final class BytecodeToIr {
                         di.mayThrow = true;
                         size = 1; break;
                     case 0xB2: case 0xB3: case 0xB4: case 0xB5: // fields
+                        requireBytes(code, pc, 3, idKey);
                         di.arg1 = u2(code, pc + 1);
+                        validateField(cf, di.arg1, idKey);
                         di.mayThrow = true;
                         size = 3; break;
                     case 0xB6: case 0xB7: case 0xB8: // virtual, special, static
+                        requireBytes(code, pc, 3, idKey);
                         di.arg1 = u2(code, pc + 1);
                         validateCall(cf, di.arg1, idKey);
                         di.mayThrow = true;
                         size = 3; break;
                     case 0xB9: // invokeinterface
+                        requireBytes(code, pc, 5, idKey);
                         di.arg1 = u2(code, pc + 1);
                         validateCall(cf, di.arg1, idKey);
                         di.mayThrow = true;
                         size = 5; break;
                     case 0xBB: case 0xBD: case 0xC0: case 0xC1: // new, anewarray, checkcast, instanceof
+                        requireBytes(code, pc, 3, idKey);
                         di.arg1 = u2(code, pc + 1);
+                        validateClassRef(cf, di.arg1, idKey);
                         di.mayThrow = true;
                         size = 3; break;
                     case 0xBC: // newarray
+                        requireBytes(code, pc, 2, idKey);
                         di.arg1 = code[pc + 1] & 0xFF;
                         di.mayThrow = true;
                         size = 2; break;
                     case 0xC5: // multianewarray
+                        requireBytes(code, pc, 4, idKey);
                         di.arg1 = u2(code, pc + 1);
                         di.arg2 = code[pc + 3] & 0xFF;
+                        validateClassRef(cf, di.arg1, idKey);
+                        if (di.arg2 < 1) throw bad(idKey, "Invalid multianewarray dimensions: " + di.arg2);
                         di.mayThrow = true;
                         size = 4; break;
                     case 0x6C: case 0x6D: case 0x70: case 0x71: // idiv, ldiv, irem, lrem
@@ -675,6 +707,31 @@ public final class BytecodeToIr {
             byPc.put(pc, di);
             out.add(di);
             pc = di.nextPc;
+        }
+    }
+
+    private static void requireBytes(byte[] code, int pc, int size, String idKey) {
+        if (pc + size > code.length) throw bad(idKey, "Truncated instruction at pc " + pc);
+    }
+
+    private static void validateClassRef(ClassFile cf, int cpIdx, String idKey) {
+        if (cpIdx <= 0 || cpIdx >= cf.cp.size() || cf.cp.get(cpIdx) == null || cf.cp.get(cpIdx).tag != Cp.CLASS) {
+            throw bad(idKey, "Invalid class CP index: " + cpIdx);
+        }
+        int utfIdx = cf.cp.get(cpIdx).i1;
+        if (utfIdx <= 0 || utfIdx >= cf.cp.size() || cf.cp.get(utfIdx) == null || cf.cp.get(utfIdx).tag != Cp.UTF8) {
+            throw bad(idKey, "Invalid class name UTF8 index: " + utfIdx);
+        }
+    }
+
+    private static void validateField(ClassFile cf, int cpIdx, String idKey) {
+        if (cpIdx <= 0 || cpIdx >= cf.cp.size() || cf.cp.get(cpIdx) == null || cf.cp.get(cpIdx).tag != Cp.FIELDREF) {
+            throw bad(idKey, "Invalid field CP index: " + cpIdx);
+        }
+        Cp ref = cf.cp.get(cpIdx);
+        validateClassRef(cf, ref.i1, idKey);
+        if (ref.i2 <= 0 || ref.i2 >= cf.cp.size() || cf.cp.get(ref.i2) == null || cf.cp.get(ref.i2).tag != Cp.NAMEANDTYPE) {
+            throw bad(idKey, "Invalid field NameAndType index: " + ref.i2);
         }
     }
 
@@ -703,11 +760,20 @@ public final class BytecodeToIr {
         Cp ref = cf.cp.get(cpIdx);
         if (ref.tag != Cp.METHODREF && ref.tag != Cp.IFACEMETHODREF)
             throw bad(idKey, "Invalid call CP tag: " + ref.tag);
+        validateClassRef(cf, ref.i1, idKey);
+        if (ref.i2 <= 0 || ref.i2 >= cf.cp.size() || cf.cp.get(ref.i2) == null || cf.cp.get(ref.i2).tag != Cp.NAMEANDTYPE) {
+            throw bad(idKey, "Invalid call NameAndType index: " + ref.i2);
+        }
         String owner = cf.cp.get(cf.cp.get(ref.i1).i1).utf8Text();
         String name = cf.cp.get(cf.cp.get(ref.i2).i1).utf8Text();
+        String desc = cf.cp.get(cf.cp.get(ref.i2).i2).utf8Text();
         if (SignaturePolymorphic.isCall(owner, name)) {
             throw new CapabilityRejected("native", idKey, "SIGNATURE_POLYMORPHIC",
                     "Signature-polymorphic call unsupported: " + owner + "." + name);
+        }
+        if (BytecodeGuard.isCallerSensitiveCall(owner, name, desc)) {
+            throw new CapabilityRejected("native", idKey, "CALLER_SENSITIVE",
+                    "Caller-sensitive call unsupported: " + owner + "." + name);
         }
     }
 
@@ -892,7 +958,12 @@ public final class BytecodeToIr {
         switch (op) {
             case 0xBB: s.push(SlotType.uninit(cf.refClass(di.arg1), di.pc)); return;
             case 0xBC: s.pop(); s.push(SlotType.ref("[prim")); return;
-            case 0xBD: s.pop(); s.push(SlotType.ref("[L" + cf.refClass(di.arg1) + ";")); return;
+            case 0xBD: {
+                s.pop();
+                String elem = cf.refClass(di.arg1);
+                s.push(SlotType.ref(elem.startsWith("[") ? ("[" + elem) : ("[L" + elem + ";")));
+                return;
+            }
             case 0xBE: s.pop(); s.push(SlotType.I32); return;
             case 0xC0: s.pop(); s.push(SlotType.ref(cf.refClass(di.arg1))); return;
             case 0xC1: s.pop(); s.push(SlotType.I32); return;
@@ -996,16 +1067,18 @@ public final class BytecodeToIr {
         if (op >= 0x15 && op <= 0x19) {
             stack.push(locals[di.arg1]); return null;
         }
-        // stores
+        // stores (JVMS 4.10.2.2: writing idx invalidates any wide value occupying [idx-1, idx])
         if (op >= 0x3B && op <= 0x4E) {
             int idx = (op - 0x3B) & 3;
             Value v = stack.pop();
+            if (idx > 0 && locals[idx - 1] != null && locals[idx - 1].type.isWide()) locals[idx - 1] = null;
             locals[idx] = v;
             if (v.type.isWide() && idx + 1 < locals.length) locals[idx + 1] = null;
             return null;
         }
         if (op >= 0x36 && op <= 0x3A) {
             Value v = stack.pop();
+            if (di.arg1 > 0 && locals[di.arg1 - 1] != null && locals[di.arg1 - 1].type.isWide()) locals[di.arg1 - 1] = null;
             locals[di.arg1] = v;
             if (v.type.isWide() && di.arg1 + 1 < locals.length) locals[di.arg1 + 1] = null;
             return null;
@@ -1249,7 +1322,7 @@ public final class BytecodeToIr {
             case 0xBB: { // new
                 String cls = cf.refClass(di.arg1);
                 int insnId = ids.nextInsn();
-                Value res = Value.uninitRef(ids.nextVal(), cls, insnId, pol);
+                Value res = Value.uninitRef(ids.nextVal(), cls, di.pc, pol);
                 body.add(Instruction.builder(insnId, IrOp.NEW_OBJECT, di.pc, pol)
                         .result(res).typeOwner(cls)
                         .effect(Effect.ALLOCATION, Effect.CLASS_INIT, Effect.MAY_THROW).exceptionSite(exSite).build());
@@ -1266,7 +1339,8 @@ public final class BytecodeToIr {
             case 0xBD: { // anewarray
                 Value count = stack.pop();
                 String cls = cf.refClass(di.arg1);
-                Value res = Value.ref(ids.nextVal(), "[L" + cls + ";", pol);
+                String arrDesc = cls.startsWith("[") ? ("[" + cls) : ("[L" + cls + ";");
+                Value res = Value.ref(ids.nextVal(), arrDesc, pol);
                 body.add(Instruction.builder(ids.nextInsn(), IrOp.NEW_REF_ARRAY, di.pc, pol)
                         .result(res).operands(count).typeOwner(cls)
                         .effect(Effect.ALLOCATION, Effect.CLASS_INIT, Effect.MAY_THROW).exceptionSite(exSite).build());
@@ -1463,12 +1537,13 @@ public final class BytecodeToIr {
         void push(SlotType t) { stack[sp++] = t; }
         SlotType pop() { return stack[--sp]; }
         void setLocal(int idx, SlotType t) {
+            if (idx > 0 && locals[idx - 1] != null && locals[idx - 1].type.isWide()) locals[idx - 1] = null;
             locals[idx] = t;
             if (t.type.isWide() && idx + 1 < locals.length) locals[idx + 1] = null;
         }
 
         SlotState copy() {
-            SlotState c = new SlotState(locals.length, stack.length);
+            SlotState c = new SlotState(locals.length, Math.max(0, stack.length - 4));
             System.arraycopy(locals, 0, c.locals, 0, locals.length);
             System.arraycopy(stack, 0, c.stack, 0, sp);
             c.sp = sp;

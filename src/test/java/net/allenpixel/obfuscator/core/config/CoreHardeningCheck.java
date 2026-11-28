@@ -22,6 +22,7 @@ public final class CoreHardeningCheck {
             verifyDefaults();
             verifyWindowBounds();
             verifyEnvelopeSeedAndMasks();
+            verifyOneWayHashAndLookup();
             verifyValidationFailures();
         } finally {
             restoreProps(saved);
@@ -106,12 +107,34 @@ public final class CoreHardeningCheck {
         System.clearProperty(CoreHardeningConfig.PROP_COUPLE_FLOW);
     }
 
+    private static void verifyOneWayHashAndLookup() {
+        long env = CEmitter.expectedIntegrityTokenForSeed(0x55B1C0DECAFE4242L);
+        long salt = 0x123456789ABCDEF1L;
+        long cleanHash = CoreHardeningConfig.oneWayEnvelopeHash(env, salt);
+        assertTrue(cleanHash != env && cleanHash != 0L, "one-way hash differs from raw envelope");
+        for (int bit = 0; bit < 64; bit++) {
+            long bad = CoreHardeningConfig.oneWayEnvelopeHash(env ^ (1L << bit), salt);
+            assertTrue(bad != cleanHash, "1-bit envelope flip at bit " + bit + " changes hash");
+        }
+        Map<String, String> envFallback = new HashMap<>();
+        envFallback.put(CoreHardeningConfig.PROP_FLOW_MIN_INSTRUCTIONS, "20");
+        envFallback.put(CoreHardeningConfig.PROP_FLOW_MAX_INSTRUCTIONS, "100");
+        envFallback.put(CoreHardeningConfig.PROP_NATIVE_ENVELOPE_SEED, "0x55B1C0DECAFE4242");
+        envFallback.put(CoreHardeningConfig.PROP_COUPLE_FLOW, "false");
+        CoreHardeningConfig fromMap = CoreHardeningConfig.fromLookup(envFallback::get);
+        assertTrue(fromMap.flowMinInstructions() == 20 && fromMap.flowMaxInstructions() == 100, "lookup parses window");
+        assertTrue(fromMap.isIndyEnvelopeCoupled() && !fromMap.isFlowEnvelopeCoupled(), "lookup parses envelope toggles");
+        assertTrue(fromMap.expectedNativeEnvelope() == env, "lookup expected envelope matches CEmitter");
+    }
+
     private static void verifyValidationFailures() {
         expectIllegal(() -> new CoreHardeningConfig(-1, 0, null, true, true), "negative min");
         expectIllegal(() -> new CoreHardeningConfig(0, -5, null, true, true), "negative max");
         expectIllegal(() -> new CoreHardeningConfig(300, 100, null, true, true), "min > max");
         expectIllegal(() -> CoreHardeningConfig.parseSeed("not-a-seed"), "bad seed");
         expectIllegal(() -> CoreHardeningConfig.parseSeed("   "), "blank seed");
+        expectIllegal(() -> CoreHardeningConfig.parseSeed("0x+1234"), "hex leading plus");
+        expectIllegal(() -> CoreHardeningConfig.parseSeed("-0xFFFFFFFFFFFFFFFF"), "negative hex overflow");
         System.setProperty(CoreHardeningConfig.PROP_FLOW_MIN_INSTRUCTIONS, "abc");
         expectIllegal(CoreHardeningConfig::fromSystemProperties, "bad min int");
         System.clearProperty(CoreHardeningConfig.PROP_FLOW_MIN_INSTRUCTIONS);

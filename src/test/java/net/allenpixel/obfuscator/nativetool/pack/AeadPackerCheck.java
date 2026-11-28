@@ -43,10 +43,10 @@ public final class AeadPackerCheck {
         try {
             callLoaderUnpack(blob);
             throw new AssertionError("FAIL: expected tamper rejection for " + label);
-        } catch (AssertionError e) {
-            throw e;
-        } catch (Throwable expected) {
+        } catch (IllegalStateException expected) {
             checks++;
+        } catch (Throwable unexpected) {
+            throw new AssertionError("FAIL: expected IllegalStateException for " + label + ", got " + unexpected, unexpected);
         }
     }
 
@@ -172,6 +172,9 @@ public final class AeadPackerCheck {
         check(!generatedC.contains("verifyMasterKey"), "generated C contains no plaintext method name");
         check(!generatedC.contains("TOP_SECRET_MARKER_9911"), "generated C contains no plaintext string literal");
         check(!generatedC.contains("fnj_strs"), "generated C no longer emits plaintext fnj_strs table");
+        check(!generatedC.contains("\"getName\"") && !generatedC.contains("RegisterNatives failed"),
+                "generated C delegates registration to fnj_register_target with zero plaintext strings");
+        check(generatedC.contains("fnj_register_target("), "generated C calls fnj_register_target");
         check(generatedC.contains("fnj_str_blob"), "generated C emits encrypted fnj_str_blob");
         check(generatedC.contains("fnj_blob_tag"), "generated C emits AEAD fnj_blob_tag");
 

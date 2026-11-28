@@ -470,7 +470,7 @@ public class IntegerConstantEncryptor {
                             .createUniquelyNamedStaticMethod(
                                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/invoke/MutableCallSite;Ljava/lang/String;[Ljava/lang/Object;)I",
                                     arrayList1,
-                                    8,
+                                    11,
                                     9,
                                     1,
                                     localVariableList2,

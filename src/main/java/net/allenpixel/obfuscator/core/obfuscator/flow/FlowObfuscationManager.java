@@ -1464,6 +1464,9 @@ public class FlowObfuscationManager extends EncodedClassNameSource {
     }
 
     public void addArrayFieldType(Object object, ClassFileBase classFileBase) {
+        if (net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties().isFlowEnvelopeCoupled()) {
+            return;
+        }
         StringBuilder stringBuilder = new StringBuilder(classFileBase.getClassName().length() + 3);
         stringBuilder.append('[');
         stringBuilder.append('L');
@@ -2360,14 +2363,15 @@ public class FlowObfuscationManager extends EncodedClassNameSource {
     public Map createFieldTypeSets() {
         HashMap hashMap = LiraUtils.createHashMap(LiraUtils.getPrimeCapacity(this.groups.size()));
         SyncIndexedSet syncIndexedSet = new SyncIndexedSet();
-        if (HiddenOptionFlags.OBJECT_OPAQUE_PREDICATE_TYPES) {
+        boolean coupleFlowEnvelope = net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties().isFlowEnvelopeCoupled();
+        if (HiddenOptionFlags.OBJECT_OPAQUE_PREDICATE_TYPES && !coupleFlowEnvelope) {
             syncIndexedSet.add("Ljava/lang/String;");
             syncIndexedSet.add("[I");
             syncIndexedSet.add("[Ljava/lang/String;");
         } else {
             syncIndexedSet.add("I");
             syncIndexedSet.add("Z");
-            if (this.isAdvancedModeEnabled() && !HiddenOptionFlags.NO_STRING_OPAQUE_PREDICATES) {
+            if (!coupleFlowEnvelope && this.isAdvancedModeEnabled() && !HiddenOptionFlags.NO_STRING_OPAQUE_PREDICATES) {
                 syncIndexedSet.add("Ljava/lang/String;");
                 syncIndexedSet.add("[I");
                 syncIndexedSet.add("[Ljava/lang/String;");

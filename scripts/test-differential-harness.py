@@ -21,10 +21,11 @@ class HarnessCheck(unittest.TestCase):
             root = Path(tmp)
             artifact = root / "out.jar"
             artifact.write_bytes(b"candidate")
-            output = "frame-mode ARENA, invoke-mode typed-auto, field-mode typed-required"
+            output = "frame-mode ARENA, invoke-mode typed-auto, field-mode typed-required, mode legacy"
             with patch.object(d, "VM_FRAME_MODE", "arena"), \
                  patch.object(d, "VM_INVOKE_MODE", "typed-auto"), \
                  patch.object(d, "VM_FIELD_MODE", "typed-required"), \
+                 patch.object(d, "NATIVE_MODE", "legacy"), \
                  patch.object(d, "java_exe", return_value=Path("java")), \
                  patch.dict(os.environ, {"LIRA_CC": "zig"}):
                 for mode in ("vm", "vm-native"):
@@ -38,6 +39,17 @@ class HarnessCheck(unittest.TestCase):
                     with patch.object(d, "run", return_value=(0, output.replace("field-mode typed-required", ""), False)):
                         self.assertFalse(d.convert(mode, root / "plain.jar", artifact, root,
                                                    root / "select.txt", 42, root / "convert.log")[0])
+            with patch.object(d, "NATIVE_MODE", "direct-required"), \
+                 patch.object(d, "java_exe", return_value=Path("java")), \
+                 patch.dict(os.environ, {"LIRA_CC": "zig"}):
+                with patch.object(d, "run", return_value=(0, "[lira-native] converted 1 methods (mode direct-required)", False)) as execute:
+                    self.assertTrue(d.convert("native", root / "plain.jar", artifact, root,
+                                              root / "select.txt", 42, root / "convert.log")[0])
+                    command = execute.call_args.args[0]
+                    self.assertEqual(command[command.index("--native-mode") + 1], "direct-required")
+                with patch.object(d, "run", return_value=(0, "[lira-native] converted 1 methods (mode legacy)", False)):
+                    self.assertFalse(d.convert("native", root / "plain.jar", artifact, root,
+                                               root / "select.txt", 42, root / "convert.log")[0])
 
     def test_real_baseline_completion_and_nonzero(self):
         with tempfile.TemporaryDirectory() as tmp:

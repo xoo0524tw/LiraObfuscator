@@ -1013,9 +1013,9 @@ public class ConstantPool extends AbstractConstantPool {
         if (existing != null) {
             return existing;
         }
-        existing = (ResolvedMethodRefConstant) this.findPendingMemberRef(owner, name, desc, pending);
-        if (existing != null) {
-            return existing;
+        ResolvedMemberRef pendingRef = this.findPendingMemberRef(owner, name, desc, pending);
+        if (pendingRef instanceof ResolvedMethodRefConstant) {
+            return (ResolvedMethodRefConstant) pendingRef;
         }
         ResolvedClassConstant classConst = this.getOrCreateClassConstant(owner, pending);
         ResolvedNameAndType nat = this.createNameAndType(name, desc, pending);

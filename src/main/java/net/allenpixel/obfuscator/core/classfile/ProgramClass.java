@@ -1512,7 +1512,7 @@ public class ProgramClass extends ClassFileBase implements NodeVisitor, ClassCha
                             && (staticInitCalleeAnalyzer1 == null || !staticInitCalleeAnalyzer1.isInitializerOrCallee(methodInfo1))
                             && !flowObfuscationManager.isGeneratedMethod(methodInfo1)) {
                         if (hardening.hasFlowWindow() && !methodInfo1.hasExplicitFlowAnnotation()) {
-                            int insnCount = methodInfo1.getExecutableInstructionCount();
+                            int insnCount = methodInfo1.getOriginalExecutableInstructionCount();
                             if (!hardening.shouldObfuscateFlow(insnCount)) {
                                 if (scriptEnvironment1.isVerbose()) {
                                     printWriter.println(
@@ -2490,7 +2490,7 @@ public class ProgramClass extends ClassFileBase implements NodeVisitor, ClassCha
                                 && !methodInfo1.isStaticInitializer()
                                 && (flowObfuscationExclusions == null || !flowObfuscationExclusions.isMethodExcluded(methodInfo1))) {
                             if (hardening.hasFlowWindow() && !methodInfo1.hasExplicitFlowAnnotation()
-                                    && !hardening.shouldObfuscateFlow(methodInfo1.getExecutableInstructionCount())) {
+                                    && !hardening.shouldObfuscateFlow(methodInfo1.getOriginalExecutableInstructionCount())) {
                                 continue;
                             }
                             try {

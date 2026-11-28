@@ -304,11 +304,7 @@ public final class BytecodeGuard {
             for (AbstractInsnNode insn : method.instructions) {
                 if (!(insn instanceof MethodInsnNode)) continue;
                 MethodInsnNode call = (MethodInsnNode)insn;
-                if ((call.owner.equals("java/lang/invoke/MethodHandles") && call.name.equals("lookup"))
-                        || (call.owner.equals("java/lang/Class") && (call.name.equals("forName") || call.name.equals("getClassLoader") || call.name.equals("newInstance")))
-                        || (call.owner.equals("java/lang/reflect/Method") && call.name.equals("invoke"))
-                        || (call.owner.equals("java/lang/reflect/Constructor") && call.name.equals("newInstance"))
-                        || callerSensitive(call))
+                if (isCallerSensitiveCall(call.owner, call.name, call.desc))
                     throw new CapabilityRejected(backend, identity, "CALLER_SENSITIVE", "caller/Lookup identity cannot be preserved for " + call.owner + "." + call.name);
             }
             for (TryCatchBlockNode h : method.tryCatchBlocks) {
@@ -333,16 +329,25 @@ public final class BytecodeGuard {
             throw new CapabilityRejected(backend, identity, "INVALID_BYTECODE", e.toString());
         }
     }
-    private static boolean callerSensitive(MethodInsnNode call) {
-        if (!(call.owner.startsWith("java/") || call.owner.startsWith("javax/") || call.owner.startsWith("sun/") || call.owner.startsWith("jdk/"))) return false;
+    public static boolean isCallerSensitiveCall(String owner, String name, String desc) {
+        if ((owner.equals("java/lang/invoke/MethodHandles") && name.equals("lookup"))
+                || (owner.equals("java/lang/Class") && (name.equals("forName") || name.equals("getClassLoader") || name.equals("newInstance")))
+                || (owner.equals("java/lang/reflect/Method") && name.equals("invoke"))
+                || (owner.equals("java/lang/reflect/Constructor") && name.equals("newInstance"))) {
+            return true;
+        }
+        return callerSensitive(owner, name, desc);
+    }
+    private static boolean callerSensitive(String owner, String name, String desc) {
+        if (!(owner.startsWith("java/") || owner.startsWith("javax/") || owner.startsWith("sun/") || owner.startsWith("jdk/"))) return false;
         try {
-            Class<?> cls = Class.forName(call.owner.replace('/','.'), false, ClassLoader.getPlatformClassLoader());
+            Class<?> cls = Class.forName(owner.replace('/','.'), false, ClassLoader.getPlatformClassLoader());
             while (cls != null) {
                 for (java.lang.reflect.Method method : cls.getDeclaredMethods()) {
-                    if (!method.getName().equals(call.name) || !org.objectweb.asm.Type.getMethodDescriptor(method).equals(call.desc)) continue;
+                    if (!method.getName().equals(name) || !org.objectweb.asm.Type.getMethodDescriptor(method).equals(desc)) continue;
                     for (java.lang.annotation.Annotation annotation : method.getDeclaredAnnotations()) {
-                        String name = annotation.annotationType().getName();
-                        if (name.equals("jdk.internal.reflect.CallerSensitive") || name.equals("sun.reflect.CallerSensitive")) return true;
+                        String ann = annotation.annotationType().getName();
+                        if (ann.equals("jdk.internal.reflect.CallerSensitive") || ann.equals("sun.reflect.CallerSensitive")) return true;
                     }
                 }
                 cls = cls.getSuperclass();

@@ -1096,8 +1096,18 @@ public class MethodInfo extends AbstractMethodInfo implements NodeVisitor, Metho
         return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getCodeSize() : 0;
     }
 
+    private int originalExecutableInstructionCount = -1;
+
     public int getExecutableInstructionCount() {
         return this.codeAttributeIndex_int != -1 ? ((CodeAttributeBody) this.attributes[this.codeAttributeIndex_int]).getExecutableInstructionCount() : 0;
+    }
+
+    /** Captures and returns the pre-transform executable instruction count so Pass 1 and Pass 2 flow windows never drift. */
+    public int getOriginalExecutableInstructionCount() {
+        if (this.originalExecutableInstructionCount < 0) {
+            this.originalExecutableInstructionCount = this.getExecutableInstructionCount();
+        }
+        return this.originalExecutableInstructionCount;
     }
 
     public boolean hasExplicitFlowAnnotation() {

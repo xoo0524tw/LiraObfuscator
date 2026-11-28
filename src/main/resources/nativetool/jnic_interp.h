@@ -27,7 +27,7 @@ extern const jint     fnj_ints[];        extern const jint fnj_int_count;
 extern const jlong    fnj_longs[];       extern const jint fnj_long_count;
 extern const jfloat   fnj_floats[];      extern const jint fnj_float_count;
 extern const jdouble  fnj_doubles[];     extern const jint fnj_double_count;
-extern const jint     fnj_clss[];        /* class-pool slots -> StrTab idx */
+extern const jint     fnj_clss[];        extern const jint fnj_cls_count; /* class-pool slots -> StrTab idx */
 extern const fnj_exc  fnj_excs[];        extern const jint fnj_exc_count;
 extern const fnj_mdef fnj_mdefs[];       extern const jint fnj_mdef_count;
 extern const jint     fnj_remaps[];      /* concatenated per-class remap arrays */
@@ -57,15 +57,32 @@ jclass fnj_class(JNIEnv* env, jint strIdx);
 void fnj_bind_owner_class(JNIEnv* env, jclass cls);
 jint fnj_register_natives(JNIEnv* env, jclass cls, const JNINativeMethod* methods, jint n);
 
+typedef jint (*fnj_reg_fn)(JNIEnv*, jclass);
+void fnj_register_target(JNIEnv* env, jclass target, const jint* nameIdxs, const fnj_reg_fn* regFns, jint count);
+
 /* Native agent detection & capability integrity state (bitmask: 1=instrument, 2=jdwp, 4=attach, 8=transport, 16=debugger) */
 uint32_t fnj_detect_agents(void);
 uint64_t fnj_integrity_state(void);
 
-/* Tier 1 Direct Native AOT runtime helpers */
+/* Tier 1 Direct Native AOT & Tier 2 Native VM runtime helpers */
 uint32_t fnj_aot_mba_zero(void);
 jint fnj_aot_push_frame(JNIEnv* env, jint cap);
 jobject fnj_aot_pop_frame(JNIEnv* env, jobject ret);
+void* fnj_ctx_suspend(void);
+void fnj_ctx_restore(void* prev);
 void fnj_aot_sweep(JNIEnv* env, jobject* owned, jint* ownedCount, jobject** liveSlots, jint liveCount);
+
+typedef struct {
+    jobject* items;
+    jint count;
+    jint cap;
+    jobject inlineBuf[64];
+} fnj_ref_tracker;
+
+void fnj_trk_init(fnj_ref_tracker* trk);
+void fnj_trk_free(fnj_ref_tracker* trk);
+jint fnj_trk_own_slots(JNIEnv* env, fnj_ref_tracker* trk, jobject ref, jobject** liveSlots, jint liveCount);
+jint fnj_trk_own_bank(JNIEnv* env, fnj_ref_tracker* trk, jobject ref, jobject* rBank, uint32_t rCount);
 
 jint fnj_aot_ishr(jint value, jint shift);
 jlong fnj_aot_lshr(jlong value, jint shift);

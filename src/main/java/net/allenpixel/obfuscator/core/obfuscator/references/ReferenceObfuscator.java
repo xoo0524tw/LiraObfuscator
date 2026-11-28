@@ -133,7 +133,7 @@ public class ReferenceObfuscator implements SyntheticClassFactory {
         net.allenpixel.obfuscator.core.config.CoreHardeningConfig hardening =
                 net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties();
         mutableInt1.setValue(this.usesTwoLongKeys() ? 11 : 9);
-        mutableInt.setValue(hardening.isIndyEnvelopeCoupled() ? 8 : 6);
+        mutableInt.setValue(hardening.isIndyEnvelopeCoupled() ? 10 : 6);
         int ba = this.usesTwoLongKeys() ? 9 : 8;
         LocalVariableList localVariableList2 = localVariableList1;
         arrayList.add(Instruction.createObjectLoad(4, localVariableList2, 4));

@@ -56,8 +56,8 @@ public final class NativeLoader {
     private static synchronized void load0() {
         if (loaded) return;
         try {
-            String os = System.getProperty("os.name", "").toLowerCase();
-            String arch = System.getProperty("os.arch", "").toLowerCase();
+            String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+            String arch = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT);
             if (!arch.equals("amd64") && !arch.equals("x86_64"))
                 throw new IllegalStateException("Unsupported architecture: " + arch + "; native trial requires x64 JVM");
             boolean isWin = os.contains("win");
@@ -69,20 +69,21 @@ public final class NativeLoader {
 
             byte[] enc = read("/net/allenpixel/obfuscator/nativeloader/" + res);
             byte[] lib = ChaCha20.unpack(enc);
+            try {
+                if (isWin && !Boolean.getBoolean("lira.native.noReflect") && tryReflectiveLoad(lib)) {
+                    reflective = true;
+                    envelope = reflectEnvelope();
+                    loaded = true;
+                    return;
+                }
 
-            if (isWin && !Boolean.getBoolean("lira.native.noReflect") && tryReflectiveLoad(lib)) {
-                java.util.Arrays.fill(lib, (byte) 0);
-                reflective = true;
-                envelope = reflectEnvelope();
+                String ext = isWin ? ".dll" : (os.contains("mac") || os.contains("darwin") ? ".dylib" : ".so");
+                loadTempLibrary(lib, ext);
+                envelope = envelope0();
                 loaded = true;
-                return;
+            } finally {
+                java.util.Arrays.fill(lib, (byte) 0);
             }
-
-            String ext = isWin ? ".dll" : (os.contains("mac") || os.contains("darwin") ? ".dylib" : ".so");
-            loadTempLibrary(lib, ext);
-            java.util.Arrays.fill(lib, (byte) 0);
-            envelope = envelope0();
-            loaded = true;
         } catch (Throwable t) {
             UnsatisfiedLinkError error = new UnsatisfiedLinkError("lira-native: " + t);
             error.initCause(t);
@@ -90,28 +91,83 @@ public final class NativeLoader {
         }
     }
 
-    private static boolean tryReflectiveLoad(byte[] corePe) {
+    private static boolean tryReflectiveLoad(byte[] corePe) throws Exception {
+        byte[] bootEnc = readOptional("/net/allenpixel/obfuscator/nativeloader/native_x64_windows_boot.bin");
+        if (bootEnc == null) return false;
+        // Fail closed on AEAD tampering/corruption of the reflective bootstrap instead of silently downgrading.
+        byte[] bootDll = ChaCha20.unpack(bootEnc);
         try {
-            byte[] bootEnc = readOptional("/net/allenpixel/obfuscator/nativeloader/native_x64_windows_boot.bin");
-            if (bootEnc == null) return false;
-            byte[] bootDll = ChaCha20.unpack(bootEnc);
             loadTempLibrary(bootDll, ".dll");
-            java.util.Arrays.fill(bootDll, (byte) 0);
             return reflectLoad(corePe);
         } catch (Throwable ignored) {
             return false;
+        } finally {
+            java.util.Arrays.fill(bootDll, (byte) 0);
         }
     }
 
     private static void loadTempLibrary(byte[] bytes, String ext) throws Exception {
         long entropy = System.nanoTime() ^ ((long) System.identityHashCode(bytes) << 32) ^ Thread.currentThread().getId();
         String prefix = "rt" + Long.toHexString(entropy & 0xFFFFFFFFL);
-        final File f = File.createTempFile(prefix, ext);
-        f.deleteOnExit();
-        try (FileOutputStream fo = new FileOutputStream(f)) {
-            fo.write(bytes);
+        String customTmp = System.getProperty("lira.native.tmpDir");
+        java.nio.file.Path dirPath = null;
+        if (customTmp != null && !customTmp.trim().isEmpty()) {
+            dirPath = java.nio.file.Paths.get(customTmp.trim());
+            java.nio.file.Files.createDirectories(dirPath);
+            if (!java.nio.file.Files.isDirectory(dirPath)) {
+                throw new IllegalStateException("Cannot create lira.native.tmpDir: " + dirPath);
+            }
         }
-        System.load(f.getAbsolutePath());
+        java.nio.file.Path p;
+        if (File.separatorChar == '/') {
+            java.util.Set<java.nio.file.attribute.PosixFilePermission> ownerOnly =
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------");
+            java.nio.file.attribute.FileAttribute<java.util.Set<java.nio.file.attribute.PosixFilePermission>> attr =
+                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(ownerOnly);
+            java.nio.file.Path base = (dirPath != null)
+                    ? dirPath
+                    : java.nio.file.Paths.get(System.getProperty("java.io.tmpdir", "/tmp"));
+            if (base.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+                p = java.nio.file.Files.createTempFile(base, prefix, ext, attr);
+                try {
+                    java.nio.file.Files.setPosixFilePermissions(p, ownerOnly);
+                    if (!ownerOnly.equals(java.nio.file.Files.getPosixFilePermissions(p))) {
+                        throw new java.io.IOException("Failed to enforce owner-only permissions on temp library");
+                    }
+                } catch (Throwable t) {
+                    try { java.nio.file.Files.deleteIfExists(p); } catch (Throwable ignored) {}
+                    throw t;
+                }
+            } else {
+                p = java.nio.file.Files.createTempFile(base, prefix, ext);
+                File fCheck = p.toFile();
+                boolean ok = fCheck.setReadable(false, false)
+                        && fCheck.setWritable(false, false)
+                        && fCheck.setExecutable(false, false)
+                        && fCheck.setReadable(true, true)
+                        && fCheck.setWritable(true, true)
+                        && fCheck.setExecutable(true, true);
+                if (!ok) {
+                    try { java.nio.file.Files.deleteIfExists(p); } catch (Throwable ignored) {}
+                    throw new java.io.IOException("Failed to enforce owner-only permissions on temp library");
+                }
+            }
+        } else {
+            p = (dirPath != null)
+                    ? java.nio.file.Files.createTempFile(dirPath, prefix, ext)
+                    : java.nio.file.Files.createTempFile(prefix, ext);
+        }
+        final File f = p.toFile();
+        f.deleteOnExit();
+        try {
+            try (FileOutputStream fo = new FileOutputStream(f)) {
+                fo.write(bytes);
+            }
+            System.load(f.getAbsolutePath());
+        } catch (Throwable t) {
+            try { java.nio.file.Files.deleteIfExists(p); } catch (Throwable ignored) {}
+            throw t;
+        }
         if (!f.delete()) {
             // best effort; Windows locks loaded DLLs until process exit
         }
@@ -148,34 +204,40 @@ public final class NativeLoader {
                 throw new IllegalStateException("bad blob header");
             int mask = u32(b, 4);
             byte[] key = new byte[32];
-            for (int i = 0; i < 32; i++) key[i] = (byte) (b[8 + i] ^ (mask >>> ((i % 4) * 8)));
             byte[] nonce = new byte[12];
-            System.arraycopy(b, 40, nonce, 0, 12);
             int len = u32(b, 52);
             if (len < 0 || HEADER_LEN + (long) len + TAG_LEN != b.length)
                 throw new IllegalStateException("bad blob length");
             byte[] payload = new byte[len + 1];
-            System.arraycopy(b, HEADER_LEN, payload, 0, len);
-            if (!openInPlace(payload, 0, len, b, 0, HEADER_LEN, b, HEADER_LEN + len, key, nonce))
-                throw new IllegalStateException("blob authentication failed");
-            Inflater inf = new Inflater(true);
             try {
-                // zlib nowrap=true requires one trailing dummy byte to signal stream completion on empty/byte-aligned streams.
-                inf.setInput(payload, 0, len + 1);
-                int initialCap = (int) Math.min(Math.max((long) len * 2L, 64L), 1024L * 1024L);
-                ByteArrayOutputStream out = new ByteArrayOutputStream(initialCap);
-                byte[] buf = new byte[8192];
-                int total = 0;
-                while (!inf.finished()) {
-                    int n = inf.inflate(buf);
-                    if (n == 0 && inf.needsInput()) throw new IllegalStateException("truncated blob");
-                    total += n;
-                    if (total > MAX_UNPACKED_BYTES) throw new IllegalStateException("unpacked blob exceeds limit");
-                    out.write(buf, 0, n);
+                for (int i = 0; i < 32; i++) key[i] = (byte) (b[8 + i] ^ (mask >>> ((i % 4) * 8)));
+                System.arraycopy(b, 40, nonce, 0, 12);
+                System.arraycopy(b, HEADER_LEN, payload, 0, len);
+                if (!openInPlace(payload, 0, len, b, 0, HEADER_LEN, b, HEADER_LEN + len, key, nonce))
+                    throw new IllegalStateException("blob authentication failed");
+                Inflater inf = new Inflater(true);
+                try {
+                    // zlib nowrap=true requires one trailing dummy byte to signal stream completion on empty/byte-aligned streams.
+                    inf.setInput(payload, 0, len + 1);
+                    int initialCap = (int) Math.min(Math.max((long) len * 2L, 64L), 1024L * 1024L);
+                    ByteArrayOutputStream out = new ByteArrayOutputStream(initialCap);
+                    byte[] buf = new byte[8192];
+                    int total = 0;
+                    while (!inf.finished()) {
+                        int n = inf.inflate(buf);
+                        if (n == 0 && inf.needsInput()) throw new IllegalStateException("truncated blob");
+                        total += n;
+                        if (total > MAX_UNPACKED_BYTES) throw new IllegalStateException("unpacked blob exceeds limit");
+                        out.write(buf, 0, n);
+                    }
+                    return out.toByteArray();
+                } finally {
+                    inf.end();
                 }
-                return out.toByteArray();
             } finally {
-                inf.end();
+                java.util.Arrays.fill(key, (byte) 0);
+                java.util.Arrays.fill(nonce, (byte) 0);
+                java.util.Arrays.fill(payload, (byte) 0);
             }
         }
 
@@ -311,7 +373,7 @@ public final class NativeLoader {
                                              long r0, long r1, long r2, long r3, long r4,
                                              long s1, long s2, long s3, long s4) {
             int pos = 0;
-            while (pos + 16 <= len) {
+            while (len - pos >= 16) {
                 polyBlock(h, data, off + pos, r0, r1, r2, r3, r4, s1, s2, s3, s4);
                 pos += 16;
             }

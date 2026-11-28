@@ -137,6 +137,18 @@ public final class NativeVmIsa {
     public static final int FLAG_NEEDS_JNI_FRAME = 1 << 1;
     public static final int FLAG_USE_SWEEP = 1 << 2;
 
+    // FNJV ABI v1 hard ceilings (must match jnic_interp.c fnj_nvm_load_buffer)
+    public static final int MAX_PROGS = 65536;
+    public static final int MAX_REGS = 4096;
+    public static final int MAX_PARAMS = 256;
+    public static final int MAX_CODE_WORDS = 1048576;
+    public static final int MAX_CONST64 = 65536;
+    public static final int MAX_HANDLERS = 65536;
+    public static final int MAX_DEF_IDX = 1048576;
+    public static final int MAX_SWITCH_CASES = 65536;
+    public static final int MAX_CALL_ARGS = 256;
+    public static final int MAX_MULTI_DIMS = 255;
+
     private NativeVmIsa() {}
 
     /** Bit-identical rolling keystream shared with C runtime fnj_nvm_ks(). */

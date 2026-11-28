@@ -18,8 +18,12 @@ public final class CompilerProfileCheck {
             List<String> mac = p.compilerFlags(false, true);
             check(win.contains("-std=c11") && win.contains("-fvisibility=hidden") && win.contains("-Wl,-s"),
                     p + " windows flags keep c11/hidden/strip");
+            check(!win.contains("-fPIC") && !win.contains("-Wl,-dead_strip") && !win.contains("-Wl,-x"),
+                    p + " windows flags omit POSIX/Mach-O flags");
             check(lin.contains("-fPIC") && lin.contains("-Wl,-s"), p + " linux flags keep fPIC/strip");
+            check(!lin.contains("-Wl,-dead_strip") && !lin.contains("-Wl,-x"), p + " linux flags omit Mach-O flags");
             check(mac.contains("-fPIC") && mac.contains("-Wl,-x"), p + " macos flags keep fPIC/strip");
+            check(!mac.contains("-Wl,--gc-sections") && !mac.contains("-Wl,-s"), p + " macos flags omit ELF flags");
         }
         check(NativeOptProfile.BALANCED.compilerFlags(true, false).contains("-O2"), "balanced uses -O2");
         check(NativeOptProfile.SPEED.compilerFlags(true, false).contains("-O3"), "speed uses -O3");
@@ -50,16 +54,17 @@ public final class CompilerProfileCheck {
             }
         }
 
-        // 3. Mixed Tier 1 + Tier 2 selection rejects overlapping method identities
+        // 3. Mixed Tier 1 + Tier 2 selection rejects overlapping method identities with SELECTION_CONFLICT
         JarRewriter rw = new JarRewriter(List.of("a/B#m1#()I"));
         rw.withNativeVmSelected(List.of("a/B#m2#()I"));
         boolean rejectedOverlap = false;
         try {
             rw.withNativeVmSelected(List.of("a/B#m1#()I"));
-        } catch (IllegalArgumentException expected) {
-            rejectedOverlap = expected.getMessage().contains("both --select and --native-vm-select");
+        } catch (net.allenpixel.obfuscator.nativetool.CapabilityRejected expected) {
+            rejectedOverlap = "SELECTION_CONFLICT".equals(expected.code)
+                    && expected.getMessage().contains("both --select and --native-vm-select");
         }
-        check(rejectedOverlap, "overlapping --select and --native-vm-select rejected");
+        check(rejectedOverlap, "overlapping --select and --native-vm-select rejected with SELECTION_CONFLICT");
 
         System.out.println("CompilerProfileCheck passed: " + checks + " checks");
     }

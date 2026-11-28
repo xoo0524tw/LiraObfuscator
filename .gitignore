@@ -63,3 +63,4 @@ differential/testapp/*.jar
 differential/testapp/*-work*/
 differential/testapp/*.log
 differential/testapp/actual*.txt
+/.workbuddy-ai/

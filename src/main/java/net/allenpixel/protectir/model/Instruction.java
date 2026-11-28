@@ -17,7 +17,7 @@ public final class Instruction {
     public final IrOp op;
     public final Value result;                 // nullable for void / terminators
     public final List<Value> operands;         // ordered operands (for PHI, parallel to phiPredBlocks)
-    public final int[] phiPredBlocks;          // non-null only for PHI
+    private final int[] phiPredBlocks;         // non-null only for PHI (immutable via accessors)
     public final int sourcePc;
     public final Set<Effect> effects;
     public final PolicyMetadata policy;
@@ -26,14 +26,14 @@ public final class Instruction {
     // Op-specific constant / symbolic metadata
     public final int intArg;       // CONST_I32, CONST_F32 raw bits, NEW_PRIM_ARRAY atype, MULTI_NEW_ARRAY dims, PARAM index
     public final long longArg;     // CONST_I64, CONST_F64 raw bits
-    public final byte[] rawUtf8;   // CONST_STRING modified UTF-8 bytes (nullable)
+    private final byte[] rawUtf8;  // CONST_STRING modified UTF-8 bytes (nullable, immutable via accessors)
     public final String owner;     // class internal name / field owner / call owner / type name
     public final String name;      // member name
     public final String desc;      // member / array descriptor
     public final boolean isInterface;
     public final Cond cond;        // IF_ZERO / IF_ICMP / IF_ACMP
-    public final int[] targets;    // GOTO: [t]; IF_*: [trueT, falseT]; SWITCH: [defaultT, case0T, case1T, ...]
-    public final int[] switchKeys; // SWITCH sorted keys (parallel to targets[1..])
+    private final int[] targets;   // GOTO: [t]; IF_*: [trueT, falseT]; SWITCH: [defaultT, case0T, case1T, ...]
+    private final int[] switchKeys; // SWITCH sorted keys (parallel to targets[1..])
 
     private Instruction(Builder b) {
         this.id = b.id;
@@ -64,6 +64,25 @@ public final class Instruction {
     public boolean isPure() {
         return effects.isEmpty();
     }
+
+    public boolean hasPhiPredBlocks() { return phiPredBlocks != null; }
+    public int phiPredCount() { return phiPredBlocks == null ? 0 : phiPredBlocks.length; }
+    public int phiPredAt(int index) { return phiPredBlocks[index]; }
+    public int[] phiPredBlocksCopy() { return phiPredBlocks == null ? null : phiPredBlocks.clone(); }
+
+    public boolean hasRawUtf8() { return rawUtf8 != null; }
+    public int rawUtf8Length() { return rawUtf8 == null ? 0 : rawUtf8.length; }
+    public byte[] rawUtf8Copy() { return rawUtf8 == null ? null : rawUtf8.clone(); }
+
+    public boolean hasTargets() { return targets != null; }
+    public int targetCount() { return targets == null ? 0 : targets.length; }
+    public int targetAt(int index) { return targets[index]; }
+    public int[] targetsCopy() { return targets == null ? null : targets.clone(); }
+
+    public boolean hasSwitchKeys() { return switchKeys != null; }
+    public int switchKeyCount() { return switchKeys == null ? 0 : switchKeys.length; }
+    public int switchKeyAt(int index) { return switchKeys[index]; }
+    public int[] switchKeysCopy() { return switchKeys == null ? null : switchKeys.clone(); }
 
     public static Builder builder(int id, IrOp op, int sourcePc, PolicyMetadata policy) {
         return new Builder(id, op, sourcePc, policy);

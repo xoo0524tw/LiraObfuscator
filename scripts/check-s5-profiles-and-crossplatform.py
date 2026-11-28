@@ -224,7 +224,7 @@ def main():
     plain_1k = parse_line(log)
     assert mix_ag["C2"] != plain_1k["C2"], "Tier 2 Native VM in mixed DLL must silently poison under -javaagent"
 
-    # 2. Three compiler opt-profiles comparison (with warm shared Zig cache) + seed cache invalidation
+    # 2. Three compiler opt-profiles comparison (all 3 platforms for size/speed/balanced) + seed cache invalidation
     profiles_out = {}
     dll_hashes = {}
     for prof in ("balanced", "speed", "size"):
@@ -236,14 +236,19 @@ def main():
             "--select", str(sel_t1), "--native-mode", "direct-required",
             "--native-vm-select", str(sel_t2), "--native-seed", "5001",
             "--native-opt-profile", prof, "--native-cache-dir", str(cache_dir),
-            "--targets", "windows-x64", "--cc", cc
+            "--targets", "windows-x64,linux-x64,macos-x64", "--cc", cc
         ], out)
         build_sec = round(time.perf_counter() - t0, 2)
         assert rc == 0, f"profile {prof} build failed:\n{log}"
-        prun = next(p_work.glob("run-*/windows-x64"))
-        dll = (prun / "native.dll").read_bytes()
-        hits = [s.decode() for s in forbidden if s in dll]
-        assert not hits, f"profile {prof} leaked strings: {hits}"
+        prun_root = next(p_work.glob("run-*"))
+        prof_targets = {}
+        for tgt, (fname, magic) in expected_magics.items():
+            tdata = (prun_root / tgt / fname).read_bytes()
+            assert tdata[:len(magic)] == magic, f"profile {prof} {tgt} magic mismatch"
+            hits = [s.decode() for s in forbidden if s in tdata]
+            assert not hits, f"profile {prof} {tgt} leaked strings: {hits}"
+            prof_targets[tgt] = {"bytes": len(tdata), "sha256": sha256(tdata)}
+        dll = (prun_root / "windows-x64" / "native.dll").read_bytes()
         rc, log = run([str(java17), "-Xverify:all", "-cp", str(p_jar), "S5MixedApp", "200000", "50000", "7"], out)
         assert rc == 0, log
         r17 = parse_line(log)
@@ -253,6 +258,7 @@ def main():
             "warmBuildSeconds": build_sec,
             "dllBytes": len(dll),
             "dllSha256": dll_hashes[prof],
+            "targets": prof_targets,
             "tier1DirectMs": round(int(r17["T1_NS"]) / 1e6, 3),
             "tier2NativeVmMs": round(int(r17["T2_NS"]) / 1e6, 3),
         }

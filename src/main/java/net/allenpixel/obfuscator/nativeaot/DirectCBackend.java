@@ -1,5 +1,6 @@
 package net.allenpixel.obfuscator.nativeaot;
 
+import net.allenpixel.obfuscator.nativetool.CapabilityRejected;
 import net.allenpixel.obfuscator.nativetool.classfile.Cp;
 import net.allenpixel.obfuscator.nativetool.serialize.Conversion;
 import net.allenpixel.obfuscator.nativetool.serialize.Descriptor;
@@ -48,12 +49,51 @@ public final class DirectCBackend implements IrBackend {
         if (policy != null && !policy.allowedBackends.contains("direct-native")) {
             return Analysis.reject("POLICY_BACKEND_MISMATCH", "direct-native disallowed by policy");
         }
+        for (Value p : ir.params) {
+            if (p != null && p.policy != null && !p.policy.allowedBackends.contains("direct-native")) {
+                return Analysis.reject("POLICY_BACKEND_MISMATCH", "parameter v" + p.id + " disallows direct-native");
+            }
+        }
+        for (BasicBlock b : ir.blocks) {
+            if (b.exceptionValue != null && b.exceptionValue.policy != null
+                    && !b.exceptionValue.policy.allowedBackends.contains("direct-native")) {
+                return Analysis.reject("POLICY_BACKEND_MISMATCH", "handler exception v" + b.exceptionValue.id + " disallows direct-native");
+            }
+            for (Instruction phi : b.phis) {
+                Analysis r = checkInsnPolicy(phi);
+                if (r != null) return r;
+            }
+            for (Instruction insn : b.instructions) {
+                Analysis r = checkInsnPolicy(insn);
+                if (r != null) return r;
+            }
+            if (b.terminator != null) {
+                Analysis r = checkInsnPolicy(b.terminator);
+                if (r != null) return r;
+            }
+        }
         return Analysis.ok();
+    }
+
+    private static Analysis checkInsnPolicy(Instruction insn) {
+        if (insn.policy != null && !insn.policy.allowedBackends.contains("direct-native")) {
+            return Analysis.reject("POLICY_BACKEND_MISMATCH", "instruction " + insn.op + " disallows direct-native");
+        }
+        if (insn.result != null && insn.result.policy != null
+                && !insn.result.policy.allowedBackends.contains("direct-native")) {
+            return Analysis.reject("POLICY_BACKEND_MISMATCH", "result of " + insn.op + " disallows direct-native");
+        }
+        return null;
     }
 
     @Override
     public CompiledMethod lower(VerifiedIr verified) {
         IrMethod ir = verified.method;
+        Analysis analysis = analyze(ir, null);
+        if (!analysis.supported) {
+            throw new CapabilityRejected("lowering", backendId(), ir.identity.toString(),
+                    analysis.reasonCode, analysis.detail);
+        }
         int callerStrIdx = conv.str.add(Cp.stringToModifiedUtf8(ir.identity.owner));
         String desc = ir.identity.descriptor;
         int retKind = Descriptor.sortOf(desc, 1);
@@ -70,6 +110,7 @@ public final class DirectCBackend implements IrBackend {
         }
         for (BasicBlock b : ir.blocks) {
             for (int succ : b.normalSuccessors) if (succ <= b.id) hasLoop = true;
+            for (int succ : b.exceptionalSuccessors) if (succ <= b.id) hasLoop = true;
             if (!b.exceptionalSuccessors.isEmpty()) { needsJniFrame = true; hasRefAlloc = true; }
             for (Instruction insn : b.instructions) {
                 if (usesJni(insn.op)) needsJniFrame = true;
@@ -83,7 +124,7 @@ public final class DirectCBackend implements IrBackend {
         Random rng = new Random(diversificationSeed ^ (defIdx * 0x9E3779B97F4A7C15L) ^ ir.irHash.hashCode());
 
         StringBuilder sb = new StringBuilder(4096);
-        sb.append("static ").append(retCType(retKind)).append(" fnj_fn_").append(defIdx)
+        sb.append("static ").append(retCType(retKind)).append(" JNICALL fnj_fn_").append(defIdx)
           .append("(JNIEnv* env, ").append(ir.isStatic ? "jclass" : "jobject").append(" th");
         for (int k = 0; k < paramKinds.length; k++) {
             sb.append(", ").append(Descriptor.cParamType(paramKinds[k])).append(" a").append(k);
@@ -112,12 +153,14 @@ public final class DirectCBackend implements IrBackend {
             sb.append("    v").append(pv.id).append(" = ").append(paramConvert("a" + k, paramKinds[k])).append(";\n");
         }
 
-        // Optional local frame & bounded ref-sweep table (0 overhead for pure compute methods).
+        // Optional local frame, TLS context suspension (prevents child-frame refs leaking into parent legacy ctx),
+        // and dynamic ref-sweep tracker (0 overhead for pure compute methods).
         if (needsJniFrame) {
             sb.append("    if (fnj_aot_push_frame(env, 512) != 0) ").append(rawZeroReturn(retKind)).append("\n");
+            sb.append("    void* fnj_prev_ctx_ = fnj_ctx_suspend();\n");
         }
         if (useSweep) {
-            sb.append("    jobject fnj_owned[256]; jint fnj_owned_n = 0;\n");
+            sb.append("    fnj_ref_tracker fnj_trk_; fnj_trk_init(&fnj_trk_);\n");
             sb.append("    jobject* fnj_live_refs[").append(refValues.size()).append("] = {");
             for (int i = 0; i < refValues.size(); i++) {
                 if (i > 0) sb.append(',');
@@ -151,6 +194,8 @@ public final class DirectCBackend implements IrBackend {
         if (needsJniFrame) {
             sb.append("L_exc_ret:;\n");
             sb.append("    fnj_aot_pop_frame(env, NULL);\n");
+            sb.append("    fnj_ctx_restore(fnj_prev_ctx_);\n");
+            if (useSweep) sb.append("    fnj_trk_free(&fnj_trk_);\n");
             sb.append("    ").append(rawZeroReturn(retKind)).append("\n");
         }
         sb.append("}\n");
@@ -185,7 +230,7 @@ public final class DirectCBackend implements IrBackend {
                 sb.append("    ").append(dst).append(" = NULL;\n");
                 break;
             case CONST_STRING: {
-                int sIdx = conv.str.add(insn.rawUtf8);
+                int sIdx = conv.str.add(insn.rawUtf8Copy());
                 sb.append("    ").append(dst).append(" = (jobject)fnj_aot_str(env, ").append(sIdx).append(");\n");
                 emitExcCheck(sb, ir, b, insn, callerStrIdx, retKind, needsJniFrame, useSweep);
                 break;
@@ -417,69 +462,78 @@ public final class DirectCBackend implements IrBackend {
         List<Value> ops = term.operands;
         switch (term.op) {
             case GOTO:
-                emitJumpTo(sb, ir, b.id, term.targets[0], "    ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(0), "    ");
                 break;
             case IF_ZERO:
                 sb.append("    if (v").append(ops.get(0).id).append(" ").append(condOp(term.cond)).append(" 0) {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[0], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(0), "        ");
                 sb.append("    } else {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[1], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(1), "        ");
                 sb.append("    }\n");
                 break;
             case IF_ICMP:
                 sb.append("    if (v").append(ops.get(0).id).append(" ").append(condOp(term.cond))
                   .append(" v").append(ops.get(1).id).append(") {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[0], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(0), "        ");
                 sb.append("    } else {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[1], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(1), "        ");
                 sb.append("    }\n");
                 break;
             case IF_ACMP:
                 sb.append("    if (").append(term.cond == Instruction.Cond.NE ? "!" : "")
                   .append("fnj_aot_is_same_obj(env, v").append(ops.get(0).id).append(", v").append(ops.get(1).id).append(")) {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[0], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(0), "        ");
                 sb.append("    } else {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[1], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(1), "        ");
                 sb.append("    }\n");
                 break;
             case IF_NULL:
                 sb.append("    if (v").append(ops.get(0).id).append(" == NULL) {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[0], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(0), "        ");
                 sb.append("    } else {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[1], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(1), "        ");
                 sb.append("    }\n");
                 break;
             case IF_NONNULL:
                 sb.append("    if (v").append(ops.get(0).id).append(" != NULL) {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[0], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(0), "        ");
                 sb.append("    } else {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[1], "        ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(1), "        ");
                 sb.append("    }\n");
                 break;
             case SWITCH:
                 sb.append("    switch (v").append(ops.get(0).id).append(") {\n");
-                for (int i = 0; i < term.switchKeys.length; i++) {
-                    sb.append("        case ").append(intLiteral(term.switchKeys[i])).append(": {\n");
-                    emitJumpTo(sb, ir, b.id, term.targets[i + 1], "            ");
+                for (int i = 0; i < term.switchKeyCount(); i++) {
+                    sb.append("        case ").append(intLiteral(term.switchKeyAt(i))).append(": {\n");
+                    emitJumpTo(sb, ir, b.id, term.targetAt(i + 1), "            ");
                     sb.append("        }\n");
                 }
                 sb.append("        default: {\n");
-                emitJumpTo(sb, ir, b.id, term.targets[0], "            ");
+                emitJumpTo(sb, ir, b.id, term.targetAt(0), "            ");
                 sb.append("        }\n");
                 sb.append("    }\n");
                 break;
             case RETURN_VOID:
-                if (needsJniFrame) sb.append("    fnj_aot_pop_frame(env, NULL);\n");
+                if (needsJniFrame) {
+                    sb.append("    fnj_aot_pop_frame(env, NULL);\n");
+                    sb.append("    fnj_ctx_restore(fnj_prev_ctx_);\n");
+                    if (useSweep) sb.append("    fnj_trk_free(&fnj_trk_);\n");
+                }
                 sb.append("    return;\n");
                 break;
             case RETURN_VAL: {
                 String expr = returnConvert("v" + ops.get(0).id, retKind);
                 if (needsJniFrame) {
                     if (retKind == 9) {
-                        sb.append("    return fnj_aot_pop_frame(env, ").append(expr).append(");\n");
+                        sb.append("    { jobject rv_ = fnj_aot_pop_frame(env, ").append(expr)
+                          .append("); fnj_ctx_restore(fnj_prev_ctx_);");
+                        if (useSweep) sb.append(" fnj_trk_free(&fnj_trk_);");
+                        sb.append(" return rv_; }\n");
                     } else {
                         sb.append("    { ").append(retCType(retKind)).append(" rv_ = ").append(expr)
-                          .append("; fnj_aot_pop_frame(env, NULL); return rv_; }\n");
+                          .append("; fnj_aot_pop_frame(env, NULL); fnj_ctx_restore(fnj_prev_ctx_);");
+                        if (useSweep) sb.append(" fnj_trk_free(&fnj_trk_);");
+                        sb.append(" return rv_; }\n");
                     }
                 } else {
                     sb.append("    return ").append(expr).append(";\n");
@@ -514,7 +568,7 @@ public final class DirectCBackend implements IrBackend {
         }
         sb.append("{\n        jobject ex_ = fnj_aot_exc_take(env);\n");
         if (useSweep) {
-            sb.append("        if (ex_) { if (fnj_owned_n >= 192) fnj_aot_sweep(env, fnj_owned, &fnj_owned_n, fnj_live_refs, (jint)(sizeof(fnj_live_refs)/sizeof(fnj_live_refs[0]))); fnj_owned[fnj_owned_n++] = ex_; }\n");
+            sb.append("        if (ex_ && fnj_trk_own_slots(env, &fnj_trk_, ex_, fnj_live_refs, (jint)(sizeof(fnj_live_refs)/sizeof(fnj_live_refs[0]))) != 0) goto L_exc_ret;\n");
         }
         for (ExceptionSite.HandlerEdge he : site.handlers) {
             int catchIdx = he.catchType == null ? -1 : conv.str.add(Cp.stringToModifiedUtf8(he.catchType));
@@ -543,8 +597,8 @@ public final class DirectCBackend implements IrBackend {
         List<Value> dsts = new ArrayList<>();
         List<Value> srcs = new ArrayList<>();
         for (Instruction phi : target.phis) {
-            for (int k = 0; k < phi.phiPredBlocks.length; k++) {
-                if (phi.phiPredBlocks[k] == fromBlockId) {
+            for (int k = 0; k < phi.phiPredCount(); k++) {
+                if (phi.phiPredAt(k) == fromBlockId) {
                     Value src = phi.operands.get(k);
                     if (src.id != phi.result.id) {
                         dsts.add(phi.result);
@@ -572,12 +626,14 @@ public final class DirectCBackend implements IrBackend {
 
     private void emitOwnRef(StringBuilder sb, String varExpr, boolean useSweep) {
         if (!useSweep) return;
-        sb.append("    if (").append(varExpr).append(") { fnj_owned[fnj_owned_n++] = ").append(varExpr)
-          .append("; if (fnj_owned_n >= 192) fnj_aot_sweep(env, fnj_owned, &fnj_owned_n, fnj_live_refs, ")
-          .append("(jint)(sizeof(fnj_live_refs)/sizeof(fnj_live_refs[0]))); }\n");
+        sb.append("    if (").append(varExpr)
+          .append(" && fnj_trk_own_slots(env, &fnj_trk_, ").append(varExpr)
+          .append(", fnj_live_refs, (jint)(sizeof(fnj_live_refs)/sizeof(fnj_live_refs[0]))) != 0) goto L_exc_ret;\n");
     }
 
-    /** Lightweight per-site MBA encoding for non-trivial 32-bit constants (defeats -O2 folding via fnj_mz). */
+    /** Lightweight per-site MBA encoding for non-trivial 32-bit constants.
+     *  Sandwiches opaque runtime zero {@code fnj_mz} between non-associative operations
+     *  ({@code +}/{@code ^} or {@code ^}/{@code -}) so -O2/-O3/-Os cannot constant-fold enc & k1 back to val. */
     private String encodeIntConst(int val, Random rng) {
         if (val >= -1 && val <= 1) return Integer.toString(val);
         int k1 = rng.nextInt() | 1;
@@ -585,30 +641,32 @@ public final class DirectCBackend implements IrBackend {
         switch (rng.nextInt(3)) {
             case 0: {
                 int enc = val ^ k1;
-                return "(jint)(((uint32_t)" + Integer.toUnsignedString(enc) + "u ^ (uint32_t)"
-                        + Integer.toUnsignedString(k1) + "u) + (fnj_mz & " + Integer.toUnsignedString(k2) + "u))";
+                return "(jint)(((uint32_t)" + Integer.toUnsignedString(enc) + "u + (fnj_mz & "
+                        + Integer.toUnsignedString(k2) + "u)) ^ (uint32_t)" + Integer.toUnsignedString(k1) + "u)";
             }
             case 1: {
                 int enc = val + k1;
-                return "(jint)((uint32_t)" + Integer.toUnsignedString(enc) + "u - (uint32_t)"
-                        + Integer.toUnsignedString(k1) + "u - (fnj_mz & " + Integer.toUnsignedString(k2) + "u))";
+                return "(jint)(((uint32_t)" + Integer.toUnsignedString(enc) + "u ^ (fnj_mz & "
+                        + Integer.toUnsignedString(k2) + "u)) - (uint32_t)" + Integer.toUnsignedString(k1) + "u)";
             }
             default: {
+                int k3 = rng.nextInt() | 1;
                 int enc = (val ^ k1) + k2;
-                return "(jint)((((uint32_t)" + Integer.toUnsignedString(enc) + "u - (uint32_t)"
-                        + Integer.toUnsignedString(k2) + "u) ^ (uint32_t)" + Integer.toUnsignedString(k1)
-                        + "u) ^ (fnj_mz & " + Integer.toUnsignedString(k1 ^ k2) + "u))";
+                return "(jint)((((uint32_t)" + Integer.toUnsignedString(enc) + "u ^ (fnj_mz & "
+                        + Integer.toUnsignedString(k3) + "u)) - (uint32_t)" + Integer.toUnsignedString(k2)
+                        + "u) ^ (uint32_t)" + Integer.toUnsignedString(k1) + "u)";
             }
         }
     }
 
     private String encodeLongConst(long val, Random rng) {
         if (val >= -1L && val <= 1L) return val + "LL";
-        long k1 = rng.nextLong() | 1L;
-        long k2 = rng.nextLong() | 1L;
+        long k1 = rng.nextLong() | 0x0000000100000001L;
+        long k2 = rng.nextLong() | 0x0000000100000001L;
         long enc = val ^ k1;
-        return "(jlong)(((uint64_t)" + Long.toUnsignedString(enc) + "ULL ^ (uint64_t)"
-                + Long.toUnsignedString(k1) + "ULL) + ((uint64_t)fnj_mz & " + Long.toUnsignedString(k2) + "ULL))";
+        return "(jlong)(((uint64_t)" + Long.toUnsignedString(enc)
+                + "ULL + ((((uint64_t)fnj_mz << 32) | (uint64_t)fnj_mz) & "
+                + Long.toUnsignedString(k2) + "ULL)) ^ (uint64_t)" + Long.toUnsignedString(k1) + "ULL)";
     }
 
     private static boolean hasNonTrivialIntConst(IrMethod ir) {

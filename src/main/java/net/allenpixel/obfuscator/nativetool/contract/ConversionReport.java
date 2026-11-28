@@ -53,8 +53,10 @@ public final class ConversionReport {
     public void rejection(CapabilityRejected error) {
         String reqMode = (String) root.get("nativeModeRequested");
         String backend = error.backend.equals("vm") ? "java-vm"
+                : (error.backend.equals("native-vm") ? "native-vm"
+                : (error.backend.equals("direct-native") ? "direct-native"
                 : ("direct-required".equals(reqMode) ? "direct-native"
-                : ("native-vm-required".equals(reqMode) ? "native-vm" : "legacy-native"));
+                : ("native-vm-required".equals(reqMode) ? "native-vm" : "legacy-native"))));
         Map<String,Object> target = methods.stream().filter(row -> error.identity.equals(row.get("resolved"))
                 && backend.equals(row.get("requestedBackend"))).findFirst().orElse(null);
         if (target == null) { target = row(error.identity,error.identity,backend,false); methods.add(target); }
@@ -120,7 +122,9 @@ public final class ConversionReport {
                 && (m.get("requestedBackend").equals("legacy-native")
                 || m.get("requestedBackend").equals("direct-native")
                 || m.get("requestedBackend").equals("native-vm")))) {
-            Map<String,Object> row = row(id,id,nativeBackendLabel,false);
+            String autoBackend = nativePass != null && nativePass.nativeVmMethods().contains(id) ? "native-vm"
+                    : (nativePass != null && nativePass.directMethods().contains(id) ? "direct-native" : nativeBackendLabel);
+            Map<String,Object> row = row(id,id,autoBackend,false);
             if (auto.contains(id)) row.put("selection","auto-runtime");
             methods.add(row);
         }

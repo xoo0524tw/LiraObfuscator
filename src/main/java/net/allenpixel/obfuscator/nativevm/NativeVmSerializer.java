@@ -1,10 +1,13 @@
 package net.allenpixel.obfuscator.nativevm;
 
+import net.allenpixel.obfuscator.nativetool.CapabilityRejected;
 import net.allenpixel.obfuscator.nativetool.pack.BlobPacker;
 import net.allenpixel.obfuscator.nativetool.pack.ChaCha20;
 
 import java.io.ByteArrayOutputStream;
 import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Serializes Tier 2 Native Register VM programs into the versioned, little-endian
@@ -41,6 +44,29 @@ public final class NativeVmSerializer {
     private NativeVmSerializer() {}
 
     public static byte[] serialize(Collection<NativeVmProgram> programs, long buildSeed) {
+        if (programs.size() > NativeVmIsa.MAX_PROGS) {
+            throw new CapabilityRejected("serialize", "native-vm", "<fnjv>", "NVM_ABI_LIMIT",
+                    "FNJV program count exceeds ABI limit: " + programs.size());
+        }
+        Set<Integer> seenDefs = new HashSet<>();
+        for (NativeVmProgram p : programs) {
+            String id = p.identity != null ? p.identity.toString() : ("def#" + p.defIdx);
+            if (p.defIdx < 0 || p.defIdx > NativeVmIsa.MAX_DEF_IDX) {
+                throw new CapabilityRejected("serialize", "native-vm", id, "NVM_ABI_LIMIT", "defIdx out of ABI range: " + p.defIdx);
+            }
+            if (!seenDefs.add(p.defIdx)) {
+                throw new CapabilityRejected("serialize", "native-vm", id, "NVM_ABI_LIMIT", "duplicate defIdx: " + p.defIdx);
+            }
+            if (p.wCount <= 0 || p.wCount > NativeVmIsa.MAX_REGS || p.rCount <= 0 || p.rCount > NativeVmIsa.MAX_REGS) {
+                throw new CapabilityRejected("serialize", "native-vm", id, "NVM_ABI_LIMIT", "register count exceeds ABI limit");
+            }
+            if (p.paramRegs.length > NativeVmIsa.MAX_PARAMS
+                    || p.rawCode.length == 0 || p.rawCode.length > NativeVmIsa.MAX_CODE_WORDS
+                    || p.const64.length > NativeVmIsa.MAX_CONST64
+                    || p.handlers.length > NativeVmIsa.MAX_HANDLERS) {
+                throw new CapabilityRejected("serialize", "native-vm", id, "NVM_ABI_LIMIT", "FNJV program section exceeds ABI limit");
+            }
+        }
         byte[] perm = NativeVmIsa.buildPermutation(buildSeed);
         byte[] invPerm = NativeVmIsa.invertPermutation(perm);
         int opMask = (int) ((buildSeed ^ (buildSeed >>> 32)) * 0x9E3779B9L) | 1;

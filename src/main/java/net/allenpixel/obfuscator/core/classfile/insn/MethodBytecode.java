@@ -6166,7 +6166,7 @@ public class MethodBytecode extends ClassFileComponent {
         );
         this.applyCodeInsertions(arrayList1, "Flow Obfuscation", false, true);
         if (coupleFlow) {
-            this.setMaxStack(this.getMaxStack() + 4);
+            this.setMaxStack(this.getMaxStack() + 7);
         }
     }
 

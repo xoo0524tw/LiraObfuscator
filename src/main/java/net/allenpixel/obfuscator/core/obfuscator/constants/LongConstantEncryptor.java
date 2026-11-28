@@ -1613,7 +1613,7 @@ public class LongConstantEncryptor {
                             .createUniquelyNamedStaticMethod(
                                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/invoke/MutableCallSite;Ljava/lang/String;[Ljava/lang/Object;)J",
                                     arrayList1,
-                                    8,
+                                    11,
                                     10,
                                     1,
                                     localVariableList2,

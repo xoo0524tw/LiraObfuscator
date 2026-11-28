@@ -103,7 +103,8 @@ public final class JarRewriter {
         if (nvmSelected != null) {
             for (String id : nvmSelected) {
                 if (this.selected.contains(id)) {
-                    throw new IllegalArgumentException("Method selected in both --select and --native-vm-select: " + id);
+                    throw new CapabilityRejected("selection", "native", id, "SELECTION_CONFLICT",
+                            "Method selected in both --select and --native-vm-select: " + id);
                 }
                 this.nativeVmSelected.add(id);
                 this.selected.add(id);
@@ -226,16 +227,40 @@ public final class JarRewriter {
         if (cf.isInterface() || name.startsWith(LOADER_PKG)) throw new CapabilityRejected("native",selected.stream().filter(s -> s.startsWith(name+"#")).findFirst().orElse(name),"UNSUPPORTED_OWNER","Unsupported native owner: " + name);
         java.util.Set<String> supported = new java.util.LinkedHashSet<>();
         Map<String,byte[]> sourceBodies = new LinkedHashMap<>();
+        boolean strictAuto = auto && nativeMode.isRequired();
         for (ClassFile.Member m : cf.methods) {
             String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
             if ((!auto && !selected.contains(identity)) || !eligible(cf,m)) continue;
             try { BytecodeGuard.verify(cf,m,"native"); }
             catch (CapabilityRejected e) { if (selected.contains(identity)) throw e; else continue; }
-            if (new Serializer(new Conversion(),cf.cp.size()).scan(cf,m,m.code) == null) {
+            if (strictAuto && !selected.contains(identity)) {
+                if (canLowerStrictIr(cf, m, nativeMode.isNativeVm())) {
+                    supported.add(identity); sourceBodies.put(identity, m.code.code.clone());
+                }
+            } else if (new Serializer(new Conversion(),cf.cp.size()).scan(cf,m,m.code) == null) {
                 supported.add(identity); sourceBodies.put(identity,m.code.code.clone());
             }
         }
-        semanticsBridges.addAll(NativeSemantics.lower(cf, supported));
+        byte[] preLowerBytes = strictAuto && !supported.isEmpty()
+                ? net.allenpixel.obfuscator.nativetool.classfile.ClassWriter.write(cf) : null;
+        List<Map<String,Object>> bridges = NativeSemantics.lower(cf, supported);
+        if (strictAuto && preLowerBytes != null) {
+            java.util.Set<String> pruned = new java.util.LinkedHashSet<>();
+            for (ClassFile.Member m : cf.methods) {
+                String identity = name + "#" + m.name(cf) + "#" + m.desc(cf);
+                if (!supported.contains(identity) || selected.contains(identity)) continue;
+                if (!canLowerStrictIr(cf, m, nativeMode.isNativeVm())) pruned.add(identity);
+            }
+            if (!pruned.isEmpty()) {
+                supported.removeAll(pruned);
+                ClassFile restored = ClassReader.parse(preLowerBytes);
+                cf.cp.clear(); cf.cp.addAll(restored.cp);
+                cf.methods.clear(); cf.methods.addAll(restored.methods);
+                cf.thisClass = restored.thisClass; cf.superClass = restored.superClass; cf.interfaces = restored.interfaces;
+                bridges = NativeSemantics.lower(cf, supported);
+            }
+        }
+        semanticsBridges.addAll(bridges);
         Serializer ser = new Serializer(conv, cf.cp.size());
         CEmitter.ClassRec rec = new CEmitter.ClassRec();
         rec.nameStr = conv.str.add(cf.utfOfClass(cf.thisClass));
@@ -287,11 +312,21 @@ public final class JarRewriter {
                     directFunctions.put(def, compiled.generatedCode);
                     loweredViaIr = true;
                 } catch (CapabilityRejected e) {
-                    if (strictIr && selected.contains(identity)) throw e;
+                    if (strictIr) {
+                        if (selected.contains(identity)) throw e;
+                        stats.skipReasons.add(identity + ": " + e.code + ": " + e.getMessage());
+                        autoState(identity, false, e.code);
+                        continue;
+                    }
                 } catch (RuntimeException e) {
-                    if (strictIr && selected.contains(identity)) {
+                    if (strictIr) {
                         String code = useNativeVm ? "NATIVE_VM_UNSUPPORTED" : "DIRECT_NATIVE_UNSUPPORTED";
-                        throw new CapabilityRejected("native", identity, code, e.getMessage());
+                        if (selected.contains(identity)) {
+                            throw new CapabilityRejected("native", identity, code, e.getMessage());
+                        }
+                        stats.skipReasons.add(identity + ": " + code + ": " + e.getMessage());
+                        autoState(identity, false, code);
+                        continue;
                     }
                 }
             }
@@ -369,6 +404,22 @@ public final class JarRewriter {
         if ((a & (ClassFile.ACC_NATIVE | ClassFile.ACC_ABSTRACT | ACC_BRIDGE | ACC_SYNTHETIC)) != 0) return false;
         if (m.code.maxStack > 254 || m.code.maxLocals > 254) return false;
         return true;
+    }
+
+    private boolean canLowerStrictIr(ClassFile cf, ClassFile.Member m, boolean useNativeVm) {
+        try {
+            IrMethod ir = BytecodeToIr.lift(cf, m);
+            VerifiedIr verified = IrVerifier.verify(ir);
+            if (useNativeVm) {
+                new NativeVmBackend(new Conversion(), 0, diversificationSeed).lower(verified);
+            } else {
+                DirectCBackend backend = new DirectCBackend(new Conversion(), 0, diversificationSeed);
+                if (!backend.analyze(verified.method, null).supported) return false;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private ClassFile.Member findClinit(ClassFile cf) {

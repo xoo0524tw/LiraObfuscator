@@ -55,8 +55,11 @@ public final class ProtectionProcessor {
   }
   DirectNativeMode nativeMode=DirectNativeMode.LEGACY;
   if(opts.containsKey("native-mode")) {
-   if(!hasNativeSelect)throw new IllegalArgumentException("--native-mode requires --select");
+   if(!hasNativeSelect)throw new IllegalArgumentException("--native-mode requires --select or --native-vm-select");
    nativeMode=DirectNativeMode.fromOption(opts.get("native-mode"));
+   if(!opts.containsKey("select")&&!opts.containsKey("vm-nativeize-runtime")
+           &&nativeMode!=DirectNativeMode.LEGACY&&!nativeMode.isNativeVm())
+    throw new IllegalArgumentException("--native-mode "+nativeMode.label()+" requires --select or --vm-nativeize-runtime when used with --native-vm-select");
   }
   NativeOptProfile optProfile=NativeOptProfile.BALANCED;
   if(opts.containsKey("native-opt-profile")) {
@@ -68,7 +71,27 @@ public final class ProtectionProcessor {
    if(!hasNativeSelect)throw new IllegalArgumentException("--native-envelope-seed requires --select or --native-vm-select");
    envelopeSeed=net.allenpixel.obfuscator.core.config.CoreHardeningConfig.parseSeed(opts.get("native-envelope-seed"));
   }
-  Path nativeCacheDir=opts.containsKey("native-cache-dir")?canonical(Paths.get(opts.get("native-cache-dir"))):null;
+  boolean coupleEnvelope=vmMode&&hasNativeSelect;
+  if(coupleEnvelope&&opts.containsKey("merge")) {
+   if(envelopeSeed==null)
+    throw new IllegalArgumentException("--merge with both VM and native requires --native-envelope-seed from the original build");
+   if(!opts.containsKey("vm-seed"))
+    throw new IllegalArgumentException("--merge with both VM and native requires --vm-seed from the original build");
+  }
+  Long explicitNativeSeed=null;
+  if(opts.containsKey("native-seed")) {
+   if(!hasNativeSelect)throw new IllegalArgumentException("--native-seed requires --select or --native-vm-select");
+   explicitNativeSeed=net.allenpixel.obfuscator.core.config.CoreHardeningConfig.parseSeed(opts.get("native-seed"));
+  }
+  Path nativeCacheDir=null;
+  if(opts.containsKey("native-cache-dir")) {
+   if(!hasNativeSelect)throw new IllegalArgumentException("--native-cache-dir requires --select or --native-vm-select");
+   String rawCache=opts.get("native-cache-dir");
+   if(rawCache==null||rawCache.trim().isEmpty())throw new IllegalArgumentException("--native-cache-dir must not be blank");
+   nativeCacheDir=canonical(Paths.get(rawCache.trim()));
+   if(Files.exists(nativeCacheDir)&&!Files.isDirectory(nativeCacheDir))
+    throw new IllegalArgumentException("--native-cache-dir must be a directory: "+nativeCacheDir);
+  }
   Path input=canonical(Paths.get(opts.get("in"))), output=canonical(Paths.get(opts.get("out")));
   if(input.equals(output)||(Files.exists(output)&&Files.isSameFile(input,output)))throw new IllegalArgumentException("Input and output must differ");
   Path workRoot=canonical(Paths.get(opts.getOrDefault("work",output+"-work")));
@@ -110,7 +133,6 @@ public final class ProtectionProcessor {
    nvmMask=buildRng.nextInt();
   }
   long expectedEnvelope=CEmitter.expectedIntegrityToken(codeMask,strMask,nvmMask);
-  boolean coupleEnvelope=vmMode&&hasNativeSelect&&!opts.containsKey("merge");
   capability.root.put("crossLayerEnvelopeCoupled",coupleEnvelope);
   capability.root.put("nativeEnvelopeSeedSupplied",envelopeSeed!=null);
   VmRewriter.Result vmResult=null;
@@ -148,18 +170,31 @@ public final class ProtectionProcessor {
   Selection nvmSelection=opts.containsKey("native-vm-select")?Selection.read(Paths.get(opts.get("native-vm-select")),mappingPath):new Selection();
   if(opts.containsKey("native-vm-select"))capability.request(nvmSelection,"native-vm");
   for(String id:nvmSelection.resolved.values()){
-   if(selection.resolved.containsValue(id))throw new IllegalArgumentException("Method selected in both --select and --native-vm-select: "+id);
+   if(selection.resolved.containsValue(id))throw new CapabilityRejected("selection","native",id,"SELECTION_CONFLICT","Method selected in both --select and --native-vm-select: "+id);
   }
   List<String> targets=Arrays.asList(opts.getOrDefault("targets","windows-x64,linux-x64,macos-x64").split(","));
   if(new HashSet<>(targets).size()!=targets.size())throw new IllegalArgumentException("Duplicate targets");
   for(String t:targets)Toolchain.validateTarget(t);
+  boolean natRt=opts.containsKey("vm-nativeize-runtime");
+  long nativeSeed=explicitNativeSeed!=null?explicitNativeSeed:new SecureRandom().nextLong();
   StringBuilder report=new StringBuilder();
-  for(Map.Entry<String,String> e:selection.resolved.entrySet())report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
-  for(Map.Entry<String,String> e:nvmSelection.resolved.entrySet())report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
+  StringBuilder idSel=new StringBuilder();
+  idSel.append("[select]\n");
+  for(Map.Entry<String,String> e:selection.resolved.entrySet()){
+   report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
+   idSel.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
+  }
+  idSel.append("[native-vm-select]\n");
+  for(Map.Entry<String,String> e:nvmSelection.resolved.entrySet()){
+   report.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
+   idSel.append(e.getKey()).append("\t=>\t").append(e.getValue()).append('\n');
+  }
+  String envTag=envelopeSeed!=null?hex(MessageDigest.getInstance("SHA-256").digest(("env:"+envelopeSeed).getBytes(StandardCharsets.UTF_8))):"no-env";
+  String seedTag=explicitNativeSeed!=null?hex(MessageDigest.getInstance("SHA-256").digest(("seed:"+explicitNativeSeed).getBytes(StandardCharsets.UTF_8))):"unseeded";
+  String idMeta="mode="+nativeMode.label()+"\nprofile="+optProfile.label()+"\nnatRt="+natRt
+          +"\ncoupleEnvelope="+coupleEnvelope+"\nenv="+envTag+"\nseed="+seedTag+"\n";
   String toolHash=hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Paths.get(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()))));
-  String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(Files.readAllBytes(current),report.toString().getBytes(StandardCharsets.UTF_8))));
-   boolean natRt=opts.containsKey("vm-nativeize-runtime");
-   long nativeSeed=opts.containsKey("native-seed")?Long.parseLong(opts.get("native-seed")):new SecureRandom().nextLong();
+  String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(canonicalJarDigest(current),(idMeta+idSel).getBytes(StandardCharsets.UTF_8))));
    JarRewriter rw=(natRt
     ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
         java.util.Collections.singleton(vmInjectedPool),javaOnlyRuntimeClasses(vmResult,frameMode),nativeMode,nativeSeed)
@@ -205,18 +240,28 @@ public final class ProtectionProcessor {
     String bootRes=Toolchain.reflectResourceFor(target);
     byte[] bootPacked=null;
     if(opts.containsKey("merge")) {
-     String expected=Files.readString(dir.resolve("identity.txt"),StandardCharsets.UTF_8).trim();packed=Files.readAllBytes(dir.resolve("native.bin"));
-     String hash=hex(MessageDigest.getInstance("SHA-256").digest(packed));
-     if(!expected.equals(identity+"\n"+target+"\n"+hash))throw new IllegalArgumentException("Mismatched artifact: "+target);
-     if(bootRes!=null&&Files.exists(dir.resolve("reflect.bin")))bootPacked=Files.readAllBytes(dir.resolve("reflect.bin"));
+     String expected=Files.readString(dir.resolve("identity.txt"),StandardCharsets.UTF_8).trim();
+     packed=Files.readAllBytes(dir.resolve("native.bin"));
+     String actualLine=identity+"\n"+target+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(packed));
+     if(bootRes!=null) {
+      Path bootPath=dir.resolve("reflect.bin");
+      if(!Files.exists(bootPath))throw new IllegalArgumentException("Missing reflective bootstrap artifact: "+target);
+      bootPacked=Files.readAllBytes(bootPath);
+      actualLine+="\nreflect:"+hex(MessageDigest.getInstance("SHA-256").digest(bootPacked));
+     }
+     if(!expected.equals(actualLine))throw new IllegalArgumentException("Mismatched artifact: "+target);
     } else {
-     byte[] lib=compiler.compileTarget(dir,generated,resource("jnic_interp.c"),resource("jnic_interp.h"),target,optProfile,nativeCacheDir);packed=BlobPacker.pack(lib);
-     Files.write(dir.resolve("native.bin"),packed);Files.writeString(dir.resolve("identity.txt"),identity+"\n"+target+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(packed)),StandardCharsets.UTF_8);
+     byte[] lib=compiler.compileTarget(dir,generated,resource("jnic_interp.c"),resource("jnic_interp.h"),target,optProfile,nativeCacheDir);
+     packed=BlobPacker.pack(lib);
+     Files.write(dir.resolve("native.bin"),packed);
+     String idLine=identity+"\n"+target+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(packed));
      if(bootRes!=null) {
       byte[] bootDll=compiler.compileReflectBootstrap(dir,resource("lira_reflect.c"),nativeCacheDir);
       bootPacked=BlobPacker.pack(bootDll);
       Files.write(dir.resolve("reflect.bin"),bootPacked);
+      idLine+="\nreflect:"+hex(MessageDigest.getInstance("SHA-256").digest(bootPacked));
      }
+     Files.writeString(dir.resolve("identity.txt"),idLine,StandardCharsets.UTF_8);
     }
     extras.put("net/allenpixel/obfuscator/nativeloader/"+Toolchain.resourceFor(target),packed);
     if(bootRes!=null&&bootPacked!=null)extras.put("net/allenpixel/obfuscator/nativeloader/"+bootRes,bootPacked);
@@ -266,6 +311,29 @@ public final class ProtectionProcessor {
   return out;
  }
  private static byte[] resource(String n)throws IOException{try(InputStream in=ProtectionProcessor.class.getResourceAsStream("/nativetool/"+n)){if(in==null)throw new IOException("Missing resource: "+n);return in.readAllBytes();}}
+ private static byte[] canonicalJarDigest(Path jarPath)throws Exception {
+  MessageDigest md=MessageDigest.getInstance("SHA-256");
+  TreeMap<String,byte[]> entries=new TreeMap<>();
+  try(JarFile jar=new JarFile(jarPath.toFile())) {
+   Enumeration<JarEntry> en=jar.entries();
+   while(en.hasMoreElements()) {
+    JarEntry e=en.nextElement();
+    if(e.isDirectory())continue;
+    try(InputStream in=jar.getInputStream(e)) { entries.put(e.getName(),in.readAllBytes()); }
+   }
+  }
+  for(Map.Entry<String,byte[]> e:entries.entrySet()) {
+   byte[] name=e.getKey().getBytes(StandardCharsets.UTF_8);
+   byte[] data=e.getValue();
+   md.update((byte)(name.length>>>24));md.update((byte)(name.length>>>16));
+   md.update((byte)(name.length>>>8));md.update((byte)name.length);
+   md.update(name);
+   md.update((byte)(data.length>>>24));md.update((byte)(data.length>>>16));
+   md.update((byte)(data.length>>>8));md.update((byte)data.length);
+   md.update(data);
+  }
+  return md.digest();
+ }
  private static byte[] concat(byte[] a,byte[] b){byte[] c=Arrays.copyOf(a,a.length+b.length);System.arraycopy(b,0,c,a.length,b.length);return c;}
  private static String hex(byte[] data){StringBuilder b=new StringBuilder();for(byte x:data)b.append(String.format("%02x",x&255));return b.toString();}
 }

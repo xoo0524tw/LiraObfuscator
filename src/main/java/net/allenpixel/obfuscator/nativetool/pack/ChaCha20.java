@@ -157,7 +157,7 @@ public final class ChaCha20 {
                                          long r0, long r1, long r2, long r3, long r4,
                                          long s1, long s2, long s3, long s4) {
         int pos = 0;
-        while (pos + 16 <= len) {
+        while (len - pos >= 16) {
             polyBlock(h, data, off + pos, r0, r1, r2, r3, r4, s1, s2, s3, s4);
             pos += 16;
         }

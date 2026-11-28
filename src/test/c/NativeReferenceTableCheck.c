@@ -52,6 +52,31 @@ static NOINLINE uintptr_t activation_size(JNIEnv* env, jint index) {
     return caller_stack - inside_stack;
 }
 
+static void check_nvm_entry_signature(void) {
+    uint32_t params[] = { 9u, 5u, (1u << 16) | 9u };
+    const char* descriptor = "(I[Ljava/lang/String;)J";
+    fnj_nvm_prog program = { .retKind=6u, .wCount=1u, .rCount=2u, .paramCount=3u, .paramSpecs=params };
+    fnj_mdef method = { .retKind=6 };
+    check(fnj_nvm_entry_matches(&program, &method, descriptor), "FNJV entry matches receiver and int/reference parameters");
+    check(!fnj_nvm_entry_matches(&program, &method, "(I)J"), "FNJV entry rejects inconsistent parameter counts");
+    check(!fnj_nvm_entry_matches(&program, &method, "(J[Ljava/lang/String;)J"), "FNJV entry rejects inconsistent parameter kinds");
+    check(!fnj_nvm_entry_matches(&program, &method, "(I[Ljava/lang/String;)I"), "FNJV entry rejects inconsistent return kinds");
+    method.isStatic = 1;
+    check(!fnj_nvm_entry_matches(&program, &method, descriptor), "FNJV entry rejects inconsistent static flags");
+    method.isStatic = 0;
+    params[0] = 5u;
+    check(!fnj_nvm_entry_matches(&program, &method, descriptor), "FNJV entry requires a reference receiver");
+
+    char arrayDesc[258];
+    memset(arrayDesc, '[', 256);
+    arrayDesc[256] = 'I';
+    arrayDesc[257] = '\0';
+    const char* dp = arrayDesc + 1;
+    check(fnj_desc_type_sort(&dp) == 9u && *dp == '\0', "FNJV descriptor accepts exactly 255 array dimensions");
+    dp = arrayDesc;
+    check(fnj_desc_type_sort(&dp) == 255u, "FNJV descriptor rejects more than 255 array dimensions");
+}
+
 int main(void) {
     struct JNINativeInterface_ functions = {0};
     functions.DeleteLocalRef = drop;
@@ -105,7 +130,7 @@ int main(void) {
     functions.PushLocalFrame = push_frame; functions.PopLocalFrame = pop_frame;
     functions.FindClass = find_error; functions.ThrowNew = throw_error;
     static unsigned char code[] = {0xb1}; /* return */
-    static const char* test_strs[] = { "()V" };
+    static const char* test_strs[] = { "()V", "(ILjava/lang/String;)J", "I", "(I)I", "()J", "test/Mock", "mock" };
     g_code = code; g_strs = test_strs; atomic_store_explicit(&g_inited, 1, memory_order_release);
     uintptr_t tiny = activation_size(&env, 0), maximum = activation_size(&env, 1);
     printf("Native frame samples: tiny=%llu, maximum=%llu bytes\n", (unsigned long long)tiny, (unsigned long long)maximum);
@@ -212,10 +237,58 @@ int main(void) {
         deleted = 0;
         fnj_aot_sweep(&env, owned, &owned_n, live_slots, 2);
         check(owned_n == 2 && deleted == 2, "AOT sweep deletes only dead local refs");
+
+        /* C3 regression: dynamic fnj_ref_tracker grows past 256 simultaneously live refs without overflow */
+        {
+            fnj_ref_tracker trk;
+            fnj_trk_init(&trk);
+            jobject liveBank[350];
+            for (int i = 0; i < 350; i++) liveBank[i] = handle(60000 + i);
+            deleted = 0;
+            for (int i = 0; i < 350; i++) {
+                check(fnj_trk_own_bank(&env, &trk, liveBank[i], liveBank, 350u) == 0, "tracker owns >256 live refs");
+            }
+            check(trk.count == 350 && trk.cap >= 350 && trk.items != trk.inlineBuf, "tracker grew dynamically on heap");
+            /* Dedup: re-owning an existing live ref must not increase count */
+            check(fnj_trk_own_bank(&env, &trk, liveBank[10], liveBank, 350u) == 0 && trk.count == 350, "tracker deduplicates refs");
+            /* Add dead temporaries and force sweep by filling past capacity */
+            int deadAdded = 0;
+            while (trk.count < trk.cap) {
+                check(fnj_trk_own_bank(&env, &trk, handle(70000 + deadAdded), liveBank, 350u) == 0, "tracker owns dead temp");
+                deadAdded++;
+            }
+            check(fnj_trk_own_bank(&env, &trk, handle(79999), liveBank, 350u) == 0, "sweep triggers at cap");
+            check(deleted == deadAdded && trk.count == 351, "tracker sweeps dead temps while preserving all 350 live refs");
+            fnj_trk_free(&trk);
+        }
+
+        /* C4 regression: fnj_ctx_suspend / fnj_ctx_restore isolates child frames from parent legacy context */
+        {
+            fnj_context outerCtx = { NULL, NULL };
+#ifdef _WIN32
+            unsigned long mockTls = TlsAlloc();
+            check(mockTls != FNJ_TLS_INVALID, "mock Win32 TLS allocated");
+            atomic_store_explicit(&g_ctx_tls, mockTls, memory_order_release);
+#endif
+            fnj_set_ctx(&outerCtx);
+            check(fnj_get_ctx() == &outerCtx, "outer context active before suspend");
+            void* saved = fnj_ctx_suspend();
+            check(saved == (void*)&outerCtx && fnj_get_ctx() == NULL, "suspend clears TLS context");
+            fnj_ctx_restore(saved);
+            check(fnj_get_ctx() == &outerCtx, "restore recovers outer context");
+            fnj_set_ctx(NULL);
+#ifdef _WIN32
+            atomic_store_explicit(&g_ctx_tls, FNJ_TLS_INVALID, memory_order_release);
+            TlsFree(mockTls);
+#endif
+        }
+        check(fnj_detect_agents() == 0u, "clean C test process reports zero agents");
     }
 
     /* S4 Tier 2 Native Register VM (FNJV ABI v1) loader bounds, superinstructions, and silent poisoning */
     {
+        enum { SUM_DEF = 6, CALL_DEF = 7, CALLER_STR = 5 };
+        check_nvm_entry_signature();
         /* Reject malformed / truncated / bad-magic FNJV buffers */
         unsigned char bad[16] = { 'B', 'A', 'D', '!', 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
         check(fnj_nvm_load_buffer(bad, 16, 0) != 0, "FNJV rejects short/bad-magic buffer");
@@ -259,8 +332,8 @@ int main(void) {
         fnj_put_le32(fnjv + pos, 1u); pos += 4;
         fnj_put_le32(fnjv + pos, opMask); pos += 4;
         for (uint32_t i = 0; i < 256u; i++) fnjv[pos++] = (unsigned char)(inv[i] ^ ((opMask + i * 31u) & 0xFFu));
-        fnj_put_le32(fnjv + pos, 0u); pos += 4;   /* defIdx */
-        fnj_put_le32(fnjv + pos, 0u); pos += 4;   /* callerStrIdx */
+        fnj_put_le32(fnjv + pos, SUM_DEF); pos += 4;
+        fnj_put_le32(fnjv + pos, CALLER_STR); pos += 4;
         fnj_put_le32(fnjv + pos, 5u); pos += 4;   /* retKind=I */
         fnj_put_le32(fnjv + pos, FNJ_NVM_FLAG_STATIC); pos += 4;
         fnj_put_le32(fnjv + pos, 4u); pos += 4;   /* wCount */
@@ -289,19 +362,158 @@ int main(void) {
         fnj_put_le32(badReg + codeOff + 0u, ((uint32_t)perm[3] | (99u << 16)) ^ fnj_nvm_ks(mkey, 0u));
         check(fnj_nvm_load_buffer(badReg, (jint)pos, 1) != 0, "FNJV rejects out-of-bounds register index");
 
+        /* C5 regressions: non-terminating final op, invalid retKind, OOB callerStrIdx, mismatched RET_VOID, bad ALOAD sub */
+        {
+            unsigned char badEnd[512];
+            memcpy(badEnd, fnjv, pos);
+            fnj_put_le32(badEnd + codeOff + 13u * 4u, ((uint32_t)perm[0]) ^ fnj_nvm_ks(mkey, 13u));
+            check(fnj_nvm_load_buffer(badEnd, (jint)pos, 1) != 0, "FNJV rejects non-terminating final instruction");
+
+            unsigned char badRetOp[512];
+            memcpy(badRetOp, fnjv, pos);
+            fnj_put_le32(badRetOp + codeOff + 13u * 4u, ((uint32_t)perm[65]) ^ fnj_nvm_ks(mkey, 13u));
+            check(fnj_nvm_load_buffer(badRetOp, (jint)pos, 1) != 0, "FNJV rejects RET_VOID in int-returning method");
+
+            unsigned char badCaller[512];
+            memcpy(badCaller, fnjv, pos);
+            fnj_put_le32(badCaller + 272u + 4u, 99u); /* callerStrIdx out of range */
+            check(fnj_nvm_load_buffer(badCaller, (jint)pos, 1) != 0, "FNJV rejects OOB callerStrIdx");
+
+            unsigned char badRetKind[512];
+            memcpy(badRetKind, fnjv, pos);
+            fnj_put_le32(badRetKind + 272u + 8u, 10u); /* retKind = 10 > 9 */
+            check(fnj_nvm_load_buffer(badRetKind, (jint)pos, 1) != 0, "FNJV rejects invalid retKind > 9");
+
+            /* Duplicate defIdx across 2 programs must be rejected */
+            size_t progBytes = pos - 272u;
+            unsigned char dupFnjv[1024];
+            memcpy(dupFnjv, fnjv, pos);
+            fnj_put_le32(dupFnjv + 8u, 2u); /* progCount = 2 */
+            memcpy(dupFnjv + pos, fnjv + 272u, progBytes);
+            check(fnj_nvm_load_buffer(dupFnjv, (jint)(pos + progBytes), 2) != 0, "FNJV rejects duplicate defIdx");
+        }
+
         /* Valid FNJV loads cleanly and executes exact sum(0..99) + 7 = 4957 */
         check(fnj_nvm_load_buffer(fnjv, (jint)pos, 1) == 0, "FNJV accepts valid permuted superinstruction program");
         atomic_store_explicit(&g_integrity_token, fnj_expected_integrity_token, memory_order_release);
         jvalue av[1]; av[0].i = 100;
-        fnj_result clean = fnj_nvm_exec(&env, 0, NULL, av);
+        fnj_result clean = fnj_nvm_exec(&env, SUM_DEF, NULL, av);
         check(!clean.threw && clean.v.i == 4957, "Native VM executes IINC_IFLT + IADD_IMM accurately (4957)");
+
+        /* H5 regression: fnj_nvm_exec refuses uninitialized runtime */
+        atomic_store_explicit(&g_inited, 0, memory_order_release);
+        fnj_result uninit = fnj_nvm_exec(NULL, SUM_DEF, NULL, av);
+        check(uninit.threw == 1, "Native VM rejects execution when g_inited == 0");
+        atomic_store_explicit(&g_inited, 1, memory_order_release);
 
         /* Silent key poisoning: 1-bit flip in g_integrity_token corrupts result without crashing */
         atomic_store_explicit(&g_integrity_token, fnj_expected_integrity_token ^ 1ULL, memory_order_release);
-        fnj_result poisoned = fnj_nvm_exec(&env, 0, NULL, av);
+        fnj_result poisoned = fnj_nvm_exec(&env, SUM_DEF, NULL, av);
         check(!poisoned.threw && poisoned.v.i != 4957, "Native VM silently poisons output on tampered integrity token");
         atomic_store_explicit(&g_integrity_token, fnj_expected_integrity_token, memory_order_release);
         fnj_nvm_dispose();
+
+        /* Signed SWITCH keys follow JVM int order, including keys below and above zero. */
+        {
+            uint32_t setW1 = (uint32_t)perm[3] | (1u << 16);
+            uint32_t retW1 = (uint32_t)perm[66] | (1u << 16);
+            uint32_t switchCode[] = {
+                perm[64], 18u, 3u, (uint32_t)-7, 9u, 0u, 12u, 42u, 15u,
+                setW1, 101u, retW1, setW1, 102u, retW1, setW1, 103u, retW1, setW1, 104u, retW1
+            };
+            unsigned char sbuf[512];
+            memcpy(sbuf, fnjv, codeOff);
+            uint32_t codeLen = sizeof(switchCode) / sizeof(switchCode[0]);
+            fnj_put_le32(sbuf + 272u + 32u, codeLen);
+            size_t spos = codeOff;
+            for (uint32_t pc = 0; pc < codeLen; pc++) {
+                fnj_put_le32(sbuf + spos, switchCode[pc] ^ fnj_nvm_ks(mkey, pc));
+                spos += 4;
+            }
+            check(fnj_nvm_load_buffer(sbuf, (jint)spos, 1) == 0, "FNJV accepts signed SWITCH keys in increasing order");
+            const jint keys[] = { -7, 0, 42, 99 };
+            for (jint k = 0; k < 4; k++) {
+                av[0].i = keys[k];
+                fnj_result result = fnj_nvm_exec(&env, SUM_DEF, NULL, av);
+                check(!result.threw && result.v.i == 101 + k, "FNJV SWITCH picks the matching case or default");
+            }
+            fnj_nvm_dispose();
+        }
+
+        /* FNJV CALL & FIELD ABI signature verification regressions */
+        {
+            /* Helper to build a 1-program FNJV buffer with custom code words and retKind=6 (J) */
+            uint32_t callOk[6];
+            /* CALL(op=58): sub = mode(2=static) | (rsort(6=J) << 2) = 26, dr=w0, w1=mref(0), w2=nArgs(2), arg0=(I<<16|w0), arg1=(L<<16|r0) */
+            callOk[0] = (uint32_t)perm[58] | (26u << 8) | (0u << 16);
+            callOk[1] = 0u; /* mref 0 */
+            callOk[2] = 2u; /* nArgs = 2 */
+            callOk[3] = (5u << 16) | 0u; /* arg0: I in w0 */
+            callOk[4] = (9u << 16) | 0u; /* arg1: L in r0 */
+            callOk[5] = (uint32_t)perm[66] | (0u << 16); /* RET_W w0 */
+
+            unsigned char cbuf[512];
+            size_t cpos = 0;
+            cbuf[cpos++] = 'F'; cbuf[cpos++] = 'N'; cbuf[cpos++] = 'J'; cbuf[cpos++] = 'V';
+            fnj_put_le32(cbuf + cpos, 1u); cpos += 4;
+            fnj_put_le32(cbuf + cpos, 1u); cpos += 4;
+            fnj_put_le32(cbuf + cpos, opMask); cpos += 4;
+            for (uint32_t i = 0; i < 256u; i++) cbuf[cpos++] = (unsigned char)(inv[i] ^ ((opMask + i * 31u) & 0xFFu));
+            fnj_put_le32(cbuf + cpos, CALL_DEF); cpos += 4;
+            fnj_put_le32(cbuf + cpos, CALLER_STR); cpos += 4;
+            fnj_put_le32(cbuf + cpos, 6u); cpos += 4;   /* retKind=J */
+            fnj_put_le32(cbuf + cpos, FNJ_NVM_FLAG_STATIC); cpos += 4;
+            fnj_put_le32(cbuf + cpos, 2u); cpos += 4;   /* wCount */
+            fnj_put_le32(cbuf + cpos, 2u); cpos += 4;   /* rCount */
+            fnj_put_le32(cbuf + cpos, mkey); cpos += 4;
+            fnj_put_le32(cbuf + cpos, 0u); cpos += 4;   /* paramCount */
+            fnj_put_le32(cbuf + cpos, 6u); cpos += 4;   /* codeLen */
+            fnj_put_le32(cbuf + cpos, 0u); cpos += 4;   /* const64Count */
+            fnj_put_le32(cbuf + cpos, 0u); cpos += 4;   /* handlerCount */
+            size_t cCodeOff = cpos;
+            for (uint32_t pc = 0; pc < 6u; pc++) {
+                fnj_put_le32(cbuf + cpos, callOk[pc] ^ fnj_nvm_ks(mkey, pc));
+                cpos += 4;
+            }
+            check(fnj_nvm_load_buffer(cbuf, (jint)cpos, 1) == 0, "FNJV accepts CALL matching target method signature");
+            fnj_nvm_dispose();
+
+            /* Bad return sort (rsort=I(5) vs target J(6)) */
+            unsigned char badRet[512];
+            memcpy(badRet, cbuf, cpos);
+            fnj_put_le32(badRet + cCodeOff, ((uint32_t)perm[58] | ((2u | (5u << 2)) << 8)) ^ fnj_nvm_ks(mkey, 0u));
+            check(fnj_nvm_load_buffer(badRet, (jint)cpos, 1) != 0, "FNJV rejects CALL return sort mismatch");
+
+            /* Bad arg0 sort (J(6) instead of I(5)) */
+            unsigned char badArgType[512];
+            memcpy(badArgType, cbuf, cpos);
+            fnj_put_le32(badArgType + cCodeOff + 3u * 4u, ((6u << 16) | 0u) ^ fnj_nvm_ks(mkey, 3u));
+            check(fnj_nvm_load_buffer(badArgType, (jint)cpos, 1) != 0, "FNJV rejects CALL arg type mismatch");
+
+            /* Bad arg count (nArgs=1 vs descriptor expecting 2 args; pad word4 with NOP) */
+            unsigned char badArgCnt[512];
+            memcpy(badArgCnt, cbuf, cpos);
+            fnj_put_le32(badArgCnt + cCodeOff + 2u * 4u, 1u ^ fnj_nvm_ks(mkey, 2u));
+            fnj_put_le32(badArgCnt + cCodeOff + 4u * 4u, ((uint32_t)perm[0]) ^ fnj_nvm_ks(mkey, 4u));
+            check(fnj_nvm_load_buffer(badArgCnt, (jint)cpos, 1) != 0, "FNJV rejects CALL arg count mismatch");
+
+            /* Bad GETFIELD sort (J(6) vs field descriptor I(5)) */
+            uint32_t fldBad[4];
+            fldBad[0] = (uint32_t)perm[56] | ((1u | (6u << 1)) << 8) | (0u << 16); /* static GETFIELD sort=6(J) */
+            fldBad[1] = 0u;
+            fldBad[2] = 0u; /* fref 0 (kind=5, "I") */
+            fldBad[3] = (uint32_t)perm[66] | (0u << 16);
+            unsigned char fbuf[512];
+            memcpy(fbuf, cbuf, cCodeOff);
+            fnj_put_le32(fbuf + 272u + 32u, 4u); /* codeLen = 4 */
+            size_t fpos = cCodeOff;
+            for (uint32_t pc = 0; pc < 4u; pc++) {
+                fnj_put_le32(fbuf + fpos, fldBad[pc] ^ fnj_nvm_ks(mkey, pc));
+                fpos += 4;
+            }
+            check(fnj_nvm_load_buffer(fbuf, (jint)fpos, 1) != 0, "FNJV rejects GETFIELD sort mismatch");
+
+        }
     }
 
     printf("Native reference/frame/AEAD/S3/S4 checks passed: %d; max live=%d, threshold=%d, capacity=%d; tiny=%llu, maximum=%llu bytes\n",

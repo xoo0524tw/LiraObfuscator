@@ -1,7 +1,7 @@
 # LiraObfuscator 安全與效能並重架構建議與未來路線
 
-建立日期：2026-11-25  
-適用範圍：`LiraObfuscator`（前端 Bytecode 混淆 + Java Register VM + Native 後端）  
+建立日期：2026-11-25
+適用範圍：`LiraObfuscator`（前端 Bytecode 混淆 + Java Register VM + Native 後端）
 定位：基於「**保護強度極高，但不嚴重傷害運行時效能**」開發初衷的長期架構指南與階段重排建議。本檔內容屬**設計與路線規劃**，實作狀態與驗證資格一律以 [PROGRESS.md](PROGRESS.md) 為唯一權威。
 
 ---

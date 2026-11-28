@@ -1,5 +1,6 @@
 package net.allenpixel.obfuscator.nativevm;
 
+import net.allenpixel.obfuscator.nativetool.CapabilityRejected;
 import net.allenpixel.obfuscator.nativetool.classfile.Cp;
 import net.allenpixel.obfuscator.nativetool.serialize.Conversion;
 import net.allenpixel.obfuscator.nativetool.serialize.Descriptor;
@@ -51,7 +52,69 @@ public final class NativeVmBackend implements IrBackend {
         if (policy != null && !policy.allowedBackends.contains("native-vm")) {
             return Analysis.reject("POLICY_BACKEND_MISMATCH", "native-vm disallowed by policy");
         }
+        if (defIdx < 0 || defIdx > NativeVmIsa.MAX_DEF_IDX) {
+            return Analysis.reject("NVM_ABI_LIMIT", "defIdx exceeds FNJV ABI limit: " + defIdx);
+        }
+        if (ir.params.size() > NativeVmIsa.MAX_PARAMS) {
+            return Analysis.reject("NVM_ABI_LIMIT", "parameter count exceeds FNJV ABI limit: " + ir.params.size());
+        }
+        int wNeeded = 1; // +1 wScratch
+        int rNeeded = 2; // +1 rScratch, +1 excInReg
+        for (Value v : collectAllValues(ir)) {
+            if (v.type == IrType.REF) rNeeded++;
+            else wNeeded++;
+        }
+        if (wNeeded > NativeVmIsa.MAX_REGS || rNeeded > NativeVmIsa.MAX_REGS) {
+            return Analysis.reject("NVM_ABI_LIMIT", "register count exceeds FNJV ABI limit: w=" + wNeeded + " r=" + rNeeded);
+        }
+        for (Value p : ir.params) {
+            if (p != null && p.policy != null && !p.policy.allowedBackends.contains("native-vm")) {
+                return Analysis.reject("POLICY_BACKEND_MISMATCH", "parameter v" + p.id + " disallows native-vm");
+            }
+        }
+        for (BasicBlock b : ir.blocks) {
+            if (b.exceptionValue != null && b.exceptionValue.policy != null
+                    && !b.exceptionValue.policy.allowedBackends.contains("native-vm")) {
+                return Analysis.reject("POLICY_BACKEND_MISMATCH", "handler exception v" + b.exceptionValue.id + " disallows native-vm");
+            }
+            for (Instruction phi : b.phis) {
+                Analysis r = checkInsnPolicy(phi);
+                if (r != null) return r;
+            }
+            for (Instruction insn : b.instructions) {
+                Analysis r = checkInsnPolicy(insn);
+                if (r != null) return r;
+                if (insn.op == IrOp.MULTI_NEW_ARRAY
+                        && (insn.operands.isEmpty() || insn.operands.size() > NativeVmIsa.MAX_MULTI_DIMS)) {
+                    return Analysis.reject("NVM_ABI_LIMIT", "multianewarray dims exceed FNJV ABI limit");
+                }
+                if ((insn.op == IrOp.INVOKE_STATIC || insn.op == IrOp.INVOKE_VIRTUAL
+                        || insn.op == IrOp.INVOKE_SPECIAL || insn.op == IrOp.INVOKE_INTERFACE)
+                        && Descriptor.paramKinds(insn.desc).length > NativeVmIsa.MAX_CALL_ARGS) {
+                    return Analysis.reject("NVM_ABI_LIMIT", "call arg count exceeds FNJV ABI limit");
+                }
+            }
+            if (b.terminator != null) {
+                Analysis r = checkInsnPolicy(b.terminator);
+                if (r != null) return r;
+                if (b.terminator.op == IrOp.SWITCH
+                        && b.terminator.hasSwitchKeys() && b.terminator.switchKeyCount() > NativeVmIsa.MAX_SWITCH_CASES) {
+                    return Analysis.reject("NVM_ABI_LIMIT", "switch case count exceeds FNJV ABI limit");
+                }
+            }
+        }
         return Analysis.ok();
+    }
+
+    private static Analysis checkInsnPolicy(Instruction insn) {
+        if (insn.policy != null && !insn.policy.allowedBackends.contains("native-vm")) {
+            return Analysis.reject("POLICY_BACKEND_MISMATCH", "instruction " + insn.op + " disallows native-vm");
+        }
+        if (insn.result != null && insn.result.policy != null
+                && !insn.result.policy.allowedBackends.contains("native-vm")) {
+            return Analysis.reject("POLICY_BACKEND_MISMATCH", "result of " + insn.op + " disallows native-vm");
+        }
+        return null;
     }
 
     @Override
@@ -65,6 +128,12 @@ public final class NativeVmBackend implements IrBackend {
 
     public NativeVmProgram compileProgram(VerifiedIr verified) {
         IrMethod ir = verified.method;
+        String idStr = ir.identity.toString();
+        Analysis analysis = analyze(ir, null);
+        if (!analysis.supported) {
+            throw new CapabilityRejected("lowering", backendId(), idStr,
+                    analysis.reasonCode, analysis.detail);
+        }
         int callerStrIdx = conv.str.add(Cp.stringToModifiedUtf8(ir.identity.owner));
         String desc = ir.identity.descriptor;
         int retKind = Descriptor.sortOf(desc, 1);
@@ -78,15 +147,23 @@ public final class NativeVmBackend implements IrBackend {
             if (v.type == IrType.REF) rReg.put(v.id, nextR++);
             else wReg.put(v.id, nextW++);
         }
-        // Reserve 1 scratch register in each bank for cycle-breaking parallel PHI copies.
+        // Reserve 1 scratch register in each bank for cycle-breaking parallel PHI copies,
+        // plus 1 dedicated exception-staging register so self-catching handler PHI copies
+        // read the prior exceptionValue before the new exception overwrites it.
         int wScratch = nextW++;
         int rScratch = nextR++;
-        if (nextW > 4096 || nextR > 4096) {
-            throw new IllegalStateException("Native VM register count exceeds ABI limit: w=" + nextW + " r=" + nextR);
+        int excInReg = nextR++;
+        if (nextW > NativeVmIsa.MAX_REGS || nextR > NativeVmIsa.MAX_REGS) {
+            throw new CapabilityRejected("lowering", backendId(), idStr, "NVM_ABI_LIMIT",
+                    "Native VM register count exceeds ABI limit: w=" + nextW + " r=" + nextR);
         }
 
         // Bind incoming parameters (including receiver 'this' for instance methods).
         int totalParams = ir.params.size();
+        if (totalParams > NativeVmIsa.MAX_PARAMS) {
+            throw new CapabilityRejected("lowering", backendId(), idStr, "NVM_ABI_LIMIT",
+                    "Native VM param count exceeds ABI limit: " + totalParams);
+        }
         int[] paramRegs = new int[totalParams];
         int[] paramKinds = new int[totalParams];
         int pIdx = 0;
@@ -102,12 +179,13 @@ public final class NativeVmBackend implements IrBackend {
             pIdx++;
         }
 
-        // Inspect JNI/ref-sweep requirements.
+        // Inspect JNI/ref-sweep requirements (including exceptional back-edges).
         boolean needsJniFrame = false;
         boolean hasRefAlloc = false;
         boolean hasLoop = false;
         for (BasicBlock b : ir.blocks) {
             for (int succ : b.normalSuccessors) if (succ <= b.id) hasLoop = true;
+            for (int succ : b.exceptionalSuccessors) if (succ <= b.id) hasLoop = true;
             if (!b.exceptionalSuccessors.isEmpty()) { needsJniFrame = true; hasRefAlloc = true; }
             for (Instruction insn : b.instructions) {
                 if (usesJni(insn.op)) needsJniFrame = true;
@@ -115,7 +193,7 @@ public final class NativeVmBackend implements IrBackend {
             }
             if (b.terminator.op == IrOp.THROW || b.terminator.op == IrOp.IF_ACMP) needsJniFrame = true;
         }
-        boolean useSweep = needsJniFrame && hasRefAlloc && hasLoop && nextR > 1;
+        boolean useSweep = needsJniFrame && hasRefAlloc && hasLoop && nextR > 2;
 
         int flags = 0;
         if (ir.isStatic) flags |= NativeVmIsa.FLAG_IS_STATIC;
@@ -140,7 +218,7 @@ public final class NativeVmBackend implements IrBackend {
             blockOrder.addAll(rest);
         }
 
-        Emitter em = new Emitter(ir, wReg, rReg, wScratch, rScratch);
+        Emitter em = new Emitter(ir, wReg, rReg, wScratch, rScratch, excInReg);
         int fusedCount = 0;
 
         for (int bid : blockOrder) {
@@ -151,11 +229,27 @@ public final class NativeVmBackend implements IrBackend {
         em.emitTrampolines();
         em.patchFixups();
 
+        int[] codeArr = em.toCodeArray();
+        long[] c64Arr = em.toConst64Array();
+        NativeVmProgram.HandlerEntry[] hArr = em.toHandlers();
+        if (codeArr.length == 0 || codeArr.length > NativeVmIsa.MAX_CODE_WORDS) {
+            throw new CapabilityRejected("lowering", backendId(), idStr, "NVM_ABI_LIMIT",
+                    "Native VM code length exceeds ABI limit: " + codeArr.length);
+        }
+        if (c64Arr.length > NativeVmIsa.MAX_CONST64) {
+            throw new CapabilityRejected("lowering", backendId(), idStr, "NVM_ABI_LIMIT",
+                    "Native VM const64 count exceeds ABI limit: " + c64Arr.length);
+        }
+        if (hArr.length > NativeVmIsa.MAX_HANDLERS) {
+            throw new CapabilityRejected("lowering", backendId(), idStr, "NVM_ABI_LIMIT",
+                    "Native VM handler count exceeds ABI limit: " + hArr.length);
+        }
+
         return new NativeVmProgram(
                 defIdx, ir.identity, ir.irHash, callerStrIdx, retKind, flags,
                 nextW, nextR, methodKey, paramRegs, paramKinds,
-                em.toCodeArray(), em.toOpcodeOffsets(), em.toConst64Array(),
-                em.toHandlers(), ir.blocks.size(), em.instructionCount, fusedCount
+                codeArr, em.toOpcodeOffsets(), c64Arr,
+                hArr, ir.blocks.size(), em.instructionCount, fusedCount
         );
     }
 
@@ -185,8 +279,10 @@ public final class NativeVmBackend implements IrBackend {
         }
 
         // Pre-scan 2-op arithmetic chains (a+b)*c, (a*b)+c, (a^b)+c where intermediate has useCount==1 and is adjacent.
+        // Skip instructions already fused as the tail of a preceding pair so 3+ op chains never drop the first op.
         Map<Integer, Instruction> prevFusableArith = new HashMap<>();
         for (int i = 0; i < n - 1; i++) {
+            if (prevFusableArith.containsKey(i)) continue;
             Instruction cur = insns.get(i);
             Instruction next = insns.get(i + 1);
             if (cur.result == null || useCounts.getOrDefault(cur.result.id, 0) != 1) continue;
@@ -249,7 +345,7 @@ public final class NativeVmBackend implements IrBackend {
         int iincImm = 0;
         int iincBoundValId = -1;
         if (!termFoldedIcmpImm && n > 0 && term.op == IrOp.IF_ICMP && term.cond == Instruction.Cond.LT
-                && !hasPhiCopies(ir, b.id, term.targets[0])) {
+                && !hasPhiCopies(ir, b.id, term.targetAt(0))) {
             int lastIdx = n - 1;
             Instruction last = insns.get(lastIdx);
             if (last.op == IrOp.IADD && foldedIntoInsn.containsKey(lastIdx)
@@ -296,13 +392,13 @@ public final class NativeVmBackend implements IrBackend {
 
         if (fuseIincIflt) {
             em.emitIincIflt(em.wById(iincTargetValId), em.wById(iincSrcValId), em.wById(iincBoundValId),
-                    iincImm, b.id, term.targets[0], term.targets[1]);
+                    iincImm, b.id, term.targetAt(0), term.targetAt(1));
             fused++;
             return fused;
         }
         if (termFoldedIcmpImm) {
             em.emitIfIcmpImm(termFoldedCond, em.wById(termFoldedRegVal), termFoldedImm,
-                    b.id, term.targets[0], term.targets[1]);
+                    b.id, term.targetAt(0), term.targetAt(1));
             fused++;
             return fused;
         }
@@ -399,7 +495,7 @@ public final class NativeVmBackend implements IrBackend {
                 em.emit1(NativeVmIsa.CONST_NULL, 0, em.r(in.result), null, b.id);
                 break;
             case CONST_STRING:
-                em.emit2(NativeVmIsa.CONST_STR, 0, em.r(in.result), conv.str.add(in.rawUtf8), ex, b.id);
+                em.emit2(NativeVmIsa.CONST_STR, 0, em.r(in.result), conv.str.add(in.rawUtf8Copy()), ex, b.id);
                 break;
             case CONST_CLASS:
                 em.emit2(NativeVmIsa.CONST_CLS, 0, em.r(in.result), conv.str.add(Cp.stringToModifiedUtf8(in.owner)), ex, b.id);
@@ -571,29 +667,29 @@ public final class NativeVmBackend implements IrBackend {
         List<Value> ops = term.operands;
         switch (term.op) {
             case GOTO:
-                em.emitPhiCopies(b.id, term.targets[0]);
-                em.emitGotoBlock(term.targets[0]);
+                em.emitPhiCopies(b.id, term.targetAt(0));
+                em.emitGotoBlock(term.targetAt(0));
                 break;
             case IF_ZERO:
                 em.emitCondBranch(NativeVmIsa.IF_ZERO, condCode(term.cond), em.w(ops.get(0)), -1,
-                        b.id, term.targets[0], term.targets[1]);
+                        b.id, term.targetAt(0), term.targetAt(1));
                 break;
             case IF_ICMP:
                 em.emitCondBranch(NativeVmIsa.IF_ICMP, condCode(term.cond), em.w(ops.get(0)), em.w(ops.get(1)),
-                        b.id, term.targets[0], term.targets[1]);
+                        b.id, term.targetAt(0), term.targetAt(1));
                 break;
             case IF_ACMP:
                 em.emitCondBranch(NativeVmIsa.IF_ACMP, term.cond == Instruction.Cond.NE ? 1 : 0,
-                        em.r(ops.get(0)), em.r(ops.get(1)), b.id, term.targets[0], term.targets[1]);
+                        em.r(ops.get(0)), em.r(ops.get(1)), b.id, term.targetAt(0), term.targetAt(1));
                 break;
             case IF_NULL:
-                em.emitCondBranch(NativeVmIsa.IF_NULL, 0, em.r(ops.get(0)), -1, b.id, term.targets[0], term.targets[1]);
+                em.emitCondBranch(NativeVmIsa.IF_NULL, 0, em.r(ops.get(0)), -1, b.id, term.targetAt(0), term.targetAt(1));
                 break;
             case IF_NONNULL:
-                em.emitCondBranch(NativeVmIsa.IF_NULL, 1, em.r(ops.get(0)), -1, b.id, term.targets[0], term.targets[1]);
+                em.emitCondBranch(NativeVmIsa.IF_NULL, 1, em.r(ops.get(0)), -1, b.id, term.targetAt(0), term.targetAt(1));
                 break;
             case SWITCH:
-                em.emitSwitch(em.w(ops.get(0)), term.switchKeys, term.targets, b.id);
+                em.emitSwitch(em.w(ops.get(0)), term.switchKeysCopy(), term.targetsCopy(), b.id);
                 break;
             case RETURN_VOID:
                 em.emit1(NativeVmIsa.RET_VOID, 0, 0, null, b.id);
@@ -618,7 +714,7 @@ public final class NativeVmBackend implements IrBackend {
         int[] descParams = Descriptor.paramKinds(prog.identity.descriptor);
         String ret = retCType(prog.retKind);
         StringBuilder sb = new StringBuilder(512);
-        sb.append("static ").append(ret).append(" fnj_fn_").append(prog.defIdx)
+        sb.append("static ").append(ret).append(" JNICALL fnj_fn_").append(prog.defIdx)
           .append("(JNIEnv* env, ").append(isStatic ? "jclass" : "jobject").append(" th");
         for (int k = 0; k < descParams.length; k++) {
             sb.append(", ").append(Descriptor.cParamType(descParams[k])).append(" a").append(k);
@@ -708,8 +804,8 @@ public final class NativeVmBackend implements IrBackend {
     private static boolean hasPhiCopies(IrMethod ir, int fromBlockId, int toBlockId) {
         BasicBlock target = ir.blocks.get(toBlockId);
         for (Instruction phi : target.phis) {
-            for (int k = 0; k < phi.phiPredBlocks.length; k++) {
-                if (phi.phiPredBlocks[k] == fromBlockId) {
+            for (int k = 0; k < phi.phiPredCount(); k++) {
+                if (phi.phiPredAt(k) == fromBlockId) {
                     if (phi.operands.get(k).id != phi.result.id) return true;
                     break;
                 }
@@ -794,6 +890,7 @@ public final class NativeVmBackend implements IrBackend {
         final Map<Integer, Integer> rReg;
         final int wScratch;
         final int rScratch;
+        final int excInReg;
 
         final List<Integer> words = new ArrayList<>(256);
         final List<Integer> opOffsets = new ArrayList<>(128);
@@ -805,15 +902,20 @@ public final class NativeVmBackend implements IrBackend {
         final List<int[]> trampDefs = new ArrayList<>();        // {fromBlockId, toBlockId}
         final Map<Long, Integer> trampDedup = new HashMap<>();
         final List<Integer> trampPc = new ArrayList<>();
+        final List<int[]> excTrampDefs = new ArrayList<>();     // {fromBlockId, handlerBlockId}
+        final Map<Long, Integer> excTrampDedup = new HashMap<>();
+        final List<Integer> excTrampPc = new ArrayList<>();
         final List<PendingHandler> pendingHandlers = new ArrayList<>();
         int instructionCount = 0;
 
-        Emitter(IrMethod ir, Map<Integer, Integer> wReg, Map<Integer, Integer> rReg, int wScratch, int rScratch) {
+        Emitter(IrMethod ir, Map<Integer, Integer> wReg, Map<Integer, Integer> rReg,
+                int wScratch, int rScratch, int excInReg) {
             this.ir = ir;
             this.wReg = wReg;
             this.rReg = rReg;
             this.wScratch = wScratch;
             this.rScratch = rScratch;
+            this.excInReg = excInReg;
         }
 
         int w(Value v) { return wReg.get(v.id); }
@@ -838,9 +940,10 @@ public final class NativeVmBackend implements IrBackend {
             for (ExceptionSite.HandlerEdge he : ex.handlers) {
                 int catchIdx = he.catchType == null ? -1 : conv.str.add(Cp.stringToModifiedUtf8(he.catchType));
                 BasicBlock hb = ir.blocks.get(he.handlerBlockId);
-                int excReg = r(hb.exceptionValue);
-                int trampIdx = hasPhiCopies(ir, fromBlockId, hb.id) ? getOrAddTrampoline(fromBlockId, hb.id) : -1;
-                pendingHandlers.add(new PendingHandler(startPc, endPc, hb.id, trampIdx, catchIdx, excReg));
+                boolean needsPhi = hasPhiCopies(ir, fromBlockId, hb.id);
+                int excReg = needsPhi ? excInReg : r(hb.exceptionValue);
+                int excTrampIdx = needsPhi ? getOrAddExcTrampoline(fromBlockId, hb.id) : -1;
+                pendingHandlers.add(new PendingHandler(startPc, endPc, hb.id, excTrampIdx, catchIdx, excReg));
             }
         }
 
@@ -851,6 +954,16 @@ public final class NativeVmBackend implements IrBackend {
             int idx = trampDefs.size();
             trampDefs.add(new int[]{fromBlockId, toBlockId});
             trampDedup.put(key, idx);
+            return idx;
+        }
+
+        int getOrAddExcTrampoline(int fromBlockId, int handlerBlockId) {
+            long key = (((long) fromBlockId) << 32) | (handlerBlockId & 0xFFFFFFFFL);
+            Integer existing = excTrampDedup.get(key);
+            if (existing != null) return existing;
+            int idx = excTrampDefs.size();
+            excTrampDefs.add(new int[]{fromBlockId, handlerBlockId});
+            excTrampDedup.put(key, idx);
             return idx;
         }
 
@@ -987,8 +1100,8 @@ public final class NativeVmBackend implements IrBackend {
             List<int[]> wMoves = new ArrayList<>();
             List<int[]> rMoves = new ArrayList<>();
             for (Instruction phi : target.phis) {
-                for (int k = 0; k < phi.phiPredBlocks.length; k++) {
-                    if (phi.phiPredBlocks[k] == fromBlockId) {
+                for (int k = 0; k < phi.phiPredCount(); k++) {
+                    if (phi.phiPredAt(k) == fromBlockId) {
                         Value src = phi.operands.get(k);
                         if (src.id != phi.result.id) {
                             if (phi.result.type == IrType.REF) rMoves.add(new int[]{r(phi.result), r(src)});
@@ -1035,6 +1148,13 @@ public final class NativeVmBackend implements IrBackend {
                 emitPhiCopies(def[0], def[1]);
                 emitGotoBlock(def[1]);
             }
+            for (int[] def : excTrampDefs) {
+                excTrampPc.add(words.size());
+                emitPhiCopies(def[0], def[1]);
+                BasicBlock hb = ir.blocks.get(def[1]);
+                emit2(NativeVmIsa.MOV_R, 0, r(hb.exceptionValue), excInReg, null, -1);
+                emitGotoBlock(def[1]);
+            }
         }
 
         void patchFixups() {
@@ -1070,7 +1190,7 @@ public final class NativeVmBackend implements IrBackend {
             NativeVmProgram.HandlerEntry[] out = new NativeVmProgram.HandlerEntry[pendingHandlers.size()];
             for (int i = 0; i < out.length; i++) {
                 PendingHandler ph = pendingHandlers.get(i);
-                int hPc = ph.trampIdx >= 0 ? trampPc.get(ph.trampIdx) : blockPc.get(ph.handlerBlockId);
+                int hPc = ph.trampIdx >= 0 ? excTrampPc.get(ph.trampIdx) : blockPc.get(ph.handlerBlockId);
                 out[i] = new NativeVmProgram.HandlerEntry(ph.startPc, ph.endPc, hPc, ph.catchStrIdx, ph.excReg);
             }
             return out;

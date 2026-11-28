@@ -38,6 +38,25 @@ public final class ModeOptionCheck {
                 "--vm-select", "absent.txt", "--native-envelope-seed", "0x1234");
         reject("Invalid 64-bit envelope seed", "--in", "absent.jar", "--out", "unused.jar",
                 "--select", "absent.txt", "--native-envelope-seed", "bad_hex");
+        reject("--native-seed requires", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--native-seed", "123");
+        reject("Invalid 64-bit envelope seed", "--in", "absent.jar", "--out", "unused.jar",
+                "--select", "absent.txt", "--native-seed", "not_a_num");
+        reject("--native-cache-dir requires", "--in", "absent.jar", "--out", "unused.jar",
+                "--vm-select", "absent.txt", "--native-cache-dir", "cache");
+        reject("--native-cache-dir must not be blank", "--in", "absent.jar", "--out", "unused.jar",
+                "--select", "absent.txt", "--native-cache-dir", "   ");
+        reject("requires --select or --vm-nativeize-runtime", "--in", "absent.jar", "--out", "unused.jar",
+                "--native-vm-select", "absent.txt", "--native-mode", "direct-required");
+        reject("Input and output must differ", "--in", "same.jar", "--out", "same.jar",
+                "--native-vm-select", "absent.txt", "--native-mode", "legacy");
+        reject("requires --native-envelope-seed from the original build", "--in", "same.jar", "--out", "same.jar",
+                "--merge", "absent", "--vm-select", "absent.txt", "--select", "absent.txt", "--vm-seed", "42");
+        reject("requires --vm-seed from the original build", "--in", "same.jar", "--out", "same.jar",
+                "--merge", "absent", "--vm-select", "absent.txt", "--select", "absent.txt", "--native-envelope-seed", "1234");
+        reject("Input and output must differ", "--in", "same.jar", "--out", "same.jar",
+                "--merge", "absent", "--vm-select", "absent.txt", "--select", "absent.txt",
+                "--native-envelope-seed", "1234", "--vm-seed", "42");
         System.out.println("Mode option contracts passed");
     }
 

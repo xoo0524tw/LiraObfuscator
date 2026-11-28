@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** Locates a C compiler (zig cc / gcc / clang; MSVC later) and builds the shared library.
  * zig is preferred: a single binary that also cross-compiles to linux/macos for free. */
@@ -43,7 +44,7 @@ public final class Toolchain {
     private static Path findInPath(String exe) {
         String path = System.getenv("PATH");
         if (path == null) return null;
-        String[] exts = System.getProperty("os.name", "").toLowerCase().contains("win")
+        String[] exts = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")
                 ? new String[]{"", ".exe"} : new String[]{""};
         for (String dir : path.split(java.io.File.pathSeparator)) {
             for (String ext : exts) {
@@ -93,7 +94,7 @@ public final class Toolchain {
     }
 
     public byte[] compileReflectBootstrap(Path workDir, byte[] reflectC, Path sharedZigCacheDir) throws Exception {
-        String host = System.getProperty("os.name").toLowerCase();
+        String host = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch");
         if (!isZig && (!host.contains("win") || !(arch.equals("amd64") || arch.equals("x86_64"))))
             throw new IllegalArgumentException("Cross compilation requires zig");
@@ -111,7 +112,10 @@ public final class Toolchain {
         cmd.add("-I."); cmd.add("-I" + Paths.get(System.getProperty("java.home"), "include"));
         cmd.add("lira_reflect.c"); cmd.add("-o"); cmd.add(output);
         ProcessBuilder pb = new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
-        pb.environment().put("ZIG_GLOBAL_CACHE_DIR", resolveZigCacheDir(workDir, sharedZigCacheDir).toString());
+        if (isZig) {
+            pb.environment().put("ZIG_GLOBAL_CACHE_DIR", resolveZigCacheDir(workDir, sharedZigCacheDir).toString());
+            pb.environment().put("ZIG_LOCAL_CACHE_DIR", workDir.resolve("zig-local-cache").toAbsolutePath().normalize().toString());
+        }
         Process proc = pb.start(); byte[] log = readAll(proc.getInputStream()); int rc = proc.waitFor();
         Files.write(workDir.resolve("reflect-compiler.log"), log);
         if (rc != 0) throw new IllegalStateException("Reflective loader compiler failed: " + new String(log, StandardCharsets.UTF_8));
@@ -127,7 +131,7 @@ public final class Toolchain {
         validateTarget(platform);
         NativeOptProfile profile = optProfile == null ? NativeOptProfile.BALANCED : optProfile;
         boolean windows=platform.startsWith("windows"), mac=platform.startsWith("macos");
-        String host=System.getProperty("os.name").toLowerCase();
+        String host=System.getProperty("os.name","").toLowerCase(Locale.ROOT);
         boolean hostMatches=windows?host.contains("win"):mac?host.contains("mac"):host.contains("linux");
         String arch=System.getProperty("os.arch");
         if (!isZig && (!hostMatches || !(arch.equals("amd64") || arch.equals("x86_64"))))
@@ -154,7 +158,10 @@ public final class Toolchain {
         ProcessBuilder pb=new ProcessBuilder(cmd).directory(workDir.toFile()).redirectErrorStream(true);
         // Zig global cache is content-addressed for compiler/sysroot objects only; each build's
         // generated jnic_data.c is always compiled fresh into the isolated workDir.
-        pb.environment().put("ZIG_GLOBAL_CACHE_DIR",resolveZigCacheDir(workDir, sharedZigCacheDir).toString());
+        if (isZig) {
+            pb.environment().put("ZIG_GLOBAL_CACHE_DIR", resolveZigCacheDir(workDir, sharedZigCacheDir).toString());
+            pb.environment().put("ZIG_LOCAL_CACHE_DIR", workDir.resolve("zig-local-cache").toAbsolutePath().normalize().toString());
+        }
         Process proc=pb.start();byte[] log=readAll(proc.getInputStream());int rc=proc.waitFor();
         Files.write(workDir.resolve("compiler.log"),log);
         if(rc!=0)throw new IllegalStateException("Compiler failed for "+platform+": "+new String(log,StandardCharsets.UTF_8));
@@ -173,9 +180,13 @@ public final class Toolchain {
         if (base == null) {
             return workDir.resolve("zig-cache").toAbsolutePath().normalize();
         }
-        // Scope shared Zig cache by compiler binary path + size/mtime to prevent stale toolchain reuse.
-        Path cc = Paths.get(ccPath).toAbsolutePath().normalize();
-        String key = cc.toString() + "|" + (Files.exists(cc) ? Files.size(cc) + "|" + Files.getLastModifiedTime(cc).toMillis() : "missing");
+        // Scope shared Zig cache by canonical compiler binary + lib identity to prevent stale toolchain reuse.
+        Path rawCc = Paths.get(ccPath).toAbsolutePath().normalize();
+        Path cc = Files.exists(rawCc) ? rawCc.toRealPath() : rawCc;
+        Path libDir = cc.getParent() != null ? cc.getParent().resolve("lib") : null;
+        String libInfo = (libDir != null && Files.exists(libDir))
+                ? ("lib:" + Files.getLastModifiedTime(libDir).toMillis()) : "nolib";
+        String key = cc + "|" + (Files.exists(cc) ? Files.size(cc) + "|" + Files.getLastModifiedTime(cc).toMillis() : "missing") + "|" + libInfo;
         java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
         byte[] digest = md.digest(key.getBytes(StandardCharsets.UTF_8));
         StringBuilder hex = new StringBuilder(16);

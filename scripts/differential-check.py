@@ -320,6 +320,9 @@ def convert(mode, plain_jar, out_jar, work, selection, vm_seed, log, native_mark
                        "invoke-mode " + VM_INVOKE_MODE, "field-mode " + VM_FIELD_MODE):
             if echoed not in out:
                 return False, "tool did not report " + echoed + " in its vm output", out
+    if mode in ("native", "vm-native"):
+        if ("mode " + NATIVE_MODE) not in out:
+            return False, "tool did not report mode " + NATIVE_MODE + " in its native output", out
     return True, None, out
 
 
@@ -369,6 +372,10 @@ def coverage(mode, out, identities, work, native_identities=None, artifact=None)
                     stages = list(work.glob("run-*/vm-stage.jar"))
                     if len(stages) != 1: raise ValueError("native intermediate input missing")
                     native_input = stages[0]
+                rec_json = json.loads(receipts[0].read_text(encoding="utf-8"))
+                if rec_json.get("nativeModeRequested") != NATIVE_MODE or rec_json.get("nativeMode") != NATIVE_MODE:
+                    problems.append("receipt nativeMode mismatch: requested=%s actual=%s expected=%s"
+                                    % (rec_json.get("nativeModeRequested"), rec_json.get("nativeMode"), NATIVE_MODE))
                 native_backend = ("direct-native" if NATIVE_MODE == "direct-required"
                                   else ("native-vm" if NATIVE_MODE == "native-vm-required" else "legacy-native"))
                 problems.extend(verify_receipt(artifact, receipts[0], native_backend, identities if mode == "native" else native_identities,

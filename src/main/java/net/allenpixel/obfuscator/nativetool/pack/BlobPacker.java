@@ -21,6 +21,8 @@ public final class BlobPacker {
         }
     }
 
+    private static final SecureRandom RNG = new SecureRandom();
+
     private BlobPacker() {}
 
     /** Header (56B, authenticated as AAD):
@@ -28,12 +30,11 @@ public final class BlobPacker {
      *  Body:
      *    ciphertext[payloadLen] (ChaCha20-encrypted DEFLATE of the lib, counter=1) | tag[16] (Poly1305) */
     public static byte[] pack(byte[] library) {
-        SecureRandom rng = new SecureRandom();
         byte[] key = new byte[32];
-        rng.nextBytes(key);
+        RNG.nextBytes(key);
         byte[] nonce = new byte[12];
-        rng.nextBytes(nonce);
-        int mask = rng.nextInt();
+        RNG.nextBytes(nonce);
+        int mask = RNG.nextInt();
         byte[] masked = maskKey(key, mask);
 
         byte[] deflated = deflate(library);

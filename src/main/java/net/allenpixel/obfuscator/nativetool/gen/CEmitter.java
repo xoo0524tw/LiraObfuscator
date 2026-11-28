@@ -203,7 +203,8 @@ public final class CEmitter {
         }
 
         b.append("const fnj_mdef fnj_mdefs[] = {\n");
-        for (int i = 0; i < conv.methodDefs.size(); i++) {
+        if (conv.methodDefs.isEmpty()) b.append("{0}\n");
+        else for (int i = 0; i < conv.methodDefs.size(); i++) {
             Integer[] d = conv.methodDefs.get(i);
             int retKind = Descriptor.sortOf(new String(conv.str.strings.get(d[2]), java.nio.charset.StandardCharsets.ISO_8859_1)
                     .replace('\0', ' '), 1);
@@ -269,21 +270,24 @@ public final class CEmitter {
         for (int ci = 0; ci < classRecs.size(); ci++) {
             ClassRec cr = classRecs.get(ci);
             b.append("static jint fnj_reg_").append(ci).append("(JNIEnv* env, jclass cls) {\n");
-            b.append("    JNINativeMethod m[").append(cr.natives.size()).append("];\n");
-            for (int k = 0; k < cr.natives.size(); k++) {
-                Integer[] n = cr.natives.get(k);
-                b.append("    m[").append(k).append("].name = (char*)fnj_str_at(").append(n[0])
-                 .append("); m[").append(k).append("].signature = (char*)fnj_str_at(").append(n[1])
-                 .append("); m[").append(k).append("].fnPtr = (void*)fnj_fn_").append(n[2]).append(";\n");
+            if (cr.natives.isEmpty()) {
+                b.append("    (void)env; (void)cls;\n    return 0;\n}\n");
+            } else {
+                b.append("    JNINativeMethod m[").append(cr.natives.size()).append("];\n");
+                for (int k = 0; k < cr.natives.size(); k++) {
+                    Integer[] n = cr.natives.get(k);
+                    b.append("    m[").append(k).append("].name = (char*)fnj_str_at(").append(n[0])
+                     .append("); m[").append(k).append("].signature = (char*)fnj_str_at(").append(n[1])
+                     .append("); m[").append(k).append("].fnPtr = (void*)fnj_fn_").append(n[2]).append(";\n");
+                }
+                b.append("    return fnj_register_natives(env, cls, m, ").append(cr.natives.size()).append(");\n}\n");
             }
-            b.append("    return fnj_register_natives(env, cls, m, ").append(cr.natives.size()).append(");\n}\n");
         }
 
         b.append("static const jint fnj_reg_name_idx[] = {\n");
         if (classRecs.isEmpty()) b.append("-1\n");
         else for (ClassRec cr : classRecs) b.append(cr.nameStr).append(",\n");
         b.append("};\n");
-        b.append("typedef jint (*fnj_reg_fn)(JNIEnv*, jclass);\n");
         b.append("static const fnj_reg_fn fnj_reg_fns[] = {\n");
         if (classRecs.isEmpty()) b.append("NULL\n");
         else for (int ci = 0; ci < classRecs.size(); ci++) b.append("fnj_reg_").append(ci).append(",\n");
@@ -311,31 +315,10 @@ public final class CEmitter {
 
         b.append("JNIEXPORT void JNICALL Java_")
          .append(LOADER_CLASS.replace('/', '_'))
-         .append("_registerNatives1(JNIEnv* env, jclass clazz, jobject target) {\n")
+         .append("_registerNatives1(JNIEnv* env, jclass clazz, jclass target) {\n")
          .append("    (void)clazz;\n")
-         .append("    if (!target) return;\n")
-         .append("    fnj_bind_owner_class(env, (jclass)target);\n")
-         .append("    jclass ccls = (*env)->GetObjectClass(env, target);\n")
-         .append("    if (!ccls || (*env)->ExceptionCheck(env)) return;\n")
-         .append("    jmethodID gm = (*env)->GetMethodID(env, ccls, \"getName\", \"()Ljava/lang/String;\");\n")
-         .append("    jstring nm;\n    const char* u;\n    jint i;\n    jint found = -1;\n")
-         .append("    if ((*env)->ExceptionCheck(env)) return;\n")
-         .append("    if (!gm) return;\n")
-         .append("    nm = (jstring)(*env)->CallObjectMethod(env, target, gm);\n")
-         .append("    if ((*env)->ExceptionCheck(env)) return;\n")
-         .append("    if (!nm) return;\n")
-         .append("    u = (*env)->GetStringUTFChars(env, nm, NULL);\n")
-         .append("    if (!u) return;\n")
-         .append("    for (i = 0; i < ").append(classRecs.size()).append("; i++) {\n")
-         .append("        const char* expected = fnj_str_at(fnj_reg_name_idx[i]); jint k = 0;\n")
-         .append("        while (u[k] && expected[k] && (u[k] == '.' ? '/' : u[k]) == expected[k]) k++;\n")
-         .append("        if (!u[k] && !expected[k]) { found = i; break; }\n")
-         .append("    }\n")
-         .append("    (*env)->ReleaseStringUTFChars(env, nm, u);\n")
-         .append("    if (found >= 0 && fnj_reg_fns[found](env, target) != 0 && !(*env)->ExceptionCheck(env)) {\n")
-         .append("        jclass err = (*env)->FindClass(env, \"java/lang/UnsatisfiedLinkError\");\n")
-         .append("        if (err) (*env)->ThrowNew(env, err, \"RegisterNatives failed\");\n")
-         .append("    }\n")
+         .append("    fnj_register_target(env, target, fnj_reg_name_idx, fnj_reg_fns, ")
+         .append(classRecs.size()).append(");\n")
          .append("}\n");
 
         return b.toString();
@@ -401,19 +384,6 @@ public final class CEmitter {
         if (Double.isNaN(d)) return "NAN";
         if (Double.isInfinite(d)) return d > 0 ? "INFINITY" : "(-INFINITY)";
         return Double.toHexString(d);
-    }
-
-    /** 3-digit octal escaping so generated string literals are byte-exact and unambiguous. */
-    static String strLiteral(byte[] s) {
-        StringBuilder b = new StringBuilder(s.length * 4 + 2);
-        b.append('"');
-        for (byte v : s) {
-            int c = v & 0xFF;
-            if (c >= 0x20 && c < 0x7F && c != '"' && c != '\\' && c != '?') b.append((char) c);
-            else b.append('\\').append(String.format("%03o", c));
-        }
-        b.append('"');
-        return b.toString();
     }
 
     private static void emitBytes(StringBuilder b, byte[] data) {

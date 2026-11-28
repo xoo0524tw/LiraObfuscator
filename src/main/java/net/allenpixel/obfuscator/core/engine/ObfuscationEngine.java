@@ -2574,7 +2574,8 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                     }
                 }
 
-                if (flowObfuscationManager4 != null && (flowObfuscationManager4.isAdvancedModeEnabled() || flowObfuscationManager4.hasNonZeroValuedField())) {
+                boolean coupleFlowEnvelope = net.allenpixel.obfuscator.core.config.CoreHardeningConfig.fromSystemProperties().isFlowEnvelopeCoupled();
+                if (flowObfuscationManager4 != null && (flowObfuscationManager4.isAdvancedModeEnabled() || flowObfuscationManager4.hasNonZeroValuedField() || coupleFlowEnvelope)) {
                     NestedMultiMap nestedMultiMap8 = null;
                     MutableInt mutableInt3 = mutableInt4;
                     MethodParameterExclusions methodParameterExclusions4 = methodParameterExclusions5;

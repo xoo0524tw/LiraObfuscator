@@ -65,7 +65,7 @@ def main():
         command[2] = str(protected)
         result = subprocess.run(command, capture_output=True, text=True, check=True)
         assert result.stdout == plain == "parameter-annotations-ok\n", result.stdout
-        metadata = subprocess.run([str(args.compiler_home / ("bin/javap" + extension)), "-v", "-cp", str(protected), "fixture.AnnotationProbe"], capture_output=True, text=True, check=True).stdout
+        metadata = subprocess.run([str(args.compiler_home / ("bin/javap" + extension)), "-J-Duser.language=en", "-J-Duser.country=US", "-v", "-cp", str(protected), "fixture.AnnotationProbe"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
         assert "RuntimeVisibleParameterAnnotations:" in metadata and "RuntimeInvisibleParameterAnnotations:" in metadata
         (out / (mode + "-javap.txt")).write_text(metadata, encoding="utf-8")
         runs.append(dict(mode=mode, stdout=result.stdout, artifactSha256=hashlib.sha256(protected.read_bytes()).hexdigest()))

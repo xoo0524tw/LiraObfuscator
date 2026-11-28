@@ -14,8 +14,11 @@ from pathlib import Path
 import re
 import subprocess
 import zipfile
+from envelope_inspect import expected_envelope_signed, parse_envelope_invokestatic_sites
+from tool_paths import backend_command
 
 ENVELOPE_SEED = "0x55B1C0DECAFE4242"
+
 
 HELPER_SOURCE = r'''package fixture;
 public class Helper {
@@ -235,10 +238,11 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     tool = args.tool_jar.resolve()
-    java17 = args.java17_home.resolve() / "bin/java.exe"
-    javac17 = args.java17_home.resolve() / "bin/javac.exe"
-    javap17 = args.java17_home.resolve() / "bin/javap.exe"
-    java8 = args.java8_home.resolve() / "bin/java.exe"
+    exe = ".exe" if os.name == "nt" else ""
+    java17 = args.java17_home.resolve() / f"bin/java{exe}"
+    javac17 = args.java17_home.resolve() / f"bin/javac{exe}"
+    javap17 = args.java17_home.resolve() / f"bin/javap{exe}"
+    java8 = args.java8_home.resolve() / f"bin/java{exe}"
 
     # 1. Compile payload + offline stub loader + noop javaagent
     src_dir = out / "src"
@@ -330,13 +334,20 @@ def main():
         "-jar", tool, "-v", "-l", out / "frontend-coupled-lira.txt", fe_coupled_script
     ], out / "frontend-coupled.log")
 
-    # Verify bytecode contains invokestatic NativeLoader.capabilityEnvelope()J in HardeningProbe (and/or synthetic ref class)
-    envelope_calls = 0
+    # Verify bytecode contains actual `invokestatic NativeLoader.capabilityEnvelope()J` across all 3 paths
+    # (excluding constant-pool Methodref declarations).
     with zipfile.ZipFile(fe_coupled_jar) as zf:
         class_names = [n[:-6].replace("/", ".") for n in zf.namelist() if n.endswith(".class")]
-    _, fe_all_javap = run([javap17, "-c", "-p", "-cp", fe_coupled_jar] + class_names, out / "fe-coupled-javap.log")
-    envelope_calls = fe_all_javap.count("net/allenpixel/obfuscator/nativeloader/NativeLoader.capabilityEnvelope:()J")
-    assert envelope_calls >= 3, f"Expected >=3 capabilityEnvelope()J call sites (ref-indy + string-lookup + flow-clinit), found {envelope_calls}"
+    _, fe_all_javap = run([javap17, "-J-Duser.language=en", "-J-Duser.country=US", "-c", "-p", "-v", "-cp", fe_coupled_jar] + class_names, out / "fe-coupled-javap.log")
+    env_sites = parse_envelope_invokestatic_sites(fe_all_javap)
+    envelope_calls = env_sites["total"]
+    by_path = env_sites["byPath"]
+    assert by_path["flowClinit"] >= 1, f"Missing flow <clinit> invokestatic capabilityEnvelope()J: {env_sites}"
+    assert by_path["indyResolver"] >= 1, f"Missing indy resolver invokestatic capabilityEnvelope()J: {env_sites}"
+    assert by_path["stringLookup"] >= 1, f"Missing StringEncryptor lookup invokestatic capabilityEnvelope()J: {env_sites}"
+    assert envelope_calls >= 3, f"Expected >=3 invokestatic capabilityEnvelope()J call sites, found {env_sites}"
+    plain_env_lit = f"{expected_envelope_signed(ENVELOPE_SEED)}l"
+    assert plain_env_lit not in fe_all_javap, f"Plaintext expectedEnvelope literal {plain_env_lit} leaked into frontend bytecode!"
 
     # Offline stub proof (NativeLoader.capabilityEnvelope() returning 0L must break/poison frontend!)
     stub_cp = f"{fe_coupled_jar}{os.pathsep}{stub_jar}"
@@ -351,21 +362,20 @@ def main():
     nvm_sel.write_text("fixture/HardeningProbe#nativeVmAnchor#(I)I\n", encoding="utf-8")
     coupled_final = out / "coupled-final.jar"
     coupled_report = out / "coupled-report.json"
-    protect_cmd = [
-        java17, "-jar", tool, "protect",
-        "--in", fe_coupled_jar,
-        "--out", coupled_final,
-        "--select", direct_sel,
-        "--native-vm-select", nvm_sel,
+    protect_cmd = backend_command(str(java17), tool) + [
+        "--in", str(fe_coupled_jar),
+        "--out", str(coupled_final),
+        "--select", str(direct_sel),
+        "--native-vm-select", str(nvm_sel),
         "--native-mode", "direct-required",
         "--native-envelope-seed", ENVELOPE_SEED,
         "--targets", "windows-x64",
         "--cc", args.cc,
-        "--work", out / "protect-work",
-        "--report", coupled_report,
+        "--work", str(out / "protect-work"),
+        "--report", str(coupled_report),
     ]
     if args.cache_dir is not None:
-        protect_cmd += ["--native-cache-dir", args.cache_dir]
+        protect_cmd += ["--native-cache-dir", str(args.cache_dir)]
     run(protect_cmd, out / "protect.log")
 
     cap_json = json.loads(coupled_report.read_text(encoding="utf-8"))
@@ -404,7 +414,9 @@ def main():
             "windowedBytecodeBytes": {k: win_lens[k] for k in ("tinyMethod", "mediumMethod", "hugeMethod")},
         },
         "envelopeCoupling": {
-            "capabilityEnvelopeCallSites": envelope_calls,
+            "capabilityEnvelopeInvokestaticCount": envelope_calls,
+            "capabilityEnvelopeByPath": by_path,
+            "capabilityEnvelopeSites": env_sites["sites"],
             "offlineStubPoisoned": offline_poisoned,
             "offlineStubExitCode": stub_rc,
             "cleanDualJdkReflectiveAndFileVerified": True,

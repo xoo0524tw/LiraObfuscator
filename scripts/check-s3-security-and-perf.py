@@ -195,6 +195,7 @@ def main():
         "onlyMinimalExports": set(exports) == {
             "JNI_OnLoad", "JNI_OnUnload",
             "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_registerNatives1",
+            "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_envelope0",
         },
         "forbiddenPlaintextFound": found_forbidden,
         "zeroLegacyBytecodeInDirectBlob": "fnj_blob_len = 4;" in direct_c,

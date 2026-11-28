@@ -146,7 +146,7 @@ def run_tenacity_readonly(args, java17, out, cache_dir):
     ten_root = args.tenacity_dir.resolve()
     input_jar = ten_root / "target/lira/input.jar"
     if not input_jar.exists():
-        return {"status": "skipped-missing-input", "path": str(input_jar)}
+        raise RuntimeError(f"Tenacity input.jar missing: {input_jar}")
 
     tdir = out / "tenacity-readonly"
     tdir.mkdir(parents=True, exist_ok=True)
@@ -247,6 +247,10 @@ def run_tenacity_readonly(args, java17, out, cache_dir):
         rec2["convertedCount"] = rep2.get("convertedCount")
         rec2["rejectedCount"] = rep2.get("rejectedCount")
 
+    assert rc1 == 0, f"Tenacity tiered T1+T2 conversion failed (rc={rc1}):\n{log1[-2000:]}"
+    assert rec1.get("status") == "validated-candidate" and rec1.get("rejectedCount") == 0, f"Unexpected tiered report: {rec1}"
+    assert rc2 == 0, f"Tenacity coupled VM+NVM conversion failed (rc={rc2}):\n{log2[-2000:]}"
+    assert rec2.get("status") == "validated-candidate" and rec2.get("rejectedCount") == 0, f"Unexpected coupled report: {rec2}"
     return {"tieredDirectAndNativeVm": rec1, "coupledJavaVmAndNativeVm": rec2}
 
 
@@ -256,13 +260,16 @@ def main():
     ap.add_argument("--java8", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--cache-dir", required=True, type=Path)
-    ap.add_argument("--tenacity-dir", type=Path, default=Path(r"c:\Users\USER\IdeaProjects\Tenacity"))
+    ap.add_argument("--tenacity-dir", type=Path, default=None,
+                    help="Path to local Tenacity repo (required unless --skip-tenacity)")
     ap.add_argument("--forks", type=int, default=2)
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--iterations", type=int, default=4)
     ap.add_argument("--skip-jmh", action="store_true")
     ap.add_argument("--skip-tenacity", action="store_true")
     args = ap.parse_args()
+    if not args.skip_tenacity and args.tenacity_dir is None:
+        ap.error("--tenacity-dir is required unless --skip-tenacity is specified")
 
     java_home = Path(os.environ["JAVA_HOME"])
     java17 = java_home / "bin" / ("java.exe" if os.name == "nt" else "java")
