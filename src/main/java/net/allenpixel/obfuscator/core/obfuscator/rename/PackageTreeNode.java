@@ -49,7 +49,7 @@ public class PackageTreeNode extends PackageTreeNodeBase {
             }
 
             map1.put(string2, string1);
-            packageTreeNode1.collectRetainedPackageNames(map1, nameExclusionSet, changeLogMapping1, string1);
+            packageTreeNode1.collectRetainedPackageNames(map1, nameExclusionSet, changeLogMapping1, string);
         }
     }
 

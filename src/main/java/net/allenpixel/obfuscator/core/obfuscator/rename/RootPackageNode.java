@@ -758,7 +758,7 @@ public class RootPackageNode extends PackageTreeNodeBase {
             }
 
             hashMap.put(string1, string2);
-            packageTreeNode.collectRetainedPackageNames(hashMap, nameExclusionSet, changeLogMapping1, string2);
+            packageTreeNode.collectRetainedPackageNames(hashMap, nameExclusionSet, changeLogMapping1, string);
         }
 
         return hashMap;
