@@ -162,6 +162,9 @@ public class ASTObfuscateStatement extends ObfuscateStatementBase {
                     break;
                 case 1:
                     string = "false";
+                    break;
+                case 2:
+                    string = "ifNameNotObfuscated";
             }
 
             printWriter.println("\tkeepGenericsInfo=" + string);
@@ -911,8 +914,12 @@ public class ASTObfuscateStatement extends ObfuscateStatementBase {
         List list1 = super.parameterValues.getValues("keepGenericsInfo");
         if (list1 != null && list1.size() > 0) {
             String string = (String) list1.get(0);
-            if (string != null && string.equals("false")) {
-                obfuscateOptions1.u = 1;
+            if (string != null) {
+                if (string.equals("false")) {
+                    obfuscateOptions1.u = 1;
+                } else if (string.equals("ifNameNotObfuscated")) {
+                    obfuscateOptions1.u = 2;
+                }
             }
         }
     }

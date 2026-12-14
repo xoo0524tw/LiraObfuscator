@@ -57,13 +57,27 @@ public abstract class ObfuscatorEngineBase {
     public final IntegerCache integerCache;
 
     public void removeGenericSignatures(int ba) {
-        for (ProgramClass programClass1 : this.programClasses) {
-            programClass1.removeGenericSignatures(ba);
-            if (programClass1.hasVersionedVariants()) {
-                Iterator iterator = programClass1.getVersionedVariants().iterator();
+        this.removeGenericSignatures(ba, null);
+    }
 
-                while (iterator.hasNext()) {
-                    ((ProgramClass) ((ClassFileBase) iterator.next())).removeGenericSignatures(ba);
+    public void removeGenericSignatures(int ba, HashMap newToOldClassNames) {
+        for (ProgramClass programClass1 : this.programClasses) {
+            int effectiveMode = ba;
+            if (ba == 2) {
+                String currentName = programClass1.getClassName();
+                boolean renamed = newToOldClassNames != null
+                        && newToOldClassNames.containsKey(currentName)
+                        && !currentName.equals(newToOldClassNames.get(currentName));
+                effectiveMode = renamed ? 1 : 0;
+            }
+            if (effectiveMode == 1) {
+                programClass1.removeGenericSignatures(1);
+                if (programClass1.hasVersionedVariants()) {
+                    Iterator iterator = programClass1.getVersionedVariants().iterator();
+
+                    while (iterator.hasNext()) {
+                        ((ProgramClass) ((ClassFileBase) iterator.next())).removeGenericSignatures(1);
+                    }
                 }
             }
         }

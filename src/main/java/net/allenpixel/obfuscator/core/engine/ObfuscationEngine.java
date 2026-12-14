@@ -1361,7 +1361,7 @@ public class ObfuscationEngine extends ObfuscatorEngineBase {
                 }
 
                 if (bb != 0) {
-                    this.removeGenericSignatures(bb);
+                    this.removeGenericSignatures(bb, hashMap42);
                 }
 
                 classRepository1.updateNameStringConstants(hashMap42, hashMap41, hashMap39, scriptEnvironment1);

@@ -91,6 +91,20 @@ public final class CoreHardeningConfig {
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("Envelope seed must not be empty");
         }
+        if (trimmed.startsWith("@")) {
+            String pathStr = trimmed.substring(1).trim();
+            if (pathStr.isEmpty()) {
+                throw new IllegalArgumentException("Envelope seed file path must not be empty");
+            }
+            try {
+                trimmed = java.nio.file.Files.readString(java.nio.file.Paths.get(pathStr), java.nio.charset.StandardCharsets.UTF_8).trim();
+            } catch (java.io.IOException ex) {
+                throw new IllegalArgumentException("Failed to read envelope seed file: '" + pathStr + "'", ex);
+            }
+            if (trimmed.isEmpty()) {
+                throw new IllegalArgumentException("Envelope seed file is empty: '" + pathStr + "'");
+            }
+        }
         try {
             if (trimmed.startsWith("0x") || trimmed.startsWith("0X")) {
                 String digits = trimmed.substring(2);

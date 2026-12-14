@@ -15679,7 +15679,7 @@ public class LiraScriptParser implements LiraScriptTreeConstants, LiraScriptCons
         try {
             LiraScriptToken liraScriptToken = this.jj_consume_token(KEEP_GENERICS_INFO);
             this.jj_consume_token(ASSIGN);
-            this.Boolean();
+            this.BooleanOrIfNameNotObfucated();
             this.jjtree.closeNodeScope(aSTKeepGenericsParameter);
             bl = false;
             aSTKeepGenericsParameter.setParameterName(liraScriptToken.image);
