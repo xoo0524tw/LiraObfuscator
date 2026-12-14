@@ -5,6 +5,7 @@ import net.allenpixel.obfuscator.nativetool.gen.CEmitter;
 import net.allenpixel.obfuscator.nativetool.pack.BlobPacker;
 import net.allenpixel.obfuscator.nativetool.pack.BuildSeed;
 import net.allenpixel.obfuscator.nativetool.rewrite.JarRewriter;
+import net.allenpixel.obfuscator.nativetool.rewrite.NativeLoaderRenamer;
 import net.allenpixel.obfuscator.vmtool.StubEmitter;
 import net.allenpixel.obfuscator.vmtool.VmRewriter;
 import net.allenpixel.obfuscator.nativeaot.DirectNativeMode;
@@ -195,15 +196,22 @@ public final class ProtectionProcessor {
           +"\ncoupleEnvelope="+coupleEnvelope+"\nenv="+envTag+"\nseed="+seedTag+"\n";
   String toolHash=hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(Paths.get(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI()))));
   String identity=toolHash+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(concat(canonicalJarDigest(current),(idMeta+idSel).getBytes(StandardCharsets.UTF_8))));
+   NativeLoaderRenamer loaderRenamer = new NativeLoaderRenamer(nativeSeed);
    JarRewriter rw=(natRt
     ?new JarRewriter(selection.resolved.values(),java.util.Collections.emptySet(),vmInjected,
         java.util.Collections.singleton(vmInjectedPool),javaOnlyRuntimeClasses(vmResult,frameMode),nativeMode,nativeSeed)
     :new JarRewriter(selection.resolved.values(),vmInjected,java.util.Collections.emptySet(),
         java.util.Collections.emptySet(),java.util.Collections.emptySet(),nativeMode,nativeSeed))
-    .withNativeVmSelected(nvmSelection.resolved.values());
+    .withNativeVmSelected(nvmSelection.resolved.values())
+    .withLoaderRenamer(loaderRenamer);
    capability.nativeStage(rw,vmResult);
    rw.run(current.toString(),candidate.toString());
-   Map<String,byte[]> extras=loaderClasses();String generated=null;Toolchain compiler=null;
+   Map<String,byte[]> rawLoaders=loaderClasses();
+   Map<String,byte[]> extras=new LinkedHashMap<>();
+   for(Map.Entry<String,byte[]> le:rawLoaders.entrySet()) {
+    extras.put(loaderRenamer.renameEntryName(le.getKey()), loaderRenamer.renameLoaderClass(le.getValue()));
+   }
+   String generated=null;Toolchain compiler=null;
    if(!opts.containsKey("merge")) {
     compiler=Toolchain.find(opts.getOrDefault("cc","auto"));if(compiler==null)throw new IllegalStateException("No C compiler found");
     int size=4;for(byte[] b:rw.conversion().codeBlobs)size+=b.length;
@@ -233,8 +241,9 @@ public final class ProtectionProcessor {
             codeSealed,BlobPacker.maskKey(codeKey,codeMask),codeMask,codeNonce,
             strSealed,BlobPacker.maskKey(strKey,strMask),strMask,strNonce,
             rw.directFunctions(),
-            nvmCount,nvmSealed,nvmKeyMasked,nvmMask,nvmNonce).emit();
+            nvmCount,nvmSealed,nvmKeyMasked,nvmMask,nvmNonce,loaderRenamer).emit();
    }
+   Map<String,String> nativeResourceMap=new LinkedHashMap<>();
    for(String target:targets) {
     Path dir=opts.containsKey("merge")?Paths.get(opts.get("merge")).resolve(target):work.resolve(target);byte[] packed;
     String bootRes=Toolchain.reflectResourceFor(target);
@@ -256,17 +265,27 @@ public final class ProtectionProcessor {
      Files.write(dir.resolve("native.bin"),packed);
      String idLine=identity+"\n"+target+"\n"+hex(MessageDigest.getInstance("SHA-256").digest(packed));
      if(bootRes!=null) {
-      byte[] bootDll=compiler.compileReflectBootstrap(dir,resource("lira_reflect.c"),nativeCacheDir);
+      byte[] bootDll=compiler.compileReflectBootstrap(dir,resource("lira_reflect.c"),nativeCacheDir,loaderRenamer);
       bootPacked=BlobPacker.pack(bootDll);
       Files.write(dir.resolve("reflect.bin"),bootPacked);
       idLine+="\nreflect:"+hex(MessageDigest.getInstance("SHA-256").digest(bootPacked));
      }
      Files.writeString(dir.resolve("identity.txt"),idLine,StandardCharsets.UTF_8);
     }
-    extras.put("net/allenpixel/obfuscator/nativeloader/"+Toolchain.resourceFor(target),packed);
-    if(bootRes!=null&&bootPacked!=null)extras.put("net/allenpixel/obfuscator/nativeloader/"+bootRes,bootPacked);
+    String resPath=loaderRenamer.resourcePathFor(target);
+    extras.put(resPath,packed);
+    nativeResourceMap.put(target,resPath);
+    if(bootRes!=null&&bootPacked!=null) {
+     String bootPath=loaderRenamer.reflectResourcePathFor(target);
+     extras.put(bootPath,bootPacked);
+     nativeResourceMap.put(target+"-boot",bootPath);
+    }
     System.out.println("[lira-native] packaged "+target);
    }
+   capability.root.put("nativeLoaderPackage",loaderRenamer.pkg);
+   capability.root.put("nativeLoaderClass",loaderRenamer.loaderClass);
+   capability.root.put("nativeLoaderMethods",loaderRenamer.methodReceiptMap());
+   capability.root.put("nativeResources",nativeResourceMap);
    JarRewriter.addToJar(candidate.toString(),extras);
    try(JarFile jar=new JarFile(candidate.toFile())){for(String key:extras.keySet())if(jar.getEntry(key)==null)throw new IllegalStateException("Missing resource: "+key);}
    Files.writeString(work.resolve("conversion-report.txt"),"input-sha256="+hex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(current)))+"\n"+report,StandardCharsets.UTF_8);

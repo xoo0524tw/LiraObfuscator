@@ -90,9 +90,42 @@ static void cleanup_image(unsigned char* base, fnj_dllmain_t dllmain, int attach
     VirtualFree(base, 0, MEM_RELEASE);
 }
 
+#ifndef LIRA_LOADER_CLASS
+#define LIRA_LOADER_CLASS "net/allenpixel/obfuscator/nativeloader/NativeLoader"
+#endif
+#ifndef LIRA_M_RLOAD
+#define LIRA_M_RLOAD "reflectLoad"
+#endif
+#ifndef LIRA_M_RREG
+#define LIRA_M_RREG "reflectRegister"
+#endif
+#ifndef LIRA_M_RENV
+#define LIRA_M_RENV "reflectEnvelope"
+#endif
+#ifndef LIRA_CORE_REG
+#define LIRA_CORE_REG "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_registerNatives1"
+#endif
+#ifndef LIRA_CORE_ENV
+#define LIRA_CORE_ENV "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_envelope0"
+#endif
+
+static jboolean JNICALL lira_reflect_load(JNIEnv* env, jclass clazz, jbyteArray peBytes);
+static void JNICALL lira_reflect_register(JNIEnv* env, jclass clazz, jclass target);
+static jlong JNICALL lira_reflect_envelope(JNIEnv* env, jclass clazz);
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     (void)reserved;
     g_vm = vm;
+    JNIEnv* env = NULL;
+    if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_8) != JNI_OK || !env) return JNI_ERR;
+    jclass cls = (*env)->FindClass(env, LIRA_LOADER_CLASS);
+    if (!cls) return JNI_ERR;
+    static const JNINativeMethod methods[] = {
+        { (char*)LIRA_M_RLOAD, (char*)"([B)Z", (void*)&lira_reflect_load },
+        { (char*)LIRA_M_RREG,  (char*)"(Ljava/lang/Class;)V", (void*)&lira_reflect_register },
+        { (char*)LIRA_M_RENV,  (char*)"()J", (void*)&lira_reflect_envelope },
+    };
+    if ((*env)->RegisterNatives(env, cls, methods, 3) != 0) return JNI_ERR;
     return JNI_VERSION_1_8;
 }
 
@@ -115,7 +148,7 @@ JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* reserved) {
     atomic_flag_clear_explicit(&g_load_lock, memory_order_release);
 }
 
-JNIEXPORT jboolean JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_reflectLoad(
+static jboolean JNICALL lira_reflect_load(
         JNIEnv* env, jclass clazz, jbyteArray peBytes) {
     (void)clazz;
     if (!peBytes || !g_vm) return JNI_FALSE;
@@ -298,10 +331,8 @@ JNIEXPORT jboolean JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoa
         /* Locate required core exports before protecting headers */
         fnj_onload_t coreOnLoad = (fnj_onload_t)find_export(base, imageSize, opt, "JNI_OnLoad");
         fnj_onunload_t coreOnUnload = (fnj_onunload_t)find_export(base, imageSize, opt, "JNI_OnUnload");
-        fnj_reg1_t coreReg1 = (fnj_reg1_t)find_export(base, imageSize, opt,
-                "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_registerNatives1");
-        fnj_env0_t coreEnv0 = (fnj_env0_t)find_export(base, imageSize, opt,
-                "Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_envelope0");
+        fnj_reg1_t coreReg1 = (fnj_reg1_t)find_export(base, imageSize, opt, LIRA_CORE_REG);
+        fnj_env0_t coreEnv0 = (fnj_env0_t)find_export(base, imageSize, opt, LIRA_CORE_ENV);
         if (!coreOnLoad || !coreReg1 || !coreEnv0) break;
 
         /* Erase MZ magic signature, protect headers first, then apply strict W^X section protections */
@@ -364,7 +395,7 @@ JNIEXPORT jboolean JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoa
     return ok;
 }
 
-JNIEXPORT void JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_reflectRegister(
+static void JNICALL lira_reflect_register(
         JNIEnv* env, jclass clazz, jclass target) {
     fnj_reg1_t fn = (fnj_reg1_t)(void*)atomic_load_explicit(&g_core_reg, memory_order_acquire);
     if (fn) {
@@ -375,7 +406,7 @@ JNIEXPORT void JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_
     }
 }
 
-JNIEXPORT jlong JNICALL Java_net_allenpixel_obfuscator_nativeloader_NativeLoader_reflectEnvelope(
+static jlong JNICALL lira_reflect_envelope(
         JNIEnv* env, jclass clazz) {
     fnj_env0_t fn = (fnj_env0_t)(void*)atomic_load_explicit(&g_core_env, memory_order_acquire);
     return fn ? fn(env, clazz) : 0LL;

@@ -35,6 +35,7 @@ public final class CEmitter {
     private final byte[] nvmKeyMasked;
     private final int nvmKeyMask;
     private final byte[] nvmNonce;
+    private final net.allenpixel.obfuscator.nativetool.rewrite.NativeLoaderRenamer loaderRenamer;
 
     /** Bit-identical expected clean integrity token shared with jnic_interp.c fnj_init(). */
     public static long expectedIntegrityToken(int codeKeyMask, int strKeyMask, int nvmKeyMask) {
@@ -91,6 +92,17 @@ public final class CEmitter {
                     BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce,
                     java.util.Map<Integer, String> directFunctions,
                     int nvmCount, BlobPacker.SealedBlob nvmBlob, byte[] nvmKeyMasked, int nvmKeyMask, byte[] nvmNonce) {
+        this(conv, classRecs, codeBlob, codeKeyMasked, codeKeyMask, codeNonce,
+                strBlob, strKeyMasked, strKeyMask, strNonce, directFunctions,
+                nvmCount, nvmBlob, nvmKeyMasked, nvmKeyMask, nvmNonce, null);
+    }
+
+    public CEmitter(Conversion conv, List<ClassRec> classRecs,
+                    BlobPacker.SealedBlob codeBlob, byte[] codeKeyMasked, int codeKeyMask, byte[] codeNonce,
+                    BlobPacker.SealedBlob strBlob, byte[] strKeyMasked, int strKeyMask, byte[] strNonce,
+                    java.util.Map<Integer, String> directFunctions,
+                    int nvmCount, BlobPacker.SealedBlob nvmBlob, byte[] nvmKeyMasked, int nvmKeyMask, byte[] nvmNonce,
+                    net.allenpixel.obfuscator.nativetool.rewrite.NativeLoaderRenamer loaderRenamer) {
         this.conv = conv;
         this.classRecs = classRecs;
         this.codeBlob = codeBlob;
@@ -107,6 +119,7 @@ public final class CEmitter {
         this.nvmKeyMasked = nvmKeyMasked != null ? nvmKeyMasked : new byte[32];
         this.nvmKeyMask = nvmKeyMask;
         this.nvmNonce = nvmNonce != null ? nvmNonce : new byte[12];
+        this.loaderRenamer = loaderRenamer;
     }
 
     public String emit() {
@@ -293,32 +306,40 @@ public final class CEmitter {
         else for (int ci = 0; ci < classRecs.size(); ci++) b.append("fnj_reg_").append(ci).append(",\n");
         b.append("};\n\n");
 
+        String envExport = loaderRenamer != null ? loaderRenamer.cCoreEnvExport : ("Java_" + LOADER_CLASS.replace('/', '_') + "_envelope0");
+        String regExport = loaderRenamer != null ? loaderRenamer.cCoreRegExport : ("Java_" + LOADER_CLASS.replace('/', '_') + "_registerNatives1");
+
+        b.append("JNIEXPORT jlong JNICALL ").append(envExport).append("(JNIEnv* env, jclass clazz) {\n")
+         .append("    (void)env; (void)clazz;\n")
+         .append("    return (jlong)fnj_integrity_state();\n")
+         .append("}\n\n");
+
+        b.append("JNIEXPORT void JNICALL ").append(regExport).append("(JNIEnv* env, jclass clazz, jclass target) {\n")
+         .append("    (void)clazz;\n")
+         .append("    fnj_register_target(env, target, fnj_reg_name_idx, fnj_reg_fns, ")
+         .append(classRecs.size()).append(");\n")
+         .append("}\n\n");
+
         b.append("JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {\n")
          .append("    JNIEnv* env;\n")
          .append("    (void)reserved;\n")
          .append("    if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_8) != JNI_OK) return JNI_ERR;\n")
-         .append("    if (fnj_init(env) != 0) return JNI_ERR;\n")
-         .append("    return JNI_VERSION_1_8;\n")
+         .append("    if (fnj_init(env) != 0) return JNI_ERR;\n");
+        if (loaderRenamer != null) {
+            b.append("    jclass lcls = (*env)->FindClass(env, \"").append(loaderRenamer.loaderClass).append("\");\n")
+             .append("    if (!lcls) return JNI_ERR;\n")
+             .append("    static const JNINativeMethod lmethods[] = {\n")
+             .append("        { (char*)\"").append(loaderRenamer.mRegisterNatives1).append("\", (char*)\"(Ljava/lang/Class;)V\", (void*)&").append(regExport).append(" },\n")
+             .append("        { (char*)\"").append(loaderRenamer.mEnvelope0).append("\", (char*)\"()J\", (void*)&").append(envExport).append(" },\n")
+             .append("    };\n")
+             .append("    if ((*env)->RegisterNatives(env, lcls, lmethods, 2) != 0) return JNI_ERR;\n");
+        }
+        b.append("    return JNI_VERSION_1_8;\n")
          .append("}\n\n");
 
         b.append("JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* reserved) {\n")
          .append("    JNIEnv* env; (void)reserved;\n")
          .append("    if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_8) == JNI_OK) fnj_dispose(env);\n")
-         .append("}\n\n");
-
-        b.append("JNIEXPORT jlong JNICALL Java_")
-         .append(LOADER_CLASS.replace('/', '_'))
-         .append("_envelope0(JNIEnv* env, jclass clazz) {\n")
-         .append("    (void)env; (void)clazz;\n")
-         .append("    return (jlong)fnj_integrity_state();\n")
-         .append("}\n\n");
-
-        b.append("JNIEXPORT void JNICALL Java_")
-         .append(LOADER_CLASS.replace('/', '_'))
-         .append("_registerNatives1(JNIEnv* env, jclass clazz, jclass target) {\n")
-         .append("    (void)clazz;\n")
-         .append("    fnj_register_target(env, target, fnj_reg_name_idx, fnj_reg_fns, ")
-         .append(classRecs.size()).append(");\n")
          .append("}\n");
 
         return b.toString();

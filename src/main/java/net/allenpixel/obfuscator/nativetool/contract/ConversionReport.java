@@ -285,6 +285,9 @@ public final class ConversionReport {
     }
     private static void verifyPool(VmRewriter.Result vm, byte[] packed, JarRewriter nativePass) {
         ClassFile before = ClassReader.parse(vm.poolBytes), after = ClassReader.parse(packed);
+        if (nativePass != null && nativePass.loaderRenamer() != null) {
+            nativePass.loaderRenamer().remapReferences(before);
+        }
         for (int i = 1; i < before.cp.size(); i++) {
             Cp a = before.cp.get(i), b = after.cp.get(i);
             if (a == null && b == null) continue;

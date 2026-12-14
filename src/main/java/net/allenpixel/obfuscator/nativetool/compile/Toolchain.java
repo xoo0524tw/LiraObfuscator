@@ -90,16 +90,35 @@ public final class Toolchain {
         return target.startsWith("windows") ? "native_x64_windows_boot.bin" : null;
     }
     public byte[] compileReflectBootstrap(Path workDir, byte[] reflectC) throws Exception {
-        return compileReflectBootstrap(workDir, reflectC, null);
+        return compileReflectBootstrap(workDir, reflectC, null, null);
     }
 
     public byte[] compileReflectBootstrap(Path workDir, byte[] reflectC, Path sharedZigCacheDir) throws Exception {
+        return compileReflectBootstrap(workDir, reflectC, sharedZigCacheDir, null);
+    }
+
+    public byte[] compileReflectBootstrap(Path workDir, byte[] reflectC, Path sharedZigCacheDir,
+                                          net.allenpixel.obfuscator.nativetool.rewrite.NativeLoaderRenamer renamer) throws Exception {
         String host = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String arch = System.getProperty("os.arch");
         if (!isZig && (!host.contains("win") || !(arch.equals("amd64") || arch.equals("x86_64"))))
             throw new IllegalArgumentException("Cross compilation requires zig");
         Files.createDirectories(workDir);
-        Files.write(workDir.resolve("lira_reflect.c"), reflectC);
+        if (renamer != null) {
+            String header = "#define LIRA_LOADER_CLASS \"" + renamer.loaderClass + "\"\n"
+                    + "#define LIRA_M_RLOAD \"" + renamer.mReflectLoad + "\"\n"
+                    + "#define LIRA_M_RREG \"" + renamer.mReflectRegister + "\"\n"
+                    + "#define LIRA_M_RENV \"" + renamer.mReflectEnvelope + "\"\n"
+                    + "#define LIRA_CORE_REG \"" + renamer.cCoreRegExport + "\"\n"
+                    + "#define LIRA_CORE_ENV \"" + renamer.cCoreEnvExport + "\"\n";
+            byte[] hb = header.getBytes(StandardCharsets.UTF_8);
+            byte[] combined = new byte[hb.length + reflectC.length];
+            System.arraycopy(hb, 0, combined, 0, hb.length);
+            System.arraycopy(reflectC, 0, combined, hb.length, reflectC.length);
+            Files.write(workDir.resolve("lira_reflect.c"), combined);
+        } else {
+            Files.write(workDir.resolve("lira_reflect.c"), reflectC);
+        }
         String md = "#ifndef LIRA_JNI_MD_H\n#define LIRA_JNI_MD_H\n"
                 + "#define JNIEXPORT __declspec(dllexport)\n#define JNIIMPORT __declspec(dllimport)\n"
                 + "#define JNICALL\ntypedef int jint;\ntypedef long long jlong;\ntypedef signed char jbyte;\n#endif\n";

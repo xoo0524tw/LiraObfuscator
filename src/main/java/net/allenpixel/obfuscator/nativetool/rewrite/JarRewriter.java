@@ -39,8 +39,8 @@ import java.util.jar.JarOutputStream;
  */
 public final class JarRewriter {
     public static final String LOADER_PKG = "net/allenpixel/obfuscator/nativeloader";
-    private static final String PROXY_NAME = "__fnj_clinit__";
     private static final int ACC_BRIDGE = 0x0040, ACC_SYNTHETIC = 0x1000;
+    private NativeLoaderRenamer loaderRenamer;
 
     public static final class Stats {
         public int classesScanned, classesConverted, methodsConverted;
@@ -132,6 +132,15 @@ public final class JarRewriter {
     public void run(String inJar, String outJar) throws Exception {
         try (BytecodeGuard.Scope scope = BytecodeGuard.input(inJar)) { runVerified(inJar, outJar); }
     }
+    public JarRewriter withLoaderRenamer(NativeLoaderRenamer renamer) {
+        this.loaderRenamer = renamer;
+        return this;
+    }
+
+    public NativeLoaderRenamer loaderRenamer() {
+        return loaderRenamer;
+    }
+
     private void runVerified(String inJar, String outJar) throws Exception {
         inputSha256 = net.allenpixel.obfuscator.nativetool.contract.ConversionReport.hash(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(inJar)));
         Map<String, byte[]> out = new LinkedHashMap<>();
@@ -150,9 +159,13 @@ public final class JarRewriter {
                     ClassFile cf = ClassReader.parse(data);
                     inputClassHashes.put(cf.className(),net.allenpixel.obfuscator.nativetool.contract.ConversionReport.hash(data));
                     stats.classesScanned++;
+                    boolean remapped = loaderRenamer != null && loaderRenamer.remapReferences(cf);
                     CEmitter.ClassRec rec = multiRelease.hasVersion(cf.className()) ? null : process(cf);
-                    if (rec != null) {
-                        stats.classesConverted++;
+                    if (rec != null && loaderRenamer != null) {
+                        remapped |= loaderRenamer.remapReferences(cf);
+                    }
+                    if (rec != null || remapped) {
+                        if (rec != null) stats.classesConverted++;
                         data = net.allenpixel.obfuscator.nativetool.classfile.ClassWriter.write(cf);
                     }
                 }
@@ -428,8 +441,10 @@ public final class JarRewriter {
     }
 
     private int registerLoaderRef(ClassFile cf) {
-        int cls = cf.addClassRef(cf.addUtf8(CEmitter.LOADER_CLASS));
-        return cf.addMemberRef(Cp.METHODREF, cls, cf.addUtf8("registerNatives0"), cf.addUtf8("(Ljava/lang/Class;)V"));
+        String loaderCls = loaderRenamer != null ? loaderRenamer.loaderClass : CEmitter.LOADER_CLASS;
+        String regMethod = loaderRenamer != null ? loaderRenamer.mRegisterNatives0 : "registerNatives0";
+        int cls = cf.addClassRef(cf.addUtf8(loaderCls));
+        return cf.addMemberRef(Cp.METHODREF, cls, cf.addUtf8(regMethod), cf.addUtf8("(Ljava/lang/Class;)V"));
     }
 
     private static void stripCode(ClassFile.Member m) {

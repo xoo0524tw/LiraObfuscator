@@ -61,13 +61,13 @@ public final class NativeLoader {
             if (!arch.equals("amd64") && !arch.equals("x86_64"))
                 throw new IllegalStateException("Unsupported architecture: " + arch + "; native trial requires x64 JVM");
             boolean isWin = os.contains("win");
-            String res;
-            if (isWin) res = "native_x64_windows.bin";
-            else if (os.contains("mac") || os.contains("darwin")) res = "native_x64_macos.bin";
-            else if (os.contains("linux")) res = "native_x64_linux.bin";
+            String resPath;
+            if (isWin) resPath = "/net/allenpixel/obfuscator/nativeloader/native_x64_windows.bin";
+            else if (os.contains("mac") || os.contains("darwin")) resPath = "/net/allenpixel/obfuscator/nativeloader/native_x64_macos.bin";
+            else if (os.contains("linux")) resPath = "/net/allenpixel/obfuscator/nativeloader/native_x64_linux.bin";
             else throw new IllegalStateException("Unsupported operating system: " + os);
 
-            byte[] enc = read("/net/allenpixel/obfuscator/nativeloader/" + res);
+            byte[] enc = read(resPath);
             byte[] lib = ChaCha20.unpack(enc);
             try {
                 if (isWin && !Boolean.getBoolean("lira.native.noReflect") && tryReflectiveLoad(lib)) {

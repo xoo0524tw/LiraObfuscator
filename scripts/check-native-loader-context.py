@@ -24,8 +24,11 @@ def main():
     passed,error,cmd=d.convert("native",inputs/"plain.jar",artifact,work,selection,20261012,out/"convert.log",selection)
     assert passed is True,error
     receipt=next(work.glob("run-*/capability-report.json"));assert not d.verify_receipt(artifact,receipt,"legacy-native",[identity],native_input=inputs/"plain.jar")
-    assert json.loads(receipt.read_text(encoding="utf-8"))["nativeLoaderContext"]=="single-artifact-and-loader/registration-checked"
-    source=inputs/"ParentProbe.java";source.write_text('public class ParentProbe { public static void main(String[] a) throws Exception { if(a.length>0) Class.forName("net.allenpixel.obfuscator.nativeloader.NativeLoader").getMethod("registerNatives0",Class.class).invoke(null,ParentProbe.class); else System.out.println(Class.forName("diff.SharedRuntimeLoaders$Payload").getMethod("read").invoke(null)); } }',encoding="utf-8")
+    receipt_data=json.loads(receipt.read_text(encoding="utf-8"))
+    assert receipt_data["nativeLoaderContext"]=="single-artifact-and-loader/registration-checked"
+    loader_cls=receipt_data.get("nativeLoaderClass","net/allenpixel/obfuscator/nativeloader/NativeLoader").replace("/",".")
+    reg_method=receipt_data.get("nativeLoaderMethods",{}).get("registerNatives0","registerNatives0")
+    source=inputs/"ParentProbe.java";source.write_text(f'public class ParentProbe {{ public static void main(String[] a) throws Exception {{ if(a.length>0) Class.forName("{loader_cls}").getMethod("{reg_method}",Class.class).invoke(null,ParentProbe.class); else System.out.println(Class.forName("diff.SharedRuntimeLoaders$Payload").getMethod("read").invoke(null)); }} }}',encoding="utf-8")
     code,text,timeout=d.run([str(d.javac_exe()),"--release","8","-d",str(classes),str(source)],out,60)
     d.write_output(out/"javac.log",text);assert code==0 and not timeout
     rows=[]
