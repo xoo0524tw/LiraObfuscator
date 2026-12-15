@@ -76,10 +76,6 @@ public class FieldInfo extends AbstractFieldInfo {
                 this.attributes = ((net.allenpixel.obfuscator.core.classfile.attribute.Attribute[]) (arrayList.toArray(attributes1)));
                 this.attributeCount = this.attributes.length;
             }
-
-            if (this.isEnum()) {
-                this.setEnum();
-            }
         }
     }
 
