@@ -114,7 +114,7 @@ java -jar build/libs/lira.jar protect --in obf.jar --out out.jar --vm-select vm.
 2. **反射入口**：`LiraUtils.getEngineClassName()` 由 `Engine.class.getName()` 取得名稱；調整入口時同步驗證 CLI 與嵌入 API。
 3. **字串形式的類名引用**:grep `net.allenpixel.obfuscator`(含 `/` 與 `.` 兩種形式)清查,特別注意反射與資源路徑(`net/allenpixel/obfuscator/000.html` 等)。
 4. **runtime 資源**：Native／VM 的 loader class 打包路徑與注入描述必須同步；舊二進位範本僅保留於歷史目錄，不作執行期輸入。
-5. IDEA:Gradle 專案名在 `settings.gradle`(`rootProject.name='lira'`),同步後模組會自動叫 lira;run configuration 在 `.idea/runConfigurations/start.xml`(跑 `runJar` task)。
+5. IDEA:Gradle 專案名在 `settings.gradle`(`rootProject.name='LiraObfuscator'`),同步後模組會自動叫 LiraObfuscator;run configuration 在 `.idea/runConfigurations/start.xml`(跑 `runJar` task)。
 
 ## 收尾清單(可擇期)
 
