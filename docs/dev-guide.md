@@ -1,122 +1,117 @@
-# Lira 開發指南
+# Lira 開發與使用指南
 
-## 環境
+## 1. 環境需求
 
-- JDK 17 用於工具建置、GUI、CLI 與 API／Ant 主機；工具編譯目標為 Java 17。注入 runtime 與註解另以 release 8 編譯，Java 8 輸出另由真實 Java 8 JVM 驗證。
-- Gradle wrapper 8.14.5,不需另外安裝 Gradle。
-- 選用檔案 `lib/lira-runtime.jar`、`lib/lira-residue.jar` 目前不存在,存在時會被併入 fat jar;編譯不依賴它們。
+- **必備**：JDK 17+（負責建置工具與執行主機 JVM；Gradle Wrapper 版本為 8.14.5，無須額外安裝 Gradle）。
+- **選用（完整整合與 Native 測試）**：
+  - **JDK 8**：用於驗證以 `--release 8` 編譯的注入 runtime 與註解相容性（透過環境變數 `LIRA_JAVA8` 或 Gradle 參數 `-Pp2Java8=<path-to-java8>` 指定）。
+  - **Zig / C 編譯器**：Native 保護模式編譯共用 C 執行期動態庫時需要（透過 `LIRA_CC` 或系統 `PATH` 中的 `zig` 偵測）。
+  - **Python 3**（僅用標準庫）：執行打包契約、差分語意驗證與基準摘要腳本。
 
-## 常用指令
+## 2. 建置與驗證指令
 
-```bash
-./gradlew compileJava        # 快速編譯檢查
-./gradlew jar                # 產出 build/libs/lira.jar
-java -jar build/libs/lira.jar                # GUI
-java -jar build/libs/lira.jar -v 腳本檔      # CLI
-java -jar build/libs/lira.jar -p 腳本檔      # 只解析腳本
-```
-
-## 煙霧測試 SOP
-
-用 `demo/SnakeGame.jar`(內含 jar-in-jar loader,共 14 個類別):
-
-腳本 `build/smoke/smoke.lira`:
-
-```
-open        "demo/SnakeGame.jar";
-trim        deleteSourceFileAttributes=true
-            deleteAnnotationAttributes=true;
-obfuscate   obfuscateFlow=light
-            encryptStringLiterals=normal
-            exceptionObfuscation=light
-            lineNumbers=delete
-            changeLogFileOut="build/smoke/change.log";
-saveAll     archiveCompression=all "build/smoke/SnakeGame_lira.jar";
-```
-
-執行(在 repo 根目錄):
+### 僅需 JDK 17（開箱即用）
 
 ```bash
-java -jar build/libs/lira.jar -l build/smoke/run.log -tl build/smoke/trim.log build/smoke/smoke.lira
+./gradlew :compileJava     # 快速編譯檢查
+./gradlew :jar             # 產出單一工具 build/libs/lira.jar
+./gradlew :unitCheck       # 執行 12 項純 JDK 17 核心單元驗證
 ```
 
-通過標準:`Terminating normally`、產出 jar(類別已改名)與 changelog。改完任何 pass 程式碼後建議跑一次,並可用 `demo/original-zkm27-obf-demo/` 與 `demo/open-zkm27-obf-demo/` 的 A/B 對照組比對輸出行為。
+### 搭配 Java 8 驗證執行期與打包契約
 
-### 目前實測結果(2026-09-28,JDK 17)
+```bash
+# Linux / macOS
+export LIRA_JAVA8=/path/to/jdk8/bin/java
+./gradlew :java8RuntimeCheck :verifyUnifiedPackaging
 
-- `obfuscateFlow=none` 與 `light`:完整通過,輸出正常。
-- `normal`:在 `Window.class` 的方法上觸發 **Stack mismatch** 致命錯誤 —— 這是重建版流程分析器對古董位元組碼(SnakeGame 無 stack map frames)的**既有 bug,與更名無關**。對現代位元組碼(Tenacity)待驗證。重現:`obfuscateFlow=normal` 即可。
-- trim 階段的 13 個 javax.*(xml.bind/persistence/ejb)錯誤:**無害雜訊**——內建預設排除規則引用的 JavaEE 註解在 JDK 11+ 已移除。想消掉可提供自訂 `-de` 預設排除檔。
+# Windows PowerShell
+$env:LIRA_JAVA8 = 'C:\path\to\jdk8\bin\java.exe'
+.\gradlew.bat :java8RuntimeCheck :verifyUnifiedPackaging
+```
 
-## 腳本語法重點
-
-- 一句一分號;`key=value`;延續行用縮進;支援 `${property}`;字串可用雙引號。
-- 排除語句的樣式語法:`public *.^* com.example.*`(`^` 表示「含子類別」之類的深度修飾,詳見 GUI 內建說明頁 000-047.html)。
-- `obfuscate` 常用參數:`obfuscateFlow`、`exceptionObfuscation`、`encryptStringLiterals`、`encryptIntegerConstants`、`encryptLongConstants`、`obfuscateReferences`、`methodParameterChanges`、`changeLogFileIn/Out`、`lineNumbers`、`localVariables`、`methodParameters`、`newNamesPrefix`、`newNameCharacters`、`collapsePackagesWithDefault`、`autoReflectionHandling`。
-- 混淆外部函式庫類專案(如遊戲客戶端)時:把反射接觸面用 `exclude` 保護、序列化類別加 `existingSerializedClasses`、反射字串靠 `autoReflectionHandling=auto` 兜底。
-
-## 除錯
-
-- 日誌:`-l`/`-tl`;詳細模式 `-v` 會列出 obfuscate 的完整參數表(排錯時非常有用)。
-- `HiddenOptionFlags`(`core/config/HiddenOptionFlags.java`)有多個隱藏開關:`PARSE_ONLY`、`DEBUG_REDIRECT_OUT`(把 stdout 導到檔案)、`DETERMINISTIC_OUTPUT`(輸出順序確定化,利於 diff)、`SHOW_EXPIRY_ERROR_CODES`。
-- GUI 也內建 stack trace 翻譯器與 ProGuard mapping 轉換工具(`net.allenpixel.obfuscator.LiraStackTraceTranslate`、`LiraProGuardTranslate` 是獨立可執行主類別)。
-
-## lira-native(JNIC 式原生轉換)與 lira-vm(VMP 式虛擬化)使用方式
-
-Windows 的可重跑環境與正式效能測試見 [benchmark/README.md](../benchmark/README.md)。執行
-`./scripts/setup-env.ps1` 可偵測本機 JDK 17、安裝經 SHA-256 驗證的 Zig 0.15.2，並建置 JMH。
-新 PowerShell 工作階段用 `. ./scripts/environment.ps1` 啟用環境；`Invoke-LiraGradle` 使用 Gradle 8.14.5。
-`./scripts/run-benchmarks.ps1 -Profile Full` 會測量五種模式，保留原始結果與配置量。
-
-VM／Native 已併入根模組，使用同一個 `lira.jar` 處理 Lira 前端輸出的 JAR。`protect` 子命令
-可在同一次呼叫依序執行 VM → Native；明確類別入口仍為 `net.allenpixel.obfuscator.nativetool.Main`。
+### Windows 完整環境輔助腳本
 
 ```powershell
+# 偵測 JDK 17、下載並驗證 Zig 工具鏈，並建置工具與基準套件
+./scripts/setup-env.ps1
+
+# 在新 PowerShell 工作階段載入 JAVA_HOME、LIRA_CC 與輔助函式
 . ./scripts/environment.ps1
-Invoke-LiraGradle :jar
+Invoke-LiraGradle :jar :unitCheck
 
-# 純虛擬化(白名單;改名過的 jar 用 --vm-mapping 餵 Lira change log 解析原名)
-java -jar build/libs/lira.jar protect --in in.jar --out out.jar --vm-select methods.txt
-
-# 對已混淆 JAR 依序執行 VM 與 Native；選取檔沿用原始方法名。
-java -jar build/libs/lira.jar protect --in obf.jar --out out.jar --vm-select vm.txt --vm-mapping change.log --select nat.txt --mapping change.log --targets windows-x64 --cc '<zig.exe 路徑>'
-
-# 建議清單(不輸出 jar):--vm-suggest [--vm-annotation ...]
+# 完整驗證套件（需提供 Java 8 與 Zig）
+Invoke-LiraGradle :check --no-daemon '-Pp2Java8=<path-to-java8>'
 ```
 
-選取使用註解時可改用 `--vm-annotation net.allenpixel.obfuscator.annotation.Virtualize`。本節後段含早期 v1 設計說明；現行能力拒絕、選取分母與已驗證範圍以 [PROGRESS.md](Native-Optimize-Project/PROGRESS.md) 及每次 capability 報告為準。
+> 若需要將 Gradle cache 與暫存檔隔離在專案 `.tools/` 目錄下，可於載入 `environment.ps1` 前設定 `$env:LIRA_ISOLATE_TOOLS = '1'`。
 
-- **選取**:`--vm-select` 檔案格式 `Class#name#desc`(原名,經 mapping 解析);`--vm-annotation`
-  掃 `@net.allenpixel.obfuscator.annotation.Virtualize`(類級=全方法)與方法級 `@DoNotVirtualize` 否決;
-  自動啟發式只產生建議清單,不自動套用。
-- **Phase 3 效能與防護開關**:`--vm-no-shuffle`(關基本塊重排)、`--vm-no-fold`(關立即值折疊)、
-  `--vm-nativeize-runtime`(VM 執行期類別自身進 DLL——隱藏解譯器 bytecode 的保護選項,預設關)。
-  完整性抽檢與每方法暫存器編號隨機化恆開(成本近零)。回傳路徑零裝箱(primitive 走原始位元槽)。
-- **lira-vm 原理**:JVM 棧式 bytecode → 自訂暫存器 ISA(每 build 隨機 opcode 重排);程式流
-  keystream 加密 + char-pair 打包存進 CodePool 類別;執行期純 Java 8(零裝箱、大 switch 分派);
-  每指令明文消失、跳轉全用虛擬 pc;建構子經 Unsafe.allocateInstance + 真建構子;super 呼叫經
-  自動產生的橋接方法;執行期類別套件/名稱每 build 隨機化。
-- **限制(v1)**:invokedynamic/JSR/RET 方法留 Java(自動降級,永不失敗;注意 Java 9+ 目標的
-  字串串接會編成 indy——release 8 目標走 StringBuilder 鏈,可正常虛擬化);`<init>`/`<clinit>`
-  不轉;ldc MethodHandle/MethodType 留 Java;巨串常數(>60KB)留 Java。虛擬化方法慢 10~百倍,
-  **勿用於熱迴圈**,主標的為授權驗證類小方法。
-- **synchronized 方法可虛擬化**:stub 保留 synchronized 旗標,monitor 由 JVM 進入 stub 時取得,
-  解譯全程在 monitor 內;方法「內部」的 synchronized 區塊由 VM 以 ReentrantLock 模擬(異常路徑
-  會排空未釋放的鎖)。白名單條目匹配不到任何方法時建置直接失敗(內部類用 `$` 二元名)。
-- **lira-native 原理**(JNIC):方法體序列化 + CP 重映射 → keystream 加密 → zig/cl.exe 編譯共用 C
-  直譯器為 DLL → KBNL blob 打包 → clinit 重建 + NativeLoader 注入;改名後註冊,故必須在 Lira 之後跑。
-- **測試素材**:`differential/testapp/`；歷史 24 條輸出與三種管線的結果保留，現行合併工具資格另以新矩陣判定。原先涵蓋純 vm、註解模式、
-  Lira→vm→native 三層。微基準輸出在 stderr(`PERF vm=...ns plain=...ns`)。
+## 3. 前端混淆使用方式
 
-## 更名/品牌修改注意事項
+```bash
+# 啟動 Swing GUI
+java -jar build/libs/lira.jar
 
-1. **public class 檔名必須與類別名一致**——批次改名時用 `git mv` 同步。
-2. **反射入口**：`LiraUtils.getEngineClassName()` 由 `Engine.class.getName()` 取得名稱；調整入口時同步驗證 CLI 與嵌入 API。
-3. **字串形式的類名引用**:grep `net.allenpixel.obfuscator`(含 `/` 與 `.` 兩種形式)清查,特別注意反射與資源路徑(`net/allenpixel/obfuscator/000.html` 等)。
-4. **runtime 資源**：Native／VM 的 loader class 打包路徑與注入描述必須同步；舊二進位範本僅保留於歷史目錄，不作執行期輸入。
-5. IDEA:Gradle 專案名在 `settings.gradle`(`rootProject.name='LiraObfuscator'`),同步後模組會自動叫 LiraObfuscator;run configuration 在 `.idea/runConfigurations/start.xml`(跑 `runJar` task)。
+# 執行腳本（-v 印出完整參數與詳細日誌）
+java -jar build/libs/lira.jar -v myscript.lira
 
-## 收尾清單(可擇期)
+# 僅檢查腳本語法
+java -jar build/libs/lira.jar -p myscript.lira
 
-- 歷史工具、時間表、範本及原操作文件保留在歷史／證據目錄，不修改其既有身分。
-- 現行驗證與凍結產物方式見 `docs/Lira-Rebrand/VERIFICATION.md`；未驗證項目依進度文件記錄。
+# 指定日誌輸出
+java -jar build/libs/lira.jar -l build/run.log -tl build/trim.log myscript.lira
+```
+
+### 腳本語法重點
+- 每條語句以分號結尾，參數採用 `key=value`，支援 `//`、`/* */` 註解與 `${property}` 變數展開。
+- 常用 `obfuscate` 參數：`obfuscateFlow`、`exceptionObfuscation`、`encryptStringLiterals`、`encryptIntegerConstants`、`encryptLongConstants`、`obfuscateReferences`、`methodParameterChanges`、`changeLogFileIn`／`changeLogFileOut`、`lineNumbers`、`localVariables`、`methodParameters`、`newNamesPrefix`、`collapsePackagesWithDefault`、`autoReflectionHandling`。
+- 混淆包含大量反射或序列化的專案時，建議使用 `exclude` 保護反射入口、以 `existingSerializedClasses` 保護序列化類別，並啟用 `autoReflectionHandling=auto`。
+- 內建輔助主類別：`net.allenpixel.obfuscator.LiraStackTraceTranslate`（還原堆疊追蹤）與 `net.allenpixel.obfuscator.LiraProGuardTranslate`（ProGuard mapping 互轉）。
+
+## 4. VM 與 Native 後處理保護（`protect`）
+
+`protect` 子命令可在單次呼叫中獨立或依序套用 VM 虛擬化與 Native 保護（明確類別入口為 `net.allenpixel.obfuscator.nativetool.Main`）：
+
+```bash
+# 僅啟用 VM 虛擬化（透過白名單檔選取方法）
+java -jar build/libs/lira.jar protect \
+  --in input.jar \
+  --out protected.jar \
+  --vm-select vm-methods.txt
+
+# 透過 @Virtualize / @DoNotVirtualize 註解選取 VM 方法
+java -jar build/libs/lira.jar protect \
+  --in input.jar \
+  --out protected.jar \
+  --vm-annotation net.allenpixel.obfuscator.annotation.Virtualize
+
+# 對前端混淆後的 JAR 依序套用 VM 與 Native（帶入前端 changeLog 以原名解析選取清單）
+java -jar build/libs/lira.jar protect \
+  --in obf.jar \
+  --out protected.jar \
+  --vm-select vm.txt --vm-mapping change.log \
+  --select native.txt --mapping change.log \
+  --targets windows-x64 --cc <path-to-zig-or-cc>
+
+# 僅產生候選方法建議清單（不輸出 JAR）
+java -jar build/libs/lira.jar protect --in input.jar --vm-suggest
+```
+
+### 選取與開關說明
+- **白名單格式**：每行一個方法簽名 `ClassName#methodName#descriptor`（內部類使用 `$` 二元名）。白名單項目若未匹配到任何方法，轉換將直接報錯以防遺漏保護。
+- **註解選取**：支援類別級與方法級 `@Virtualize`，並可用 `@DoNotVirtualize` 排除個別方法。
+- **VM 選項**：
+  - `--vm-no-shuffle`：關閉基本塊重排（預設開啟）。
+  - `--vm-no-fold`：關閉立即值折疊 superinstruction（預設開啟）。
+  - `--vm-nativeize-runtime`：將支援的 VM 執行期方法進一步轉入 Native 層（預設關閉）。
+- 詳細設計與能力邊界請參閱 [vm-protection.md](vm-protection.md) 與 [native-protection.md](native-protection.md)。
+
+## 5. 差分驗證與除錯
+
+- **差分語意驗證**：`scripts/differential-check.py` 以未保護的 plain JVM 執行結果作為 oracle，逐模式核對退出碼、契約行與完整輸出（詳見 [differential/README.md](../differential/README.md)）。
+  ```bash
+  python scripts/differential-check.py --modes vm,native --out build/diff-run
+  ```
+- **效能基準測試**：使用 JMH 1.37 比較 plain、VM、Native 與混合模式的穩態吞吐量與配置量（詳見 [benchmark/README.md](../benchmark/README.md)）。
+- **前端除錯開關**：`HiddenOptionFlags`（`core/config/HiddenOptionFlags.java`）提供 `DETERMINISTIC_OUTPUT`（確定性輸出順序，方便比對產物）、`PARSE_ONLY` 與 `DEBUG_REDIRECT_OUT`。
+- **IDE 設定**：Gradle 專案名稱定義於 `settings.gradle`（`LiraObfuscator`）；IntelliJ IDEA 內建執行組態位於 `.idea/runConfigurations/start.xml`（呼叫 `:runJar`）。

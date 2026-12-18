@@ -1,43 +1,62 @@
-# Lira
+# LiraObfuscator (Lira)
 
-LiraObfuscator（Lira）是 AllenPixel 的私人 Java 位元組碼混淆／保護工具，主要用於自有專案，例如 Tenacity。正式套件為 `net.allenpixel.obfuscator`，版本由 `gradle.properties` 管理。
+LiraObfuscator（Lira）是一套面向 JVM 位元組碼的多層保護與混淆工具，整合傳統位元組碼變換、自訂暫存器虛擬機（VM）保護與 JNI Native 保護管線，並內建多模式差分語意驗證框架。
 
-## 功能總覽
+- **主機環境**：建置與工具執行需要 JDK 17+（Gradle Wrapper 8.14.5）。
+- **執行期相容性**：注入目標 JAR 的 VM／Native runtime 與註解套件以 `--release 8` 獨立編譯，確保目標程式可在 Java 8+ 環境執行。
+- **套件命名空間**：`net.allenpixel.obfuscator`。
 
-| 類別 | 說明 |
-|------|------|
-| 改名 | 類別/方法/欄位依序重新命名,支援自訂字元集、套件攤平、overload 同名合併 |
-| 流程混淆 | 5 級強度(none/light/normal/aggressive/extraAggressive),不透明述詞 + 假分支 + 區塊切分 |
-| 字串加密 | 多種技術:位元運算解密陣列、helper 方法、DES、invokedynamic |
-| 常數加密 | 整數/長整數常數加密(含 switch 索引) |
-| 例外混淆 | 合併 catch 型別、靜態 helper rethrow(none/light/heavy) |
-| 參考混淆 | 把引用藏進自動生成的查表類別 |
-| 參數混淆 | 改寫方法簽名、塞入加密假參數 |
-| 修剪 | 沿引用關係移除未使用的類別/方法/欄位 |
-| 對照表 | 輸出 changelog,附 stack trace 翻譯器與 ProGuard mapping 互轉 |
+## 核心功能
+
+| 模組 | 能力說明 |
+|------|----------|
+| **改名與修剪** | 類別／方法／欄位重新命名（支援自訂字元集、套件攤平、overload 合併）、可達性修剪、自動反射字串處理 |
+| **控制流與例外混淆** | 多級流程混淆（`none` / `light` / `normal` / `aggressive` / `extraAggressive`）、不透明述詞與例外處理器合併 |
+| **常數與字串加密** | 字串加密（位元陣列、輔助方法、DES、`invokedynamic`）、整數與長整數常數加密（含 `switch` 索引） |
+| **參考與參數混淆** | 引用查表間接化、方法簽名改寫與假參數注入 |
+| **VM 虛擬化保護** | 將選定方法提升為自訂暫存器 ISA，搭配 per-build opcode 遮罩、立即值折疊、基本塊重排與無裝箱 Java 8 解譯器 |
+| **Native 保護** | 將選定方法序列化並加密封裝為原生動態庫，透過注入載入器與 JNI 註冊執行 |
+| **對照表與整合** | 輸出變更對照表（支援增量混淆）、Stack Trace 翻譯器、ProGuard mapping 互轉、Ant 任務與 Swing GUI |
 
 ## 快速開始
 
-```powershell
-# 建置與工具執行需要 JDK 17；注入 runtime 與註解保持 Java 8 相容。
-./gradlew.bat :jar                         # 單一工具 build/libs/lira.jar
+### 建置與單元驗證（僅需 JDK 17）
 
-# 圖形介面
+```bash
+# 建置單一可執行工具 build/libs/lira.jar
+./gradlew :jar
+
+# 執行核心 JDK 17 單元驗證（不需外部 Java 8、Python 或 Zig）
+./gradlew :unitCheck
+```
+
+Windows PowerShell 亦可使用：
+
+```powershell
+.\gradlew.bat :jar :unitCheck
+```
+
+### 基本使用方式
+
+```bash
+# 啟動圖形介面
 java -jar build/libs/lira.jar
 
-# 命令列執行腳本
+# 執行混淆腳本
 java -jar build/libs/lira.jar myscript.lira
 
-# 只解析腳本不執行
+# 僅解析腳本語法不執行
 java -jar build/libs/lira.jar -p myscript.lira
 
-# VM／Native 後處理（--select 選 Native，--vm-select 選 VM，可組合）。
+# VM／Native 後處理保護（--vm-select 選取 VM 方法，--select 選取 Native 方法，可組合）
 java -jar build/libs/lira.jar protect --in input.jar --out protected.jar --vm-select vm.txt
 ```
 
-腳本範例(完整語法見 `docs/dev-guide.md`):
+> 若腳本檔名與子命令（例如 `protect`）同名，可使用 `java -jar build/libs/lira.jar frontend <script>` 明確指定前端腳本模式。
 
-```
+### 腳本範例
+
+```text
 open        "input.jar";
 trim        deleteSourceFileAttributes=true;
 obfuscate   obfuscateFlow=light
@@ -47,18 +66,18 @@ obfuscate   obfuscateFlow=light
 saveAll     archiveCompression=all "output.jar";
 ```
 
-## 開發文件
+## 驗證與基準測試
 
-- [docs/architecture.md](docs/architecture.md) — 架構地圖、執行流程、隱藏機制
-- [docs/dev-guide.md](docs/dev-guide.md) — 建置/執行/除錯、煙霧測試 SOP、已知問題
-- [docs/passes.md](docs/passes.md) — 各混淆 pass 詳解與插入點
-- [docs/roadmap.md](docs/roadmap.md) — 待辦與新功能計畫(JNIC 式 native 化、VM 虛擬化)
+- **核心單元檢查**：`./gradlew :unitCheck`（涵蓋位元組碼重映射、橋接規劃、VM 編碼、FrameArena 與生命週期回收等 12 項檢查）。
+- **Java 8 執行期檢查**：設定環境變數 `LIRA_JAVA8`（或傳入 `-Pp2Java8=<path-to-java8>`）後執行 `./gradlew :java8RuntimeCheck :verifyUnifiedPackaging`。
+- **差分語意驗證**：見 [differential/README.md](differential/README.md)，以未保護的 plain JVM 輸出作為 oracle，比對 VM、Native 與混合模式的執行語意。
+- **效能基準測試**：見 [benchmark/README.md](benchmark/README.md)，使用 JMH 1.37 測量各保護模式的吞吐量與配置量。
 
-## 專案狀態
+## 專案文件
 
-- Lira 1.0.0 名稱與套件遷移、授權／評估版機制拆除已完成本輪功能驗證。新產品不提供舊入口、設定或 runtime 相容層。
-- 目前資格與未完成範圍以 [PROGRESS.md](docs/Native-Optimize-Project/PROGRESS.md) 為準；現行建置與驗證見 [驗證說明](docs/Lira-Rebrand/VERIFICATION.md)。
-- Lira 1.0.0 的來源、工具 hash、改名及授權機制拆除驗證見 [本輪結果](docs/Lira-Rebrand/RESULTS.md)。
-- 前端與 VM／Native 已併入根模組，`tool-layout.json` 的兩個角色都指向單一 `lira.jar`，仍可由 `LIRA_FRONTEND_JAR`／`LIRA_BACKEND_JAR` 覆寫。工具資格以新凍結 hash 與驗證紀錄為準。
-- 模組合併的限定功能、雙 JDK／三模式矩陣及 Tenacity 整合結果見 [合併結果](docs/Lira-Module-Merge/RESULTS.md)；IDE package 與新產物的 Windows 受控場景已補驗通過，明包場景兩次失敗及重跑結果一併保留。
-- API／Ant 的主機 JVM 同樣需要 JDK 17。腳本檔名若與子命令相同，可用 `java -jar lira.jar frontend protect` 明確選擇前端。
+- [docs/architecture.md](docs/architecture.md) — 系統架構、套件分布與執行管線
+- [docs/dev-guide.md](docs/dev-guide.md) — 開發環境設定、建置測試與 CLI／保護管線指南
+- [docs/passes.md](docs/passes.md) — 位元組碼混淆 Pass 詳解與擴充點
+- [docs/vm-protection.md](docs/vm-protection.md) — 暫存器 VM 虛擬化保護設計與能力邊界
+- [docs/native-protection.md](docs/native-protection.md) — Native JNI 保護管線設計與限制
+- [docs/roadmap.md](docs/roadmap.md) — 技術演進方向與待辦項目

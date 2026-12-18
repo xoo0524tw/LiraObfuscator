@@ -10,9 +10,11 @@
 # 首次使用；偵測 ~/.jdks 中的 JDK 17，下載並驗證 Zig 0.15.2，建置工具與 JMH
 ./scripts/setup-env.ps1
 
-# 新 PowerShell 工作階段啟用 Java、Zig、專案內 Gradle cache／temp
+# 新 PowerShell 工作階段啟用 Java、Zig 與輔助函式
 . ./scripts/environment.ps1
-Invoke-LiraGradle :jar :check '-Pp2Java8=C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe'
+Invoke-LiraGradle :jar :unitCheck
+# 完整驗證套件（需提供本機 Java 8 路徑或設定 $env:LIRA_JAVA8）
+Invoke-LiraGradle :check '-Pp2Java8=<path-to-java8>'
 
 # 快速驗證五種變體與 Java 8／17；Smoke 結果不得用作正式效能證據
 ./scripts/run-benchmarks.ps1 -Profile Smoke
@@ -47,7 +49,7 @@ python ./scripts/summarize-benchmarks.py <results-directory>
 
 ## 判讀限制
 
-這是可重現的合成微基準，不能替代 Tenacity 實際啟動、幀時間、併發與完整授權流程。Native 仍是共用 C opcode 直譯器，不是直接生成機器碼的熱點後端。配置量僅包含 Java heap；冷程序測量可能受已暖的 OS 檔案快取影響。模式順序會在第二個 JDK 反轉，但尚未跨多台機器或電源配置測試。
+這是可重現的合成微基準，不能直接替代實際大型應用程式的啟動、吞吐、併發與端對端工作負載。Native 仍是共用 C opcode 直譯器，不是直接生成機器碼的熱點後端。配置量僅包含 Java heap；冷程序測量可能受已暖的 OS 檔案快取影響。模式順序會在第二個 JDK 反轉，但尚未跨多台機器或電源配置測試。
 
 JMH 報告的誤差使用 99.9% 信賴區間；倍率為耗時點估計的比值。區間大或 fork 間差異大時，應增加測量時間／fork，不能只取最漂亮的數字。
 
