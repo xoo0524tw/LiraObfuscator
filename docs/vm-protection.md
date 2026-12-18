@@ -1,61 +1,61 @@
-# Lira 暫存器 VM 保護設計（`vmtool` / `vmrt`）
+# Lira Register-Based VM Protection (`vmtool` / `vmrt`)
 
-Lira 的 VM 保護模組將選定方法的 JVM 棧式位元組碼提升（lift）為自訂暫存器指令集（ISA），加密打包至自動生成的程式池類別中，並於執行期由注入的純 Java 8 虛擬機解譯執行。
+Lira's VM protection module lifts selected JVM stack-based methods into a custom register-based instruction set architecture (ISA), encrypts and packs the bytecode streams into generated code pools, and interprets them at runtime through an injected pure Java 8 virtual machine.
 
-## 1. 定位與適用場景
+## 1. Scope and Intended Use
 
-- **跨平台零原生依賴**：執行期為純 Java 8 位元組碼，目標程式無需額外動態庫即可跨作業系統與架構執行。
-- **適用目標**：授權檢核、金鑰推導、核心協議與演算法等**小而關鍵**的方法。
-- **效能考量**：解譯執行必然帶來額外分派開銷（實際倍率依工作負載與 JVM 版本而異，詳見 [benchmark/README.md](../benchmark/README.md)），不建議套用於高頻熱迴圈。
+- **Zero Native Runtime Dependencies**: The VM interpreter is pure Java 8 bytecode, allowing protected JARs to run across platforms and architectures without shipping native shared libraries.
+- **Target Methods**: Designed for small, high-value logic such as license verification, key derivation, protocol checks, and core algorithms.
+- **Performance Trade-off**: Interpretation introduces dispatch overhead (varying by workload and JVM version; see [benchmark/README.md](../benchmark/README.md)). Avoid virtualizing hot inner loops.
 
-## 2. 編譯與轉換管線（`vmtool`）
+## 2. Compilation and Transformation Pipeline (`vmtool`)
 
 ```text
-輸入 JAR ──> 方法選取（白名單 / 註解）──> 能力檢查（Capability Check）
-                                              │
-                                              ▼
-                                    Lifter（棧式 → 暫存器 IR）
-                                              │
-                                    ├─ 立即值折疊（可由 --vm-no-fold 關閉）
-                                    ├─ 基本塊重排（可由 --vm-no-shuffle 關閉）
-                                    └─ 每方法暫存器基址隨機化
-                                              │
-                                              ▼
-                                    VmEncoder（per-build opcode 遮罩 + ChaCha20 加密）
-                                              │
-                                              ▼
-                                    CodePoolGen + StubEmitter + TypedAdapterEmitter
-                                              │
-                                              ▼
-                                    輸出 JAR（原方法替換為 stub + 注入隨機化命名之 vmrt）
+Input JAR ──> Method Selection (whitelist / annotations) ──> Capability Checks
+                                                                  │
+                                                                  ▼
+                                                     Lifter (Stack -> Register IR)
+                                                                  │
+                                                     ├─ Immediate folding (--vm-no-fold to disable)
+                                                     ├─ Basic-block shuffling (--vm-no-shuffle to disable)
+                                                     └─ Per-method register base randomization
+                                                                  │
+                                                                  ▼
+                                                     VmEncoder (per-build opcode mask + ChaCha20)
+                                                                  │
+                                                                  ▼
+                                                     CodePoolGen + StubEmitter + TypedAdapterEmitter
+                                                                  │
+                                                                  ▼
+                                                     Output JAR (method stubs + randomized vmrt)
 ```
 
-### 2.1 棧式至暫存器提升（`Lifter`）
-- 區域變數槽與運算元堆疊深度直接映射至靜態決定型別（primitive wide 槽 vs reference 槽）的暫存器段，消除執行期型別標籤與不必要的 load/store 對。
-- 在控制流合流點自動產生平行搬移（parallel move）序列對齊入口暫存器狀態；例外處理器入口嚴格遵循 JVM 語意（僅保留例外物件暫存器）。
-- 支援立即值折疊 superinstruction（將常數載入與後續運算／條件分支融合以減少分派次數）及基本塊物理重排（入口區塊維持在虛擬 `pc = 0`）。
+### 2.1 Stack-to-Register Lifting (`Lifter`)
+- Local variable slots and operand stack depths map directly to statically typed register banks (primitive wide slots vs. object reference slots), eliminating runtime type tags and redundant load/store pairs.
+- Control-flow merge points emit parallel-move sequences to align incoming register states; exception handler entries strictly follow JVM semantics (only the exception object register is live).
+- Supports immediate-folding superinstructions (fusing constant loads into subsequent arithmetic or conditional branch operations) and basic-block layout shuffling (while keeping the entry block pinned at virtual `pc = 0`).
 
-### 2.2 編碼與防護機制（`VmEncoder` / `CodePoolGen`）
-- **Per-build 指令遮罩**：每次建置以種子推導獨立的 opcode 遮罩，避免固定解碼表外洩。
-- **加密程式流**：指令流經 ChaCha20 加密並編碼存入自動生成的 `CodePool` 類別，於類別初始化期解密載入。
-- **隨機化執行期命名**：注入的 `vmrt` 套件與類別名稱隨每次建置隨機化，並支援可選的 `--vm-nativeize-runtime` 將部分執行期方法進一步轉入 Native 層。
-- **完整性抽檢**：程式池附帶校驗資訊，執行期定期抽檢當前方法指令流完整性。
+### 2.2 Encoding and Hardening (`VmEncoder` / `CodePoolGen`)
+- **Per-Build Opcode Masking**: Each build derives an independent opcode mask from its build seed, avoiding static decode tables.
+- **Encrypted Code Streams**: Instruction streams are encrypted with ChaCha20 and stored in generated `CodePool` classes, then decoded during class initialization.
+- **Randomized Runtime Naming**: Injected `vmrt` packages and class names are randomized per build. An optional `--vm-nativeize-runtime` switch can move eligible VM runtime methods into the native layer.
+- **Integrity Sampling**: Code pools embed checksum metadata so the runtime periodically validates active method streams.
 
-### 2.3 呼叫橋接與 Stub（`StubEmitter` / `BridgePlan` / `TypedAdapterEmitter`）
-- 針對原方法的存取權限、父類 `super` 呼叫與受保護成員存取產生對應橋接計畫，保留 JVM 原始的存取檢查、類別初始化與連結錯誤順序。
-- 透過型別特化配接器與原始位元回傳槽降低呼叫與回傳路徑的裝箱成本。
+### 2.3 Bridging and Stub Emission (`StubEmitter` / `BridgePlan` / `TypedAdapterEmitter`)
+- Emits bridge plans for access-controlled members, `super` invocations, and protected receivers while preserving JVM access checks, class initialization order, and linkage error semantics.
+- Uses typed invocation adapters and raw primitive return slots to minimize boxing overhead on call and return boundaries.
 
-## 3. 執行期設計（`src/main/loaderjava/.../vmrt`）
+## 3. Runtime Architecture (`src/main/loaderjava/.../vmrt`)
 
-- **Java 8 相容**：獨立以 `--release 8` 編譯，並在驗證階段於真實 Java 8 JVM 上搭配 `-Xverify:all` 測試。
-- **無裝箱 Frame 與 FrameArena**：Frame 分離 `long[]`（所有 primitive 原始位元）與 `Object[]`（物件參考），並支援 `fresh` 與 `arena` 兩種 frame 管理模式；配合 `RuntimeLifecycleCheck` 驗證多 classloader 卸載與 GC 回收不外洩。
-- **單一 `int switch` 分派**：避免巨多形 handler 陣列呼叫，保留 HotSpot JIT 內聯與最佳化機會。
+- **Java 8 Compatibility**: Compiled independently with `--release 8` and verified on a real Java 8 JVM with `-Xverify:all`.
+- **Unboxed Frames and `FrameArena`**: Separates primitive values (`long[]` raw bits) from object references (`Object[]`), supporting both `fresh` and `arena` frame strategies. Classloader unloading and GC reclamation are verified by `RuntimeLifecycleCheck`.
+- **Single `int switch` Dispatch**: Avoids megamorphic handler-array dispatch so HotSpot JIT can optimize the interpreter loop effectively.
 
-## 4. 能力邊界與明確拒絕契約
+## 4. Capability Boundaries and Explicit Refusals
 
-Lira 採取**不靜默損壞語意**的原則：超出支援邊界的方法會回報明確的能力拒絕碼並保留原 Java 實作，或於嚴格模式下中止轉換：
+Lira refuses unsupported constructs explicitly rather than silently emitting broken bytecode:
 
-- 不虛擬化 `<init>`（建構子）與 `<clinit>`（靜態初始化器）。
-- 含 `invokedynamic`（如 Java 9+ 字串串接或 lambda，若目標以 `--release 8` 編譯則字串串接走 `StringBuilder` 可正常虛擬化）與 `JSR/RET` 的方法會被拒絕或留於 Java。
-- 超大常數或超出執行期資源上限的方法、以及不支援的 `monitor` 路徑均由能力檢查明確攔截。
-- 相關單元與回歸驗證位於 `src/test/java/net/allenpixel/obfuscator/vmtool/` 與 `vmrt/`，可透過 `./gradlew :unitCheck :java8RuntimeCheck` 執行。
+- `<init>` (constructors) and `<clinit>` (static initializers) are not virtualized.
+- Methods containing `invokedynamic` (note: Java 9+ string concatenation compiles to `invokedynamic`, whereas `--release 8` targets use `StringBuilder` chains and virtualize cleanly) or `JSR`/`RET` are rejected or left in Java.
+- Oversized constants, resource-limit violations, and unsupported `monitor` patterns are explicitly rejected by capability checks.
+- Unit and lifecycle checks live under `src/test/java/net/allenpixel/obfuscator/vmtool/` and `vmrt/` and run via `./gradlew :unitCheck :java8RuntimeCheck`.

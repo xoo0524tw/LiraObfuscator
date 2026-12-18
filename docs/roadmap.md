@@ -1,31 +1,31 @@
-# Lira 技術路線圖
+# Lira Engineering Roadmap
 
-本文件記錄 LiraObfuscator 目前已落地的能力與後續演進方向。
+This document tracks implemented capabilities and planned technical work for LiraObfuscator.
 
-## 1. 已落地能力
+## 1. Implemented Capabilities
 
-- **單一整合產物**：前端位元組碼混淆器、暫存器 VM 保護器與 Native JNI 保護器整合於單一 `lira.jar`，主機使用 JDK 17，注入執行期與註解維持 Java 8 相容。
-- **暫存器 VM 保護管線**：支援棧式位元組碼提升、per-build opcode 遮罩、立即值折疊、基本塊重排、無裝箱 Frame／FrameArena 與 ChaCha20 加密程式池。
-- **Native JNI 保護管線**：支援方法體序列化、常數池重映射、加密封裝、共用 C 直譯器編譯（Zig／C 工具鏈）與類別載入期自動註冊。
-- **驗證與基準基礎設施**：具備 12 項純 JDK 17 單元契約檢查（`:unitCheck`）、Java 8 執行期檢查（`:java8RuntimeCheck`）、多模式差分語意驗證（`differential/`）與 JMH 1.37 基準套件（`benchmark/`），並已整合跨平台 GitHub Actions CI。
+- **Unified Distribution**: Single executable `lira.jar` combining the bytecode obfuscation frontend, register-based VM protector, and JNI native protector (JDK 17 host; Java 8 compatible injected runtimes and annotations).
+- **Register-Based VM Protection**: Stack-to-register lifting, per-build opcode masking, immediate-folding superinstructions, basic-block shuffling, unboxed `Frame`/`FrameArena`, and ChaCha20-encrypted code pools.
+- **Native JNI Protection**: Bytecode serialization, constant-pool remapping, encrypted native payloads, shared C interpreter compilation via Zig/C toolchains, and classloader-aware registration.
+- **Verification & CI**: 12 pure JDK 17 unit checks (`:unitCheck`), Java 8 runtime verification (`:java8RuntimeCheck`), multi-mode differential semantic verification (`differential/`), JMH 1.37 benchmarks (`benchmark/`), and cross-platform GitHub Actions CI.
 
-## 2. 近期工程重點
+## 2. Near-Term Priorities
 
-1. **跨平台 Native 建置與 CI 擴展**
-   - 完善 Linux（`.so`）與 macOS（`.dylib`）的 Native 保護編譯與載入測試，並將精選差分驗證納入 CI 矩陣。
-2. **前端控制流分析修正與標準測試覆蓋**
-   - 修正 `obfuscateFlow=normal` 在缺乏 `StackMapTable` 的舊版位元組碼上進行迴圈變形時的堆疊型別合併問題。
-   - 在 JDK 11+ 環境下自動略過已移除的 JavaEE（`javax.xml.bind` / `javax.persistence` / `javax.ejb`）預設排除規則雜訊。
-3. **建置確定性與可重現性**
-   - 進一步收斂建置時間戳與資源打包順序，讓開啟確定性模式時可重現一致的輸出產物。
+1. **Cross-Platform Native Targets & Expanded CI**
+   - Broaden verified native compilation and loading tests to Linux (`.so`) and macOS (`.dylib`), and integrate selected differential smoke suites into CI.
+2. **Frontend Flow Analysis & Modern JDK Hygiene**
+   - Fix stack-type merging in `obfuscateFlow=normal` loop transformations on legacy bytecode without `StackMapTable` frames.
+   - Skip removed JavaEE default exclusion rules (`javax.xml.bind`, `javax.persistence`, `javax.ejb`) automatically when running on JDK 11+.
+3. **Deterministic & Reproducible Builds**
+   - Tighten archive entry timestamps and ordering under deterministic output mode for reproducible builds.
 
-## 3. 中長期保護與效能演進
+## 3. Medium-to-Long-Term Evolution
 
-1. **VM 執行期效能與語意覆蓋**
-   - 持續最佳化暫存器配置、基本塊邊界搬移與型別特化呼叫配接器，降低保護開銷。
-   - 擴大受支援的位元組碼與邊界語意覆蓋率，同時維持明確的能力拒絕契約。
-2. **Native 後端深化**
-   - 改善共用 C 直譯器的分派與 JNI 快取開銷，並探索針對高熱度方法群組的直接原生編譯（AOT）路徑。
-   - 完善 Native 層對進階反射與 `MethodHandle` 呼叫路徑的支援。
-3. **保護層協作與文件**
-   - 提供更細緻的組態範本與英文版公開文件，降低外部開發者與研究人員的上手門檻。
+1. **VM Performance & Semantic Coverage**
+   - Further optimize register allocation, merge-point parallel moves, and typed call adapters to reduce interpreter overhead.
+   - Expand supported JVM instruction and edge-case coverage while preserving strict capability refusal contracts.
+2. **Native Backend Improvements**
+   - Reduce dispatch and JNI lookup overhead in the shared C interpreter and explore direct AOT native compilation paths for hot method groups.
+   - Expand native support for advanced reflection and `MethodHandle` invocation paths.
+3. **Developer Experience**
+   - Expand curated configuration templates, CLI diagnostics, and API documentation for external integrators and researchers.
