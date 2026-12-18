@@ -16,11 +16,11 @@ bin/
 !.idea/runConfigurations/
 !.idea/runConfigurations/start.xml
 
-# Per-session agent memory. Churns on every session and records no product
-# behavior, so it is not versioned. .serena/project.yml stays tracked as config.
+# Per-session agent memory and local MCP state.
 .workbuddy-ai/memory/
 .opencode/memory/
 .mimosa/
+.serena/
 
 # Local runtime output and serialized user state
 ZKM_*.log
@@ -36,8 +36,13 @@ ZKM_WarningLog.txt
 hs_err_pid*.log
 replay_pid*.log
 
-# Local evaluation/demo binaries
-!demo/ZKM27-eval.jar
+# Local evaluation/demo binaries and internal research/process archives
+demo/
+differential/product/
+docs/history/
+docs/Lira-Rebrand/
+docs/Lira-Module-Merge/
+docs/Native-Optimize-Project/
 # lira-native test app build artifacts
 lira-native/testapp/classes/
 lira-native/testapp/*.jar
