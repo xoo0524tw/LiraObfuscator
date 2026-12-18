@@ -10,7 +10,7 @@ Stdlib only. Reads JAVA_HOME and LIRA_CC from the environment (see scripts/envir
   python scripts/differential-check.py                     # all fixtures, vm + native
   python scripts/differential-check.py --modes vm
   python scripts/differential-check.py --fixtures super-call,monitor-identity
-  python scripts/differential-check.py --out D:/tmp/diff --keep
+  python scripts/differential-check.py --out ./tmp/diff --keep
 """
 
 import argparse

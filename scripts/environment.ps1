@@ -2,24 +2,45 @@ $ErrorActionPreference = 'Stop'
 $LiraRoot = Split-Path $PSScriptRoot -Parent
 
 function Enable-LiraEnvironment {
-    param([string]$JdkHome = $env:LIRA_JAVA_HOME)
-    if (-not $JdkHome) {
+    param([string]$JdkHome = $(if ($env:LIRA_JAVA_HOME) { $env:LIRA_JAVA_HOME } else { $env:JAVA_HOME }))
+    if (-not $JdkHome -or -not (Test-Path (Join-Path $JdkHome 'bin\javac.exe'))) {
         $candidates = @(Get-ChildItem (Join-Path $env:USERPROFILE '.jdks') -Directory -ErrorAction SilentlyContinue |
             Where-Object { $_.Name -match '17' -and (Test-Path (Join-Path $_.FullName 'bin\javac.exe')) } |
             Sort-Object Name -Descending)
         if ($candidates.Count) { $JdkHome = $candidates[0].FullName }
     }
     if (-not $JdkHome -or -not (Test-Path (Join-Path $JdkHome 'bin\javac.exe'))) {
-        throw 'Set LIRA_JAVA_HOME to a JDK 17+ installation, then run scripts/setup-env.ps1.'
+        throw 'Set LIRA_JAVA_HOME or JAVA_HOME to a JDK 17+ installation, then run scripts/setup-env.ps1.'
     }
     $env:JAVA_HOME = (Resolve-Path -LiteralPath $JdkHome).Path
-    $env:GRADLE_USER_HOME = Join-Path $LiraRoot '.tools\gradle-home'
-    $env:TEMP = Join-Path $LiraRoot '.tools\temp'
-    $env:TMP = $env:TEMP
-    New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
-    $zigDir = Join-Path $LiraRoot '.tools\zig-x86_64-windows-0.15.2'
-    $env:LIRA_CC = Join-Path $zigDir 'zig.exe'
-    $env:PATH = "$($env:JAVA_HOME)\bin;$zigDir;$env:PATH"
+    $localGradleHome = Join-Path $LiraRoot '.tools\gradle-home'
+    if ($env:LIRA_ISOLATE_TOOLS -eq '1' -or (Test-Path -LiteralPath $localGradleHome)) {
+        $env:GRADLE_USER_HOME = $localGradleHome
+        $env:TEMP = Join-Path $LiraRoot '.tools\temp'
+        $env:TMP = $env:TEMP
+        New-Item -ItemType Directory -Force -Path $env:TEMP | Out-Null
+    }
+    $zigDir = $null
+    if ($env:LIRA_CC -and (Test-Path -LiteralPath $env:LIRA_CC)) {
+        $zigDir = Split-Path (Resolve-Path -LiteralPath $env:LIRA_CC).Path -Parent
+    } else {
+        $zigCmd = Get-Command zig -ErrorAction SilentlyContinue
+        if ($zigCmd) {
+            $env:LIRA_CC = $zigCmd.Source
+            $zigDir = Split-Path $zigCmd.Source -Parent
+        } else {
+            $zigCandidates = @(Get-ChildItem (Join-Path $LiraRoot '.tools') -Directory -Filter 'zig-*' -ErrorAction SilentlyContinue |
+                Where-Object { Test-Path (Join-Path $_.FullName 'zig.exe') } |
+                Sort-Object Name -Descending)
+            if ($zigCandidates.Count) {
+                $zigDir = $zigCandidates[0].FullName
+                $env:LIRA_CC = Join-Path $zigDir 'zig.exe'
+            }
+        }
+    }
+    $pathPrefix = @("$($env:JAVA_HOME)\bin")
+    if ($zigDir) { $pathPrefix += $zigDir }
+    $env:PATH = ($pathPrefix -join ';') + ";$($env:PATH)"
     $cachedGradle = @(Get-ChildItem (Join-Path $env:USERPROFILE '.gradle\wrapper\dists\gradle-8.14.5-bin') -Recurse -Filter gradle.bat -ErrorAction SilentlyContinue)
     $script:LiraGradle = if ($cachedGradle.Count) { $cachedGradle[0].FullName } else { Join-Path $LiraRoot 'gradlew.bat' }
 }

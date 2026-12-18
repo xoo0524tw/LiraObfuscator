@@ -25,8 +25,16 @@ def main():
     args=ap.parse_args()
     matrix,snapshot,out=args.matrix.resolve(),args.snapshot.resolve(),args.out.resolve()
     out.mkdir(parents=True,exist_ok=False)
-    java17=Path(os.environ["JAVA_HOME"])/"bin/java.exe"
-    java8=(args.runtime_java or Path("C:/Users/USER/.jdks/temurin-1.8.0_504/bin/java.exe")).resolve()
+    exe_suffix=".exe" if os.name=="nt" else ""
+    java17=Path(os.environ["JAVA_HOME"])/"bin"/f"java{exe_suffix}"
+    configured_java8=(
+        args.runtime_java
+        or (Path(os.environ["LIRA_JAVA8"]) if os.environ.get("LIRA_JAVA8") else None)
+        or (Path(os.environ["JAVA8_HOME"])/"bin"/f"java{exe_suffix}" if os.environ.get("JAVA8_HOME") else None)
+    )
+    if configured_java8 is None:
+        ap.error("provide --runtime-java or set LIRA_JAVA8 / JAVA8_HOME")
+    java8=configured_java8.resolve()
     requested_modes=args.modes.split(",")
     allowed_modes={"plain","lira-only","lira-vm","lira-native","lira-vm-native"}
     if len(set(requested_modes)) != len(requested_modes) or not set(requested_modes) <= allowed_modes:
