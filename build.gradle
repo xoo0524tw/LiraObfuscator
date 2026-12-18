@@ -13,6 +13,7 @@ repositories { mavenCentral() }
 
 def loaderOut = layout.buildDirectory.dir('loader-classes')
 def annotationOut = layout.buildDirectory.dir('annotation-classes')
+def wtkStubOut = layout.buildDirectory.dir('wtk-stub-classes')
 def provenanceOut = layout.buildDirectory.dir('generated-provenance')
 def frozenOverride = providers.gradleProperty('liraToolJar')
 def toolCompiler = javaToolchains.compilerFor { languageVersion = JavaLanguageVersion.of(17) }
@@ -25,7 +26,7 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs += ['-nowarn', '-Xmaxerrs', '10000']
 }
 tasks.named('compileJava') {
-    dependsOn 'compileLoader', 'compileAnnotationsJava8'
+    dependsOn 'compileLoader', 'compileAnnotationsJava8', 'compileWtkStub'
     options.release = 17
 }
 tasks.named('compileTestJava') { options.release = 17 }
@@ -42,27 +43,44 @@ tasks.register('compileLoader', JavaCompile) {
     destinationDirectory = loaderOut
     options.release = 8
 }
+tasks.register('compileWtkStub', JavaCompile) {
+    source = fileTree('src/wtkStub/java')
+    classpath = files()
+    destinationDirectory = wtkStubOut
+    options.release = 17
+}
 
 dependencies {
     implementation files(loaderOut, annotationOut)
-    implementation files('lib/ant-1.10.11.jar', 'lib/stubs-wtk.jar')
+    implementation 'org.apache.ant:ant:1.10.11'
+    compileOnly files(wtkStubOut)
     implementation 'org.ow2.asm:asm-tree:9.8'
     implementation 'org.ow2.asm:asm-analysis:9.8'
-    if (file('lib/lira-runtime.jar').exists()) implementation files('lib/lira-runtime.jar')
-    if (file('lib/lira-residue.jar').exists()) implementation files('lib/lira-residue.jar')
 }
 
-def provenanceSources = files(fileTree('src/main'), 'build.gradle', 'settings.gradle',
+def resolveJava8Executable = { String taskLabel ->
+    def configured = providers.gradleProperty('p2Java8').orElse(providers.environmentVariable('LIRA_JAVA8')).orNull
+    if (!configured) {
+        throw new GradleException("${taskLabel} requires -Pp2Java8=<Java 8 executable> or LIRA_JAVA8 (use :unitCheck for JDK 17-only checks)")
+    }
+    return rootProject.file(configured)
+}
+
+def provenanceSources = files(fileTree('src/main'), fileTree('src/wtkStub'), 'build.gradle', 'settings.gradle',
         'gradle.properties', 'tool-layout.json')
 def provenanceDependencies = configurations.runtimeClasspath.filter { it.isFile() }
-def gitText = { List<String> arguments ->
-    providers.exec {
+def gitText = { List<String> arguments, String fallback ->
+    def execOutput = providers.exec {
         workingDir rootProject.projectDir
+        ignoreExitValue = true
         commandLine(['git'] + arguments)
-    }.standardOutput.asText
+    }
+    execOutput.result.zip(execOutput.standardOutput.asText) { result, text ->
+        result.exitValue == 0 ? text : fallback
+    }
 }
-def provenanceHead = gitText(['rev-parse', 'HEAD']).map { it.trim() }
-def provenanceStatus = gitText(['status', '--porcelain=v1', '-uall'])
+def provenanceHead = gitText(['rev-parse', 'HEAD'], 'unknown').map { it.trim() ?: 'unknown' }
+def provenanceStatus = gitText(['status', '--porcelain=v1', '-uall'], '')
 def provenanceCompiler = toolCompiler.map { it.metadata.jvmVersion }
 tasks.register('writeBuildProvenance') {
     inputs.files(provenanceSources).withPathSensitivity(PathSensitivity.RELATIVE)
@@ -117,7 +135,7 @@ jar {
         }
     }
     exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'META-INF/MANIFEST.MF',
-            'module-info.class', 'META-INF/versions/**/module-info.class'
+            'META-INF/INDEX.LIST', 'module-info.class', 'META-INF/versions/**/module-info.class'
     duplicatesStrategy = DuplicatesStrategy.FAIL
 }
 
@@ -154,7 +172,7 @@ tasks.register('verifyUnifiedPackaging', Exec) {
     doFirst {
         commandLine 'python', 'scripts/check-unified-packaging.py', '--tool-jar',
                 tasks.named('freezeTool').get().frozenToolJar.absolutePath,
-                '--java8', project.property('p2Java8').toString()
+                '--java8', resolveJava8Executable('verifyUnifiedPackaging').absolutePath
     }
 }
 tasks.named('check') { dependsOn 'verifyUnifiedPackaging' }
@@ -165,7 +183,7 @@ tasks.register('verifyUnifiedEntrypoints', Exec) {
     doFirst {
         commandLine 'python', 'scripts/check-unified-entrypoints.py', '--tool-jar',
                 tasks.named('freezeTool').get().frozenToolJar.absolutePath, '--java8',
-                project.property('p2Java8').toString(), '--out',
+                resolveJava8Executable('verifyUnifiedEntrypoints').absolutePath, '--out',
                 file('.evidence/native-optimize/lira-entrypoints-' + java.time.Instant.now().toEpochMilli()).absolutePath
     }
 }
@@ -176,9 +194,7 @@ tasks.named('check') { dependsOn 'verifyUnifiedEntrypoints' }
         dependsOn 'freezeTool'
         workingDir rootProject.projectDir
         doFirst {
-            if (!project.hasProperty('p2Java8'))
-                throw new GradleException('Frontend verification requires -Pp2Java8=<Java 8 executable>')
-            def java8Home = rootProject.file(project.property('p2Java8')).parentFile.parentFile
+            def java8Home = resolveJava8Executable('verify' + name).parentFile.parentFile
             def destination = rootProject.file('.evidence/native-optimize/lira-' + name.toLowerCase() + '-' + java.time.Instant.now().toEpochMilli())
             commandLine 'python', 'scripts/' + script, '--tool-jar', tasks.named('freezeTool').get().frozenToolJar.absolutePath,
                     '--compiler-home', System.getProperty('java.home'), '--java8-home', java8Home.absolutePath,
@@ -271,6 +287,23 @@ tasks.register('verifyModeOptions', JavaExec) {
 }
 tasks.named('check') { dependsOn 'verifyModeOptions' }
 
+tasks.register('unitCheck') {
+    group = 'verification'
+    description = 'Runs pure JDK 17 unit checks without external Java 8, Python, or Zig dependencies.'
+    dependsOn 'verifyRuntimeSelection',
+            'verifyContracts',
+            'verifyFrameArena',
+            'verifyRuntimeInjection',
+            'verifyCodeRemapper',
+            'verifyStubEmitter',
+            'verifyBridgePlan',
+            'verifyVmBytecode',
+            'verifyTypedAdapter',
+            'verifyProgramState',
+            'verifyRuntimeLifecycle',
+            'verifyModeOptions'
+}
+
 def runtimeCheckOut = layout.buildDirectory.dir('runtime-checks-java8')
 tasks.register('compileRuntimeChecksJava8', JavaCompile) {
     dependsOn 'compileLoader'
@@ -286,14 +319,17 @@ tasks.register('compileRuntimeChecksJava8', JavaCompile) {
     tasks.register('verify' + checkName + 'Java8', Exec) {
         dependsOn 'compileRuntimeChecksJava8'
         doFirst {
-            if (!project.hasProperty('p2Java8'))
-                throw new GradleException('P2 runtime verification requires -Pp2Java8=<Java 8 executable>')
-            commandLine rootProject.file(project.property('p2Java8')).absolutePath, '-Xverify:all',
+            commandLine resolveJava8Executable('verify' + checkName + 'Java8').absolutePath, '-Xverify:all',
                     '-cp', files(runtimeCheckOut, loaderOut).asPath,
                     'net.allenpixel.obfuscator.vmrt.' + checkName + 'Check'
         }
     }
     tasks.named('check') { dependsOn 'verify' + checkName + 'Java8' }
+}
+tasks.register('java8RuntimeCheck') {
+    group = 'verification'
+    description = 'Runs Java 8 runtime verification checks (requires -Pp2Java8 or LIRA_JAVA8).'
+    dependsOn 'verifyProgramStateJava8', 'verifyRuntimeLifecycleJava8', 'verifyFrameArenaJava8'
 }
 
 tasks.register('verifyP2BenchmarkTools', Exec) {
@@ -332,7 +368,7 @@ tasks.register('verifyCorrectnessGuards', Exec) {
         commandLine 'python', 'scripts/check-correctness-guards.py',
                 '--tool-jar', tasks.named('freezeTool').get().frozenToolJar.absolutePath,
                 '--vm-input', new File(source, 'vm-value-semantics/plain.jar').absolutePath,
-                '--java8', project.property('p2Java8').toString(), '--out', destination.absolutePath
+                '--java8', resolveJava8Executable('verifyCorrectnessGuards').absolutePath, '--out', destination.absolutePath
     }
 }
 tasks.named('check') { dependsOn 'verifyCorrectnessGuards' }
